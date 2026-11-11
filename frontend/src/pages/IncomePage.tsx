@@ -7,7 +7,6 @@ import {
   Paper,
   Select,
   Stack,
-  Table,
   TableBody,
   TableCell,
   TableHead,
@@ -20,6 +19,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 
 import { IncomeItem, RealizedTrade } from "../api/client";
+import { ScrollableTable } from "../components/ScrollableTable";
 import { BrokerSectionTabs } from "../components/BrokerSectionTabs";
 import { TableColumnsHeader } from "../components/ColumnVisibilityMenu";
 import { SortableHeaderCell } from "../components/SortableHeaderCell";
@@ -226,9 +226,11 @@ export const IncomePage = () => {
   return (
     <Stack spacing={3} data-test-id="page-income">
       <BrokerSectionTabs segment="income" />
-      <Typography variant="h4">Income</Typography>
-      <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap>
-        <FormControl size="small" sx={{ width: 220 }}>
+      <Typography variant="h4" sx={{ typography: { xs: "h5", sm: "h4" } }}>
+        Income
+      </Typography>
+      <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap alignItems={{ xs: "stretch", sm: "center" }}>
+        <FormControl size="small" sx={{ width: { xs: "100%", sm: 220 } }}>
           <InputLabel id="income-year-label">Year</InputLabel>
           <Select
             labelId="income-year-label"
@@ -249,7 +251,7 @@ export const IncomePage = () => {
             ))}
           </Select>
         </FormControl>
-        <FormControl size="small" sx={{ width: 200 }}>
+        <FormControl size="small" sx={{ width: { xs: "100%", sm: 200 } }}>
           <InputLabel id="income-group-label">Group</InputLabel>
           <Select
             labelId="income-group-label"
@@ -274,7 +276,7 @@ export const IncomePage = () => {
           gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" },
         }}
       >
-        <Paper sx={{ p: 2, minHeight: 360 }} elevation={0} data-test-id="chart-income-dividends">
+        <Paper sx={{ p: { xs: 1.5, sm: 2 }, minHeight: { xs: 280, sm: 360 }, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-income-dividends">
           <Typography variant="h6" gutterBottom>
             Dividends by {group}
           </Typography>
@@ -301,7 +303,7 @@ export const IncomePage = () => {
             <Typography color="text.secondary">No dividend data.</Typography>
           )}
         </Paper>
-        <Paper sx={{ p: 2, minHeight: 360 }} elevation={0} data-test-id="chart-income-realized">
+        <Paper sx={{ p: { xs: 1.5, sm: 2 }, minHeight: { xs: 280, sm: 360 }, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-income-realized">
           <Typography variant="h6" gutterBottom>
             Realized P&amp;L by {group}
           </Typography>
@@ -346,7 +348,7 @@ export const IncomePage = () => {
         </Paper>
       </Box>
 
-      <Paper sx={{ p: 2 }} elevation={0}>
+      <Paper sx={{ p: { xs: 1.5, sm: 2 }, overflow: "hidden", maxWidth: "100%" }} elevation={0}>
         <TableColumnsHeader
           title="Income table"
           columns={INCOME_COLUMNS}
@@ -356,7 +358,7 @@ export const IncomePage = () => {
           onShowAll={handleShowAllIncomeCols}
           testId="income-columns"
         />
-        <Table size="small" data-test-id="income-table">
+        <ScrollableTable minWidth={520} data-test-id="income-table">
           <TableHead>
             <TableRow>
               {isIncomeColVisible("key") ? (
@@ -445,10 +447,10 @@ export const IncomePage = () => {
               );
             })}
           </TableBody>
-        </Table>
+        </ScrollableTable>
       </Paper>
 
-      <Paper sx={{ p: 2 }} elevation={0}>
+      <Paper sx={{ p: { xs: 1.5, sm: 2 }, overflow: "hidden", maxWidth: "100%" }} elevation={0}>
         <TableColumnsHeader
           title="Realized trades"
           columns={REALIZED_COLUMNS}
@@ -458,7 +460,7 @@ export const IncomePage = () => {
           onShowAll={handleShowAllRealizedCols}
           testId="realized-columns"
         />
-        <Table size="small" data-test-id="realized-table">
+        <ScrollableTable minWidth={640} data-test-id="realized-table">
           <TableHead>
             <TableRow>
               {isRealizedColVisible("date") ? (
@@ -517,7 +519,7 @@ export const IncomePage = () => {
               );
             })}
           </TableBody>
-        </Table>
+        </ScrollableTable>
         <TablePaginationBar
           count={sortedRealized.length}
           page={realizedPage}

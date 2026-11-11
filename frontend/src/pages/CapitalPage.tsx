@@ -6,7 +6,6 @@ import {
   Box,
   Button,
   Checkbox,
-  Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
@@ -20,7 +19,6 @@ import {
   type SelectChangeEvent,
   Stack,
   Switch,
-  Table,
   TableBody,
   TableCell,
   TableHead,
@@ -40,6 +38,8 @@ import {
   isCapitalSection,
 } from "../components/CapitalSectionTabs";
 import { TableColumnsHeader } from "../components/ColumnVisibilityMenu";
+import { ResponsiveDialog } from "../components/ResponsiveDialog";
+import { ScrollableTable } from "../components/ScrollableTable";
 import { SortableHeaderCell } from "../components/SortableHeaderCell";
 import { TablePaginationBar } from "../components/TablePaginationBar";
 import { useClientPagination } from "../hooks/useClientPagination";
@@ -59,7 +59,7 @@ import {
   fetchCapitalSummary,
   updateBalance,
 } from "../store/capitalSlice";
-import { formatConvertedMoney } from "../utils/currency";
+import { currencySymbol, formatConvertedMoney } from "../utils/currency";
 import { isValidDecimalInput, normalizeDecimalInput } from "../utils/decimal";
 
 const CAPITAL_BASE = "RUB";
@@ -737,9 +737,16 @@ export const CapitalPage = () => {
   return (
     <Stack spacing={3} data-test-id="page-capital">
       <CapitalSectionTabs section={section} />
-      <Stack direction="row" justifyContent="space-between" alignItems="center">
-        <Typography variant="h4">{capitalSectionTitle(section)}</Typography>
-        <Stack direction="row" spacing={1}>
+      <Stack
+        direction={{ xs: "column", sm: "row" }}
+        justifyContent="space-between"
+        alignItems={{ xs: "stretch", sm: "center" }}
+        spacing={1.5}
+      >
+        <Typography variant="h4" sx={{ typography: { xs: "h5", sm: "h4" } }}>
+          {capitalSectionTitle(section)}
+        </Typography>
+        <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
           {section === "accounts" ? (
             <Button
               variant="outlined"
@@ -769,7 +776,7 @@ export const CapitalPage = () => {
             Enable all
           </Button>
         </Stack>
-        <FormGroup row>
+        <FormGroup row sx={{ flexWrap: "wrap", columnGap: 1, rowGap: 0.5 }}>
           {ACCOUNT_KINDS.map((kind) => (
             <FormControlLabel
               key={kind}
@@ -791,7 +798,7 @@ export const CapitalPage = () => {
       {section === "components" ? (
         <>
       <Typography variant="h6" data-test-id="capital-total">
-        Total: {totalDisplay} {displayCurrency}
+        Total: {totalDisplay === "—" ? "—" : `${totalDisplay} ${currencySymbol(displayCurrency)}`}
         {!allKindsEnabled ? (
           <Typography component="span" variant="body2" color="text.secondary" sx={{ ml: 1 }}>
             (filtered)
@@ -808,7 +815,7 @@ export const CapitalPage = () => {
         onShowAll={handleShowAllComponentCols}
         testId="capital-components-columns"
       />
-      <Table size="small" data-test-id="capital-components-table">
+      <ScrollableTable minWidth={720} data-test-id="capital-components-table">
         <TableHead>
           <TableRow>
             {isComponentColVisible("name") ? (
@@ -877,7 +884,7 @@ export const CapitalPage = () => {
             );
           })}
         </TableBody>
-      </Table>
+      </ScrollableTable>
         </>
       ) : null}
 
@@ -892,7 +899,7 @@ export const CapitalPage = () => {
         onShowAll={handleShowAllAccountCols}
         testId="accounts-columns"
       />
-      <Table size="small" data-test-id="accounts-table">
+      <ScrollableTable minWidth={800} data-test-id="accounts-table">
         <TableHead>
           <TableRow>
             {isAccountColVisible("name") ? (
@@ -1005,7 +1012,7 @@ export const CapitalPage = () => {
             );
           })}
         </TableBody>
-      </Table>
+      </ScrollableTable>
         </>
       ) : null}
 
@@ -1101,7 +1108,7 @@ export const CapitalPage = () => {
           Showing {sortedBalances.length} of {kindVisibleBalanceCount}
         </Typography>
       ) : null}
-      <Table size="small" data-test-id="balances-table">
+      <ScrollableTable minWidth={720} data-test-id="balances-table">
         <TableHead>
           <TableRow>
             {isBalanceColVisible("date") ? (
@@ -1165,7 +1172,7 @@ export const CapitalPage = () => {
               </TableRow>
             ))}
         </TableBody>
-      </Table>
+      </ScrollableTable>
       <TablePaginationBar
         count={sortedBalances.length}
         page={balancePage}
@@ -1177,7 +1184,7 @@ export const CapitalPage = () => {
         </>
       ) : null}
 
-      <Dialog open={open} onClose={handleCloseBalanceDialog} fullWidth maxWidth="sm">
+      <ResponsiveDialog open={open} onClose={handleCloseBalanceDialog} fullWidth maxWidth="sm">
         <DialogTitle>{editingId ? "Edit balance snapshot" : "Add balance snapshot"}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
@@ -1229,9 +1236,9 @@ export const CapitalPage = () => {
             Save
           </Button>
         </DialogActions>
-      </Dialog>
+      </ResponsiveDialog>
 
-      <Dialog open={Boolean(deleteId)} onClose={() => setDeleteId(null)} fullWidth maxWidth="xs">
+      <ResponsiveDialog open={Boolean(deleteId)} onClose={() => setDeleteId(null)} fullWidth maxWidth="xs">
         <DialogTitle>Delete balance snapshot?</DialogTitle>
         <DialogContent>
           <Typography>
@@ -1250,9 +1257,9 @@ export const CapitalPage = () => {
             Delete
           </Button>
         </DialogActions>
-      </Dialog>
+      </ResponsiveDialog>
 
-      <Dialog open={accountOpen} onClose={handleCloseAccountDialog} fullWidth maxWidth="sm">
+      <ResponsiveDialog open={accountOpen} onClose={handleCloseAccountDialog} fullWidth maxWidth="sm">
         <DialogTitle>{editingAccountId ? "Edit account" : "New account"}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
@@ -1393,9 +1400,9 @@ export const CapitalPage = () => {
             Save
           </Button>
         </DialogActions>
-      </Dialog>
+      </ResponsiveDialog>
 
-      <Dialog
+      <ResponsiveDialog
         open={Boolean(deleteAccountId)}
         onClose={() => setDeleteAccountId(null)}
         fullWidth
@@ -1418,7 +1425,7 @@ export const CapitalPage = () => {
             Delete
           </Button>
         </DialogActions>
-      </Dialog>
+      </ResponsiveDialog>
     </Stack>
   );
 };

@@ -3,7 +3,6 @@ import {
   Box,
   Paper,
   Stack,
-  Table,
   TableBody,
   TableCell,
   TableHead,
@@ -20,6 +19,7 @@ import { BrokerSectionTabs } from "../components/BrokerSectionTabs";
 import { TableColumnsHeader } from "../components/ColumnVisibilityMenu";
 import { HistoryRangeControls } from "../components/HistoryRangeControls";
 import { KpiCard } from "../components/KpiCard";
+import { ScrollableTable } from "../components/ScrollableTable";
 import { SortableHeaderCell } from "../components/SortableHeaderCell";
 import { ToggleablePieChart } from "../components/ToggleablePieChart";
 import { useBrokerId } from "../hooks/useBrokerId";
@@ -32,7 +32,7 @@ import {
   fetchBrokerSummary,
   fetchPositions,
 } from "../store/portfolioSlice";
-import { convertAmount, formatConvertedMoney } from "../utils/currency";
+import { convertAmount, formatConvertedMoney, formatMoneyWithSymbol } from "../utils/currency";
 import { HISTORY_RANGE_LABELS } from "../utils/dateRange";
 
 const POSITIONS_COLUMNS: Array<ColumnOption> = [
@@ -101,6 +101,12 @@ export const PortfolioPage = () => {
   const formatDisplay = useCallback(
     (amount: string | number | null | undefined) =>
       formatConvertedMoney(amount, nativeCurrency, displayCurrency, asOfRates),
+    [asOfRates, displayCurrency, nativeCurrency],
+  );
+
+  const formatDisplayWithSymbol = useCallback(
+    (amount: string | number | null | undefined) =>
+      formatMoneyWithSymbol(amount, nativeCurrency, displayCurrency, asOfRates),
     [asOfRates, displayCurrency, nativeCurrency],
   );
 
@@ -295,59 +301,73 @@ export const PortfolioPage = () => {
   return (
     <Stack spacing={3} data-test-id="page-portfolio">
       <BrokerSectionTabs segment="portfolio" />
-      <Typography variant="h4">Portfolio</Typography>
-      <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
+      <Typography variant="h4" sx={{ typography: { xs: "h5", sm: "h4" } }}>
+        Portfolio
+      </Typography>
+      <Box
+        data-test-id="portfolio-kpis"
+        sx={{
+          display: "grid",
+          gap: 2,
+          gridTemplateColumns: {
+            xs: "1fr",
+            sm: "repeat(2, minmax(0, 1fr))",
+            md: "repeat(3, minmax(0, 1fr))",
+            lg: "repeat(4, minmax(0, 1fr))",
+          },
+        }}
+      >
         <KpiCard
           title="Equity"
-          value={`${formatDisplay(summary?.equity)} ${displayCurrency}`}
+          value={formatDisplayWithSymbol(summary?.equity)}
           hint="Value of this broker account: market value of open positions plus cash."
           testId="kpi-equity"
         />
         <KpiCard
           title="Cash"
-          value={`${formatDisplay(summary?.cash)} ${displayCurrency}`}
+          value={formatDisplayWithSymbol(summary?.cash)}
           hint="Cash left on the account after deposits, withdrawals, buys, sells, dividends, and fees, as of the selected date."
           testId="kpi-cash"
         />
         <KpiCard
           title="Market value"
-          value={`${formatDisplay(summary?.market_value)} ${displayCurrency}`}
+          value={formatDisplayWithSymbol(summary?.market_value)}
           hint="Value of open positions using the latest price on or before the selected date."
           testId="kpi-market-value"
         />
         <KpiCard
           title="Dividends"
-          value={`${formatDisplay(summary?.dividends)} ${displayCurrency}`}
+          value={formatDisplayWithSymbol(summary?.dividends)}
           hint="Dividends received on this account up to the selected date. They remain in cash, so they are already part of equity."
           testId="kpi-dividends"
         />
         <KpiCard
           title="Fees paid"
-          value={`${formatDisplay(summary?.fees == null ? null : Math.abs(Number(summary.fees)))} ${displayCurrency}`}
+          value={formatDisplayWithSymbol(summary?.fees == null ? null : Math.abs(Number(summary.fees)))}
           hint="Broker commissions paid on this account up to the selected date. Taxes are shown separately."
           testId="kpi-fees"
         />
         <KpiCard
           title="Taxes"
-          value={`${formatDisplay(summary?.taxes == null ? null : Math.abs(Number(summary.taxes)))} ${displayCurrency}`}
+          value={formatDisplayWithSymbol(summary?.taxes == null ? null : Math.abs(Number(summary.taxes)))}
           hint="Taxes paid on this broker account up to the selected date, including tax withheld from dividends."
           testId="kpi-taxes"
         />
         <KpiCard
           title="Deposits"
-          value={`${formatDisplay(summary?.deposits)} ${displayCurrency}`}
+          value={formatDisplayWithSymbol(summary?.deposits)}
           hint="Money deposited into this broker account up to the selected date."
           testId="kpi-deposits"
         />
         <KpiCard
           title="Withdrawals"
-          value={`${formatDisplay(summary?.withdrawals)} ${displayCurrency}`}
+          value={formatDisplayWithSymbol(summary?.withdrawals)}
           hint="Money withdrawn from this broker account up to the selected date."
           testId="kpi-withdrawals"
         />
         <KpiCard
           title="Unrealized"
-          value={`${formatDisplay(summary?.unrealized)} ${displayCurrency}`}
+          value={formatDisplayWithSymbol(summary?.unrealized)}
           hint="Open profit or loss: current market value of positions minus what they cost. A higher price is a gain."
           testId="kpi-unrealized"
         />
@@ -359,17 +379,17 @@ export const PortfolioPage = () => {
         />
         <KpiCard
           title="Identity"
-          value={`${formatDisplay(summary?.identity)} ${displayCurrency}`}
+          value={formatDisplayWithSymbol(summary?.identity)}
           subtitle="Should be ~0"
           hint="Reconciliation check: equity minus net deposits, dividends, fees, taxes, realized P&L, and unrealized P&L. A value near zero means the ledger matches."
           testId="kpi-identity"
         />
-      </Stack>
+      </Box>
       {summary?.missing_prices?.length ? (
         <Alert severity="warning">Missing prices: {summary.missing_prices.join(", ")}</Alert>
       ) : null}
 
-      <Paper sx={{ p: 2 }} elevation={0} data-test-id="chart-cost-over-time">
+      <Paper sx={{ p: { xs: 1.5, sm: 2 }, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-cost-over-time">
         <Stack spacing={2} sx={{ mb: 2 }}>
           <Box>
             <Typography variant="h6">Cost over time ({displayCurrency})</Typography>
@@ -443,7 +463,7 @@ export const PortfolioPage = () => {
           gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" },
         }}
       >
-        <Paper sx={{ p: 2, minHeight: 340 }} elevation={0} data-test-id="chart-ticker-allocation">
+        <Paper sx={{ p: { xs: 1.5, sm: 2 }, minHeight: { xs: 280, sm: 340 }, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-ticker-allocation">
           <Typography variant="h6" gutterBottom>
             Allocation by ticker
           </Typography>
@@ -455,7 +475,7 @@ export const PortfolioPage = () => {
             formatValue={(amount) => formatDisplay(amount)}
           />
         </Paper>
-        <Paper sx={{ p: 2, minHeight: 340 }} elevation={0} data-test-id="chart-sector-allocation">
+        <Paper sx={{ p: { xs: 1.5, sm: 2 }, minHeight: { xs: 280, sm: 340 }, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-sector-allocation">
           <Typography variant="h6" gutterBottom>
             Allocation by sector
           </Typography>
@@ -476,7 +496,7 @@ export const PortfolioPage = () => {
           gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" },
         }}
       >
-        <Paper sx={{ p: 2, minHeight: 360 }} elevation={0} data-test-id="chart-unrealized-by-ticker">
+        <Paper sx={{ p: { xs: 1.5, sm: 2 }, minHeight: { xs: 280, sm: 360 }, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-unrealized-by-ticker">
           <Typography variant="h6" gutterBottom>
             Unrealized P&amp;L by ticker
           </Typography>
@@ -519,7 +539,7 @@ export const PortfolioPage = () => {
             <Typography color="text.secondary">No unrealized P&amp;L yet.</Typography>
           )}
         </Paper>
-        <Paper sx={{ p: 2, minHeight: 360 }} elevation={0} data-test-id="chart-dividends-by-ticker">
+        <Paper sx={{ p: { xs: 1.5, sm: 2 }, minHeight: { xs: 280, sm: 360 }, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-dividends-by-ticker">
           <Typography variant="h6" gutterBottom>
             Dividends by ticker
           </Typography>
@@ -548,7 +568,7 @@ export const PortfolioPage = () => {
         </Paper>
       </Box>
 
-      <Paper sx={{ p: 2 }} elevation={0}>
+      <Paper sx={{ p: 2, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="positions-panel">
         <TableColumnsHeader
           title="Positions"
           columns={POSITIONS_COLUMNS}
@@ -558,133 +578,133 @@ export const PortfolioPage = () => {
           onShowAll={handleShowAllPositionCols}
           testId="positions-columns"
         />
-        <Table size="small" data-test-id="positions-table">
-          <TableHead>
-            <TableRow>
-              {isPositionColVisible("name") ? (
-                <SortableHeaderCell label="Name" sortKey="name" sort={positionsSort} onSort={handlePositionsSort} />
-              ) : null}
-              {isPositionColVisible("ticker") ? (
-                <SortableHeaderCell label="Ticker" sortKey="ticker" sort={positionsSort} onSort={handlePositionsSort} />
-              ) : null}
-              {isPositionColVisible("sector") ? (
-                <SortableHeaderCell label="Sector" sortKey="sector" sort={positionsSort} onSort={handlePositionsSort} />
-              ) : null}
-              {isPositionColVisible("type") ? (
-                <SortableHeaderCell label="Type" sortKey="type" sort={positionsSort} onSort={handlePositionsSort} />
-              ) : null}
-              {isPositionColVisible("quantity") ? (
-                <SortableHeaderCell label="Qty" sortKey="quantity" sort={positionsSort} onSort={handlePositionsSort} align="right" />
-              ) : null}
-              {isPositionColVisible("avg") ? (
-                <SortableHeaderCell label="Avg" sortKey="avg" sort={positionsSort} onSort={handlePositionsSort} align="right" />
-              ) : null}
-              {isPositionColVisible("price") ? (
-                <SortableHeaderCell label="Price" sortKey="price" sort={positionsSort} onSort={handlePositionsSort} align="right" />
-              ) : null}
-              {isPositionColVisible("mv") ? (
-                <SortableHeaderCell label="MV" sortKey="mv" sort={positionsSort} onSort={handlePositionsSort} align="right" />
-              ) : null}
-              {isPositionColVisible("pnl") ? (
-                <SortableHeaderCell label="P&L" sortKey="pnl" sort={positionsSort} onSort={handlePositionsSort} align="right" />
-              ) : null}
-              {isPositionColVisible("pnlPct") ? (
-                <SortableHeaderCell label="P&L %" sortKey="pnlPct" sort={positionsSort} onSort={handlePositionsSort} align="right" />
-              ) : null}
-              {isPositionColVisible("weight") ? (
-                <SortableHeaderCell label="Weight" sortKey="weight" sort={positionsSort} onSort={handlePositionsSort} align="right" />
-              ) : null}
-              {isPositionColVisible("realized") ? (
-                <SortableHeaderCell label="Realized" sortKey="realized" sort={positionsSort} onSort={handlePositionsSort} align="right" />
-              ) : null}
-              {isPositionColVisible("dividends") ? (
-                <SortableHeaderCell label="Dividends" sortKey="dividends" sort={positionsSort} onSort={handlePositionsSort} align="right" />
-              ) : null}
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {sortedPositions.map((position) => {
-              const pnl = totalPnl(position);
-              const color = pnlColor(pnl);
-              const realizedValue = Number(position.realized);
-              const realizedColor = pnlColor(
-                Number.isFinite(realizedValue) ? realizedValue : null,
-              );
-              return (
-                <TableRow
-                  key={position.ticker}
-                  sx={{ bgcolor: position.missing_price ? "warning.light" : undefined }}
-                >
-                  {isPositionColVisible("name") ? (
-                    <TableCell>{position.name ?? position.lat_name ?? "—"}</TableCell>
-                  ) : null}
-                  {isPositionColVisible("ticker") ? (
-                    <TableCell
-                      sx={{
-                        color,
-                        fontWeight: color ? 700 : undefined,
-                      }}
-                      data-test-id={`position-ticker-${position.ticker}`}
-                    >
-                      {position.ticker}
-                    </TableCell>
-                  ) : null}
-                  {isPositionColVisible("sector") ? (
-                    <TableCell>{position.sector ?? "—"}</TableCell>
-                  ) : null}
-                  {isPositionColVisible("type") ? (
-                    <TableCell>{position.type_name ?? "—"}</TableCell>
-                  ) : null}
-                  {isPositionColVisible("quantity") ? (
-                    <TableCell align="right">{position.quantity}</TableCell>
-                  ) : null}
-                  {isPositionColVisible("avg") ? (
-                    <TableCell align="right">{formatDisplay(position.average_price)}</TableCell>
-                  ) : null}
-                  {isPositionColVisible("price") ? (
-                    <TableCell align="right">{formatDisplay(position.price)}</TableCell>
-                  ) : null}
-                  {isPositionColVisible("mv") ? (
-                    <TableCell align="right">{formatDisplay(position.market_value)}</TableCell>
-                  ) : null}
-                  {isPositionColVisible("pnl") ? (
-                    <TableCell
-                      align="right"
-                      sx={{ color, fontWeight: color ? 600 : undefined }}
-                      data-test-id={`position-pnl-${position.ticker}`}
-                    >
-                      {formatDisplay(pnl)}
-                    </TableCell>
-                  ) : null}
-                  {isPositionColVisible("pnlPct") ? (
-                    <TableCell
-                      align="right"
-                      sx={{ color, fontWeight: color ? 600 : undefined }}
-                      data-test-id={`position-pnl-pct-${position.ticker}`}
-                    >
-                      {formatPct(totalPnlPct(position))}
-                    </TableCell>
-                  ) : null}
-                  {isPositionColVisible("weight") ? (
-                    <TableCell align="right">{formatPct(position.weight)}</TableCell>
-                  ) : null}
-                  {isPositionColVisible("realized") ? (
-                    <TableCell
-                      align="right"
-                      sx={{ color: realizedColor, fontWeight: realizedColor ? 600 : undefined }}
-                      data-test-id={`position-realized-${position.ticker}`}
-                    >
-                      {formatDisplay(position.realized)}
-                    </TableCell>
-                  ) : null}
-                  {isPositionColVisible("dividends") ? (
-                    <TableCell align="right">{formatDisplay(position.dividends)}</TableCell>
-                  ) : null}
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
+        <ScrollableTable minWidth={960} data-test-id="positions-table">
+            <TableHead>
+              <TableRow>
+                {isPositionColVisible("name") ? (
+                  <SortableHeaderCell label="Name" sortKey="name" sort={positionsSort} onSort={handlePositionsSort} />
+                ) : null}
+                {isPositionColVisible("ticker") ? (
+                  <SortableHeaderCell label="Ticker" sortKey="ticker" sort={positionsSort} onSort={handlePositionsSort} />
+                ) : null}
+                {isPositionColVisible("sector") ? (
+                  <SortableHeaderCell label="Sector" sortKey="sector" sort={positionsSort} onSort={handlePositionsSort} />
+                ) : null}
+                {isPositionColVisible("type") ? (
+                  <SortableHeaderCell label="Type" sortKey="type" sort={positionsSort} onSort={handlePositionsSort} />
+                ) : null}
+                {isPositionColVisible("quantity") ? (
+                  <SortableHeaderCell label="Qty" sortKey="quantity" sort={positionsSort} onSort={handlePositionsSort} align="right" />
+                ) : null}
+                {isPositionColVisible("avg") ? (
+                  <SortableHeaderCell label="Avg" sortKey="avg" sort={positionsSort} onSort={handlePositionsSort} align="right" />
+                ) : null}
+                {isPositionColVisible("price") ? (
+                  <SortableHeaderCell label="Price" sortKey="price" sort={positionsSort} onSort={handlePositionsSort} align="right" />
+                ) : null}
+                {isPositionColVisible("mv") ? (
+                  <SortableHeaderCell label="MV" sortKey="mv" sort={positionsSort} onSort={handlePositionsSort} align="right" />
+                ) : null}
+                {isPositionColVisible("pnl") ? (
+                  <SortableHeaderCell label="P&L" sortKey="pnl" sort={positionsSort} onSort={handlePositionsSort} align="right" />
+                ) : null}
+                {isPositionColVisible("pnlPct") ? (
+                  <SortableHeaderCell label="P&L %" sortKey="pnlPct" sort={positionsSort} onSort={handlePositionsSort} align="right" />
+                ) : null}
+                {isPositionColVisible("weight") ? (
+                  <SortableHeaderCell label="Weight" sortKey="weight" sort={positionsSort} onSort={handlePositionsSort} align="right" />
+                ) : null}
+                {isPositionColVisible("realized") ? (
+                  <SortableHeaderCell label="Realized" sortKey="realized" sort={positionsSort} onSort={handlePositionsSort} align="right" />
+                ) : null}
+                {isPositionColVisible("dividends") ? (
+                  <SortableHeaderCell label="Dividends" sortKey="dividends" sort={positionsSort} onSort={handlePositionsSort} align="right" />
+                ) : null}
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {sortedPositions.map((position) => {
+                const pnl = totalPnl(position);
+                const color = pnlColor(pnl);
+                const realizedValue = Number(position.realized);
+                const realizedColor = pnlColor(
+                  Number.isFinite(realizedValue) ? realizedValue : null,
+                );
+                return (
+                  <TableRow
+                    key={position.ticker}
+                    sx={{ bgcolor: position.missing_price ? "warning.light" : undefined }}
+                  >
+                    {isPositionColVisible("name") ? (
+                      <TableCell>{position.name ?? position.lat_name ?? "—"}</TableCell>
+                    ) : null}
+                    {isPositionColVisible("ticker") ? (
+                      <TableCell
+                        sx={{
+                          color,
+                          fontWeight: color ? 700 : undefined,
+                        }}
+                        data-test-id={`position-ticker-${position.ticker}`}
+                      >
+                        {position.ticker}
+                      </TableCell>
+                    ) : null}
+                    {isPositionColVisible("sector") ? (
+                      <TableCell>{position.sector ?? "—"}</TableCell>
+                    ) : null}
+                    {isPositionColVisible("type") ? (
+                      <TableCell>{position.type_name ?? "—"}</TableCell>
+                    ) : null}
+                    {isPositionColVisible("quantity") ? (
+                      <TableCell align="right">{position.quantity}</TableCell>
+                    ) : null}
+                    {isPositionColVisible("avg") ? (
+                      <TableCell align="right">{formatDisplay(position.average_price)}</TableCell>
+                    ) : null}
+                    {isPositionColVisible("price") ? (
+                      <TableCell align="right">{formatDisplay(position.price)}</TableCell>
+                    ) : null}
+                    {isPositionColVisible("mv") ? (
+                      <TableCell align="right">{formatDisplay(position.market_value)}</TableCell>
+                    ) : null}
+                    {isPositionColVisible("pnl") ? (
+                      <TableCell
+                        align="right"
+                        sx={{ color, fontWeight: color ? 600 : undefined }}
+                        data-test-id={`position-pnl-${position.ticker}`}
+                      >
+                        {formatDisplay(pnl)}
+                      </TableCell>
+                    ) : null}
+                    {isPositionColVisible("pnlPct") ? (
+                      <TableCell
+                        align="right"
+                        sx={{ color, fontWeight: color ? 600 : undefined }}
+                        data-test-id={`position-pnl-pct-${position.ticker}`}
+                      >
+                        {formatPct(totalPnlPct(position))}
+                      </TableCell>
+                    ) : null}
+                    {isPositionColVisible("weight") ? (
+                      <TableCell align="right">{formatPct(position.weight)}</TableCell>
+                    ) : null}
+                    {isPositionColVisible("realized") ? (
+                      <TableCell
+                        align="right"
+                        sx={{ color: realizedColor, fontWeight: realizedColor ? 600 : undefined }}
+                        data-test-id={`position-realized-${position.ticker}`}
+                      >
+                        {formatDisplay(position.realized)}
+                      </TableCell>
+                    ) : null}
+                    {isPositionColVisible("dividends") ? (
+                      <TableCell align="right">{formatDisplay(position.dividends)}</TableCell>
+                    ) : null}
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+        </ScrollableTable>
       </Paper>
     </Stack>
   );

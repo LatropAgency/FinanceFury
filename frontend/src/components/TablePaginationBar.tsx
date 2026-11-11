@@ -29,5 +29,22 @@ export const TablePaginationBar = ({
     onRowsPerPageChange={onPageSizeChange}
     rowsPerPageOptions={PAGE_SIZE_OPTIONS}
     data-test-id={testId}
+    sx={{
+      width: "100%",
+      overflowX: "auto",
+      ".MuiTablePagination-toolbar": {
+        flexWrap: "wrap",
+        gap: 0.5,
+        minHeight: 52,
+        px: { xs: 0.5, sm: 2 },
+        justifyContent: { xs: "center", sm: "flex-end" },
+      },
+      ".MuiTablePagination-selectLabel, .MuiTablePagination-displayedRows": {
+        margin: 0,
+      },
+      ".MuiTablePagination-actions": {
+        marginLeft: { xs: 0, sm: 2 },
+      },
+    }}
   />
 );

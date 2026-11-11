@@ -381,12 +381,15 @@ export const AppLayout = () => {
         sx={{
           flexGrow: 1,
           width: "100%",
-          p: { xs: 2, md: 3 },
-          overflowX: "auto",
+          minWidth: 0,
+          p: { xs: 1.5, sm: 2, md: 3 },
+          overflowX: "hidden",
         }}
       >
         <Box sx={{ height: headerBottomOffset }} aria-hidden />
-        <Outlet />
+        <Box sx={{ width: "100%", minWidth: 0, maxWidth: "100%" }}>
+          <Outlet />
+        </Box>
       </Box>
     </Box>
   );

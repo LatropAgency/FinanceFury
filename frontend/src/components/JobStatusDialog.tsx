@@ -2,7 +2,6 @@ import {
   Box,
   Button,
   Chip,
-  Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
@@ -12,6 +11,7 @@ import {
 } from "@mui/material";
 
 import { JobStatus } from "../api/client";
+import { ResponsiveDialog } from "./ResponsiveDialog";
 
 type JobStatusDialogProps = {
   open: boolean;
@@ -76,7 +76,7 @@ export const JobStatusDialog = ({ open, job, onClose, onStop, onRestart }: JobSt
   const barValue = determinate ? Math.max(0, Math.min(100, pct)) : 0;
 
   return (
-    <Dialog
+    <ResponsiveDialog
       open={open}
       onClose={onClose}
       fullWidth
@@ -203,6 +203,6 @@ export const JobStatusDialog = ({ open, job, onClose, onStop, onRestart }: JobSt
           Close
         </Button>
       </DialogActions>
-    </Dialog>
+    </ResponsiveDialog>
   );
 };

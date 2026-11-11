@@ -11,7 +11,7 @@ import { usePersistedHistoryRange } from "../hooks/usePersistedHistoryRange";
 import { AppDispatch, RootState } from "../store";
 import { fetchCapitalHistory, fetchCapitalSummary } from "../store/capitalSlice";
 import { HISTORY_RANGE_LABELS } from "../utils/dateRange";
-import { convertAmount, formatConvertedMoney } from "../utils/currency";
+import { convertAmount, formatConvertedMoney, formatMoneyWithSymbol } from "../utils/currency";
 
 const CAPITAL_BASE = "RUB";
 
@@ -95,11 +95,13 @@ export const DashboardPage = () => {
       : HISTORY_RANGE_LABELS[rangePreset];
 
   const formatDisplay = (amount: string | number | null | undefined, fromCurrency: string) =>
-    `${formatConvertedMoney(amount, fromCurrency, displayCurrency, asOfRates)} ${displayCurrency}`;
+    formatMoneyWithSymbol(amount, fromCurrency, displayCurrency, asOfRates);
 
   return (
     <Stack spacing={3} data-test-id="page-dashboard">
-      <Typography variant="h4">Dashboard</Typography>
+      <Typography variant="h4" sx={{ typography: { xs: "h5", sm: "h4" } }}>
+        Dashboard
+      </Typography>
       <Box sx={{ maxWidth: { md: 360 } }}>
         <KpiCard
           title="Total capital"
@@ -116,7 +118,7 @@ export const DashboardPage = () => {
           gridTemplateColumns: { xs: "1fr", md: "1fr 1.4fr" },
         }}
       >
-        <Paper sx={{ p: 2, minHeight: 360 }} elevation={0} data-test-id="chart-capital-composition">
+        <Paper sx={{ p: { xs: 1.5, sm: 2 }, minHeight: { xs: 280, sm: 360 }, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-capital-composition">
           <Typography variant="h6" gutterBottom>
             Capital composition
           </Typography>
@@ -134,7 +136,7 @@ export const DashboardPage = () => {
             }
           />
         </Paper>
-        <Paper sx={{ p: 2, minHeight: 420 }} elevation={0} data-test-id="chart-capital-history">
+        <Paper sx={{ p: { xs: 1.5, sm: 2 }, minHeight: { xs: 320, sm: 420 }, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-capital-history">
           <Stack spacing={2} sx={{ mb: 1 }}>
             <Box>
               <Typography variant="h6">Capital history ({displayCurrency})</Typography>
@@ -186,7 +188,7 @@ export const DashboardPage = () => {
         </Paper>
       </Box>
 
-      <Paper sx={{ p: 2 }} elevation={0} data-test-id="chart-capital-by-kind-history">
+      <Paper sx={{ p: { xs: 1.5, sm: 2 }, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-capital-by-kind-history">
         <Stack spacing={1} sx={{ mb: 1 }}>
           <Typography variant="h6">Capital by kind over time ({displayCurrency})</Typography>
           <Typography variant="body2" color="text.secondary">

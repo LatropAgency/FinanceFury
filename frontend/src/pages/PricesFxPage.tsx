@@ -4,7 +4,6 @@ import {
   Alert,
   Box,
   Button,
-  Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
@@ -12,7 +11,6 @@ import {
   LinearProgress,
   Link,
   Stack,
-  Table,
   TableBody,
   TableCell,
   TableHead,
@@ -33,6 +31,8 @@ import {
   Price,
   PriceTickerSummary,
 } from "../api/client";
+import { ScrollableTable } from "../components/ScrollableTable";
+import { ResponsiveDialog } from "../components/ResponsiveDialog";
 import { TableColumnsHeader } from "../components/ColumnVisibilityMenu";
 import { JobStatusDialog } from "../components/JobStatusDialog";
 import { SeriesChartDialog } from "../components/SeriesChartDialog";
@@ -639,14 +639,22 @@ export const PricesFxPage = () => {
 
   return (
     <Stack spacing={3} data-test-id="page-prices">
-      <Typography variant="h4">Prices & FX</Typography>
+      <Typography variant="h4" sx={{ typography: { xs: "h5", sm: "h4" } }}>
+        Prices & FX
+      </Typography>
       {syncMessage ? <Alert severity="success">{syncMessage}</Alert> : null}
       {error ? <Alert severity="error">{error}</Alert> : null}
       {anyRunning ? (
         <Alert severity="info">Background market-data sync is running. Status refreshes automatically.</Alert>
       ) : null}
 
-      <Stack direction={{ xs: "column", md: "row" }} spacing={2} alignItems="center" flexWrap="wrap">
+      <Stack
+        direction={{ xs: "column", md: "row" }}
+        spacing={2}
+        alignItems={{ xs: "stretch", md: "center" }}
+        flexWrap="wrap"
+        useFlexGap
+      >
         <TextField
           label="Sync from"
           type="date"
@@ -654,6 +662,7 @@ export const PricesFxPage = () => {
           value={syncFrom}
           onChange={(event) => setSyncFrom(event.target.value)}
           InputLabelProps={{ shrink: true }}
+          sx={{ width: { xs: "100%", sm: "auto" } }}
         />
         <TextField
           label="Sync to"
@@ -662,6 +671,7 @@ export const PricesFxPage = () => {
           value={syncTo}
           onChange={(event) => setSyncTo(event.target.value)}
           InputLabelProps={{ shrink: true }}
+          sx={{ width: { xs: "100%", sm: "auto" } }}
         />
         <Button variant="contained" onClick={() => void handleSync()} data-test-id="btn-sync-cbr">
           Sync CBR range
@@ -731,7 +741,7 @@ export const PricesFxPage = () => {
         onShowAll={handleShowAllJobsCols}
         testId="jobs-columns"
       />
-      <Table size="small" data-test-id="jobs-table">
+      <ScrollableTable minWidth={800} data-test-id="jobs-table">
         <TableHead>
           <TableRow>
             {isJobsColVisible("name") ? (
@@ -842,7 +852,7 @@ export const PricesFxPage = () => {
             );
           })}
         </TableBody>
-      </Table>
+      </ScrollableTable>
       {jobs ? (
         <Typography variant="body2" color="text.secondary">
           Scheduler {jobs.scheduler_enabled ? "on" : "off"}; interval {jobs.backfill_interval_hours}h;
@@ -859,7 +869,7 @@ export const PricesFxPage = () => {
         onShowAll={handleShowAllInstrumentsCols}
         testId="instruments-columns"
       />
-      <Table size="small" data-test-id="instruments-table">
+      <ScrollableTable minWidth={800} data-test-id="instruments-table">
         <TableHead>
           <TableRow>
             {isInstrumentsColVisible("ticker") ? (
@@ -902,7 +912,7 @@ export const PricesFxPage = () => {
             </TableRow>
           ))}
         </TableBody>
-      </Table>
+      </ScrollableTable>
 
       <TableColumnsHeader
         title="Prices by ticker"
@@ -916,7 +926,7 @@ export const PricesFxPage = () => {
       <Typography variant="body2" color="text.secondary">
         Click a ticker to open the price history chart.
       </Typography>
-      <Table size="small" data-test-id="prices-table">
+      <ScrollableTable minWidth={800} data-test-id="prices-table">
         <TableHead>
           <TableRow>
             {isPricesColVisible("ticker") ? (
@@ -1017,7 +1027,7 @@ export const PricesFxPage = () => {
             </TableRow>
           ))}
         </TableBody>
-      </Table>
+      </ScrollableTable>
 
       <TableColumnsHeader
         title="FX by currency (RUB per unit)"
@@ -1031,7 +1041,7 @@ export const PricesFxPage = () => {
       <Typography variant="body2" color="text.secondary">
         Click a currency to open the FX rate history chart.
       </Typography>
-      <Table size="small" data-test-id="fx-table">
+      <ScrollableTable minWidth={640} data-test-id="fx-table">
         <TableHead>
           <TableRow>
             {isFxColVisible("currency") ? (
@@ -1123,7 +1133,7 @@ export const PricesFxPage = () => {
             </TableRow>
           ))}
         </TableBody>
-      </Table>
+      </ScrollableTable>
 
       <JobStatusDialog
         open={Boolean(selectedJobName)}
@@ -1159,7 +1169,7 @@ export const PricesFxPage = () => {
           onShowAll={handleShowAllSeriesPriceCols}
           testId="series-prices-columns"
         />
-        <Table size="small" data-test-id="series-prices-table">
+        <ScrollableTable minWidth={720} data-test-id="series-prices-table">
           <TableHead>
             <TableRow>
               {isSeriesPriceColVisible("date") ? (
@@ -1245,7 +1255,7 @@ export const PricesFxPage = () => {
               );
             })}
           </TableBody>
-        </Table>
+        </ScrollableTable>
         <TablePaginationBar
           count={sortedSeriesPrices.length}
           page={seriesPricePage}
@@ -1280,7 +1290,7 @@ export const PricesFxPage = () => {
           onShowAll={handleShowAllSeriesFxCols}
           testId="series-fx-columns"
         />
-        <Table size="small" data-test-id="series-fx-table">
+        <ScrollableTable minWidth={720} data-test-id="series-fx-table">
           <TableHead>
             <TableRow>
               {isSeriesFxColVisible("date") ? (
@@ -1366,7 +1376,7 @@ export const PricesFxPage = () => {
               );
             })}
           </TableBody>
-        </Table>
+        </ScrollableTable>
         <TablePaginationBar
           count={sortedSeriesFx.length}
           page={seriesFxPage}
@@ -1377,7 +1387,7 @@ export const PricesFxPage = () => {
         />
       </SeriesChartDialog>
 
-      <Dialog open={priceOpen} onClose={handleClosePriceDialog} fullWidth maxWidth="sm">
+      <ResponsiveDialog open={priceOpen} onClose={handleClosePriceDialog} fullWidth maxWidth="sm">
         <DialogTitle>{editingPrice ? "Edit manual price" : "Add price"}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
@@ -1415,9 +1425,9 @@ export const PricesFxPage = () => {
             Save
           </Button>
         </DialogActions>
-      </Dialog>
+      </ResponsiveDialog>
 
-      <Dialog open={fxOpen} onClose={handleCloseFxDialog} fullWidth maxWidth="sm">
+      <ResponsiveDialog open={fxOpen} onClose={handleCloseFxDialog} fullWidth maxWidth="sm">
         <DialogTitle>{editingFx ? "Edit manual FX rate" : "Add manual FX rate"}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
@@ -1455,9 +1465,9 @@ export const PricesFxPage = () => {
             Save
           </Button>
         </DialogActions>
-      </Dialog>
+      </ResponsiveDialog>
 
-      <Dialog open={Boolean(deletePriceId)} onClose={() => setDeletePriceId(null)} fullWidth maxWidth="xs">
+      <ResponsiveDialog open={Boolean(deletePriceId)} onClose={() => setDeletePriceId(null)} fullWidth maxWidth="xs">
         <DialogTitle>Delete manual price?</DialogTitle>
         <DialogContent>
           <Typography>
@@ -1478,9 +1488,9 @@ export const PricesFxPage = () => {
             Delete
           </Button>
         </DialogActions>
-      </Dialog>
+      </ResponsiveDialog>
 
-      <Dialog open={Boolean(deleteFxId)} onClose={() => setDeleteFxId(null)} fullWidth maxWidth="xs">
+      <ResponsiveDialog open={Boolean(deleteFxId)} onClose={() => setDeleteFxId(null)} fullWidth maxWidth="xs">
         <DialogTitle>Delete manual FX rate?</DialogTitle>
         <DialogContent>
           <Typography>
@@ -1501,7 +1511,7 @@ export const PricesFxPage = () => {
             Delete
           </Button>
         </DialogActions>
-      </Dialog>
+      </ResponsiveDialog>
     </Stack>
   );
 };

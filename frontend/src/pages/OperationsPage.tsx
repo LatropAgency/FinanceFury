@@ -4,7 +4,6 @@ import {
   Alert,
   Box,
   Button,
-  Dialog,
   DialogActions,
   DialogContent,
   Chip,
@@ -15,7 +14,6 @@ import {
   MenuItem,
   Select,
   Stack,
-  Table,
   TableBody,
   TableCell,
   TableHead,
@@ -29,6 +27,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 
 import { ImportBatch, Operation, OperationType } from "../api/client";
+import { ScrollableTable } from "../components/ScrollableTable";
+import { ResponsiveDialog } from "../components/ResponsiveDialog";
 import { BrokerSectionTabs } from "../components/BrokerSectionTabs";
 import { ColumnVisibilityMenu } from "../components/ColumnVisibilityMenu";
 import { SortableHeaderCell } from "../components/SortableHeaderCell";
@@ -426,9 +426,16 @@ export const OperationsPage = () => {
   return (
     <Stack spacing={2} data-test-id="page-operations">
       <BrokerSectionTabs segment="operations" />
-      <Stack direction="row" justifyContent="space-between" alignItems="center">
-        <Typography variant="h4">Operations</Typography>
-        <Stack direction="row" spacing={1}>
+      <Stack
+        direction={{ xs: "column", sm: "row" }}
+        justifyContent="space-between"
+        alignItems={{ xs: "stretch", sm: "center" }}
+        spacing={1.5}
+      >
+        <Typography variant="h4" sx={{ typography: { xs: "h5", sm: "h4" } }}>
+          Operations
+        </Typography>
+        <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
           <Button variant="outlined" onClick={handleOpenCreate} disabled={!brokerId} data-test-id="btn-add-operation">
             Add operation
           </Button>
@@ -463,7 +470,7 @@ export const OperationsPage = () => {
       <Typography variant="body2" color="text.secondary">
         Click a row, or Show rows, to list only the operations added by that import.
       </Typography>
-      <Table size="small" data-test-id="import-history-table">
+      <ScrollableTable minWidth={720} data-test-id="import-history-table">
         <TableHead>
           <TableRow>
             <TableCell>File</TableCell>
@@ -551,14 +558,21 @@ export const OperationsPage = () => {
             })
           )}
         </TableBody>
-      </Table>
+      </ScrollableTable>
 
       {!accounts.length ? (
         <Alert severity="info">Create a broker account first, then import your Finam CSV.</Alert>
       ) : null}
 
-      <Stack ref={operationsAnchorRef} direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-        <FormControl size="small" sx={{ width: 220 }}>
+      <Stack
+        ref={operationsAnchorRef}
+        direction="row"
+        spacing={1}
+        alignItems={{ xs: "stretch", sm: "center" }}
+        flexWrap="wrap"
+        useFlexGap
+      >
+        <FormControl size="small" sx={{ width: { xs: "100%", sm: 220 } }}>
           <InputLabel id="type-filter-label">Type</InputLabel>
           <Select
             labelId="type-filter-label"
@@ -584,6 +598,7 @@ export const OperationsPage = () => {
           onChange={handleDateFromChange}
           InputLabelProps={{ shrink: true }}
           error={dateRangeInvalid}
+          sx={{ width: { xs: "100%", sm: "auto" } }}
           data-test-id="operations-filter-from"
         />
         <TextField
@@ -595,6 +610,7 @@ export const OperationsPage = () => {
           InputLabelProps={{ shrink: true }}
           error={dateRangeInvalid}
           helperText={dateRangeInvalid ? "From is after To" : undefined}
+          sx={{ width: { xs: "100%", sm: "auto" } }}
           data-test-id="operations-filter-to"
         />
         {dateFilterActive ? (
@@ -625,7 +641,7 @@ export const OperationsPage = () => {
         />
       </Stack>
 
-      <Table size="small" data-test-id="operations-table">
+      <ScrollableTable minWidth={900} data-test-id="operations-table">
         <TableHead>
           <TableRow>
             {isOpColVisible("date") ? (
@@ -731,7 +747,7 @@ export const OperationsPage = () => {
             </TableRow>
           ))}
         </TableBody>
-      </Table>
+      </ScrollableTable>
       <TablePaginationBar
         count={sortedOperations.length}
         page={operationsPage}
@@ -741,7 +757,7 @@ export const OperationsPage = () => {
         testId="operations-pagination"
       />
 
-      <Dialog open={importOpen} onClose={handleCloseImport} fullWidth maxWidth="sm">
+      <ResponsiveDialog open={importOpen} onClose={handleCloseImport} fullWidth maxWidth="sm">
         <DialogTitle>Import Finam CSV</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
@@ -792,9 +808,9 @@ export const OperationsPage = () => {
             Upload
           </Button>
         </DialogActions>
-      </Dialog>
+      </ResponsiveDialog>
 
-      <Dialog open={createOpen} onClose={handleCloseOperationDialog} fullWidth maxWidth="sm" data-test-id="operation-dialog">
+      <ResponsiveDialog open={createOpen} onClose={handleCloseOperationDialog} fullWidth maxWidth="sm" data-test-id="operation-dialog">
         <DialogTitle>{editingOperation ? "Edit operation" : "Add operation"}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
@@ -856,9 +872,9 @@ export const OperationsPage = () => {
             Save
           </Button>
         </DialogActions>
-      </Dialog>
+      </ResponsiveDialog>
 
-      <Dialog open={Boolean(deletingOperation)} onClose={() => setDeletingOperation(null)} fullWidth maxWidth="xs">
+      <ResponsiveDialog open={Boolean(deletingOperation)} onClose={() => setDeletingOperation(null)} fullWidth maxWidth="xs">
         <DialogTitle>Delete operation</DialogTitle>
         <DialogContent>
           <Typography sx={{ mt: 1 }}>
@@ -877,9 +893,9 @@ export const OperationsPage = () => {
             Delete
           </Button>
         </DialogActions>
-      </Dialog>
+      </ResponsiveDialog>
 
-      <Dialog open={Boolean(revertBatch)} onClose={() => setRevertBatch(null)} fullWidth maxWidth="xs">
+      <ResponsiveDialog open={Boolean(revertBatch)} onClose={() => setRevertBatch(null)} fullWidth maxWidth="xs">
         <DialogTitle>Revert import</DialogTitle>
         <DialogContent>
           <Typography sx={{ mt: 1 }}>
@@ -893,7 +909,7 @@ export const OperationsPage = () => {
             Revert
           </Button>
         </DialogActions>
-      </Dialog>
+      </ResponsiveDialog>
     </Stack>
   );
 };

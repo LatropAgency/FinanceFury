@@ -3,7 +3,13 @@ import { LineChart } from "@mui/x-charts";
 import { useMemo, useState } from "react";
 
 import { CapitalHistoryPoint, formatMoney } from "../api/client";
-import { DisplayCurrency, FxRateMap, convertAmount, formatConvertedMoney } from "../utils/currency";
+import {
+  DisplayCurrency,
+  FxRateMap,
+  convertAmount,
+  formatConvertedMoney,
+  formatMoneyWithSymbol,
+} from "../utils/currency";
 import { colorForIndex } from "../utils/chartColors";
 
 type ToggleableKindHistoryChartProps = {
@@ -222,13 +228,7 @@ export const ToggleableKindHistoryChart = ({
       {excludedKinds.length > 0 ? (
         <Typography variant="body2" color="text.secondary" textAlign="center">
           Visible total:{" "}
-          {formatConvertedMoney(
-            latestTotals.visible,
-            displayCurrency,
-            displayCurrency,
-            rates,
-          )}{" "}
-          {displayCurrency}
+          {formatMoneyWithSymbol(latestTotals.visible, displayCurrency, displayCurrency, rates)}
         </Typography>
       ) : null}
     </Stack>

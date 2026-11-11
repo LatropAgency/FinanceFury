@@ -1,6 +1,5 @@
 import {
   Box,
-  Dialog,
   DialogContent,
   DialogTitle,
   IconButton,
@@ -10,6 +9,8 @@ import {
 import CloseIcon from "@mui/icons-material/Close";
 import { LineChart } from "@mui/x-charts";
 import { ReactNode, useMemo } from "react";
+
+import { ResponsiveDialog } from "./ResponsiveDialog";
 
 export type SeriesPoint = {
   date: string;
@@ -58,7 +59,7 @@ export const SeriesChartDialog = ({
   }, [dates.length]);
 
   return (
-    <Dialog
+    <ResponsiveDialog
       open={open}
       onClose={onClose}
       fullWidth
@@ -125,6 +126,6 @@ export const SeriesChartDialog = ({
           {children}
         </Stack>
       </DialogContent>
-    </Dialog>
+    </ResponsiveDialog>
   );
 };
