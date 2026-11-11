@@ -1,0 +1,899 @@
+import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
+import {
+  Alert,
+  Box,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  Chip,
+  DialogTitle,
+  FormControl,
+  IconButton,
+  InputLabel,
+  MenuItem,
+  Select,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
+  TextField,
+  Tooltip,
+  Typography,
+} from "@mui/material";
+import { useTheme } from "@mui/material/styles";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useDispatch, useSelector } from "react-redux";
+
+import { ImportBatch, Operation, OperationType } from "../api/client";
+import { BrokerSectionTabs } from "../components/BrokerSectionTabs";
+import { ColumnVisibilityMenu } from "../components/ColumnVisibilityMenu";
+import { SortableHeaderCell } from "../components/SortableHeaderCell";
+import { TablePaginationBar } from "../components/TablePaginationBar";
+import { useBrokerId } from "../hooks/useBrokerId";
+import { useClientPagination } from "../hooks/useClientPagination";
+import { ColumnOption, useColumnVisibility } from "../hooks/useColumnVisibility";
+import { useTableSort } from "../hooks/useTableSort";
+import { AppDispatch, RootState } from "../store";
+import {
+  clearLastImport,
+  createOperation,
+  deleteOperation,
+  fetchImports,
+  fetchOperations,
+  importFinam,
+  revertImport,
+  updateOperation,
+} from "../store/operationsSlice";
+import { formatConvertedMoney } from "../utils/currency";
+
+const operationTypes: Array<OperationType> = [
+  "buy",
+  "sell",
+  "deposit",
+  "withdrawal",
+  "dividend",
+  "fee",
+  "tax",
+];
+
+const operationTypeColor = (type: OperationType, mode: "light" | "dark"): string => {
+  if (type === "buy" || type === "dividend" || type === "deposit") {
+    return "success.main";
+  }
+  if (type === "sell" || type === "withdrawal") {
+    return "error.main";
+  }
+  if (type === "fee" || type === "tax") {
+    return mode === "dark" ? "#CE93D8" : "#6A1B9A";
+  }
+  return "text.primary";
+};
+
+const OPERATIONS_COLUMNS: Array<ColumnOption> = [
+  { id: "date", label: "Date" },
+  { id: "type", label: "Type" },
+  { id: "ticker", label: "Ticker" },
+  { id: "quantity", label: "Qty" },
+  { id: "price", label: "Price" },
+  { id: "amount", label: "Amount" },
+  { id: "source", label: "Source" },
+  { id: "import", label: "Import" },
+  { id: "comment", label: "Comment" },
+  { id: "actions", label: "Actions", required: true },
+];
+
+export const OperationsPage = () => {
+  const dispatch = useDispatch<AppDispatch>();
+  const theme = useTheme();
+  const brokerId = useBrokerId();
+  const displayCurrency = useSelector((state: RootState) => state.ui.displayCurrency);
+  const asOfRates = useSelector((state: RootState) => state.prices.asOfRates);
+  const accounts = useSelector((state: RootState) => state.accounts.items);
+  const summary = useSelector((state: RootState) => state.portfolio.summary);
+  const { items, total, lastImport, status, imports, importsStatus } = useSelector(
+    (state: RootState) => state.operations,
+  );
+  const accountCurrency = accounts.find((account) => account.id === brokerId)?.currency;
+  const nativeCurrency =
+    (summary?.account_id === brokerId ? summary.currency : null) ?? accountCurrency ?? "RUB";
+
+  const formatDisplay = useCallback(
+    (amount: string | number | null | undefined) =>
+      formatConvertedMoney(amount, nativeCurrency, displayCurrency, asOfRates),
+    [asOfRates, displayCurrency, nativeCurrency],
+  );
+  const [importOpen, setImportOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [editingOperation, setEditingOperation] = useState<Operation | null>(null);
+  const [deletingOperation, setDeletingOperation] = useState<Operation | null>(null);
+  const [revertBatch, setRevertBatch] = useState<ImportBatch | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [fileDragOver, setFileDragOver] = useState(false);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [typeFilter, setTypeFilter] = useState<OperationType | "">("");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [importBatchId, setImportBatchId] = useState<string | null>(null);
+  const operationsAnchorRef = useRef<HTMLDivElement>(null);
+  const [form, setForm] = useState({
+    type: "buy" as OperationType,
+    op_date: new Date().toISOString().slice(0, 10),
+    ticker: "",
+    quantity: "",
+    price: "",
+    amount: "",
+    comment: "",
+  });
+
+  useEffect(() => {
+    void dispatch(
+      fetchOperations({
+        account_id: brokerId ?? undefined,
+        type: typeFilter || undefined,
+      }),
+    );
+  }, [brokerId, dispatch, typeFilter, lastImport]);
+
+  useEffect(() => {
+    setImportBatchId(null);
+    setDateFrom("");
+    setDateTo("");
+  }, [brokerId]);
+
+  useEffect(() => {
+    if (!brokerId) {
+      return;
+    }
+    void dispatch(fetchImports(brokerId));
+  }, [brokerId, dispatch, lastImport]);
+
+  const acceptCsvFile = (next: File | null) => {
+    if (!next) {
+      return;
+    }
+    const isCsv = next.name.toLowerCase().endsWith(".csv") || next.type === "text/csv";
+    if (!isCsv) {
+      setFileError("Choose a .csv file");
+      return;
+    }
+    setFileError(null);
+    setFile(next);
+  };
+
+  const handleImportFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    acceptCsvFile(event.target.files?.[0] ?? null);
+    event.target.value = "";
+  };
+
+  const handleImportDragOver = (event: React.DragEvent<HTMLLabelElement>) => {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    setFileDragOver(true);
+  };
+
+  const handleImportDrop = (event: React.DragEvent<HTMLLabelElement>) => {
+    event.preventDefault();
+    setFileDragOver(false);
+    acceptCsvFile(event.dataTransfer.files?.[0] ?? null);
+  };
+
+  const handleCloseImport = () => {
+    setImportOpen(false);
+    setFileDragOver(false);
+    setFileError(null);
+  };
+
+  const handleImport = async () => {
+    if (!brokerId || !file) {
+      return;
+    }
+    const result = await dispatch(importFinam({ accountId: brokerId, file }));
+    if (result.meta.requestStatus !== "fulfilled") {
+      return;
+    }
+    setImportOpen(false);
+    setFile(null);
+  };
+
+  const emptyOperationForm = () => ({
+    type: "buy" as OperationType,
+    op_date: new Date().toISOString().slice(0, 10),
+    ticker: "",
+    quantity: "",
+    price: "",
+    amount: "",
+    comment: "",
+  });
+
+  const handleOpenCreate = () => {
+    setEditingOperation(null);
+    setForm(emptyOperationForm());
+    setCreateOpen(true);
+  };
+
+  const handleOpenEdit = (operation: Operation) => {
+    setEditingOperation(operation);
+    setForm({
+      type: operation.type,
+      op_date: operation.op_date,
+      ticker: operation.ticker ?? "",
+      quantity: operation.quantity ?? "",
+      price: operation.price ?? "",
+      amount: operation.amount,
+      comment: operation.comment ?? "",
+    });
+    setCreateOpen(true);
+  };
+
+  const handleCloseOperationDialog = () => {
+    setCreateOpen(false);
+    setEditingOperation(null);
+  };
+
+  const operationPayload = () => ({
+    op_date: form.op_date,
+    ticker: form.ticker || null,
+    quantity: form.quantity ? Number(form.quantity) : null,
+    price: form.price ? Number(form.price) : null,
+    amount: Number(form.amount),
+    comment: form.comment || null,
+  });
+
+  const handleSaveOperation = async () => {
+    if (editingOperation) {
+      const result = await dispatch(
+        updateOperation({
+          id: editingOperation.id,
+          ...operationPayload(),
+        }),
+      );
+      if (result.meta.requestStatus !== "fulfilled") {
+        return;
+      }
+      handleCloseOperationDialog();
+      return;
+    }
+    if (!brokerId) {
+      return;
+    }
+    const result = await dispatch(
+      createOperation({
+        account_id: brokerId,
+        type: form.type,
+        ...operationPayload(),
+      }),
+    );
+    if (result.meta.requestStatus !== "fulfilled") {
+      return;
+    }
+    handleCloseOperationDialog();
+  };
+
+  const handleDeleteOperation = async () => {
+    if (!deletingOperation) {
+      return;
+    }
+    const result = await dispatch(deleteOperation(deletingOperation.id));
+    if (result.meta.requestStatus !== "fulfilled") {
+      return;
+    }
+    setDeletingOperation(null);
+  };
+
+  const handleRevertImport = async () => {
+    if (!revertBatch) {
+      return;
+    }
+    const result = await dispatch(revertImport(revertBatch.id));
+    if (result.meta.requestStatus !== "fulfilled") {
+      return;
+    }
+    setRevertBatch(null);
+  };
+
+  const getOperationValue = useCallback((row: Operation, key: string) => {
+    switch (key) {
+      case "date":
+        return row.op_date;
+      case "type":
+        return row.type;
+      case "ticker":
+        return row.ticker ?? "";
+      case "quantity":
+        return row.quantity;
+      case "price":
+        return row.price;
+      case "amount":
+        return row.amount;
+      case "source":
+        return row.source;
+      case "import":
+        return row.import_filename ?? "";
+      case "comment":
+        return row.comment ?? "";
+      default:
+        return null;
+    }
+  }, []);
+
+  const importBatch = imports.find((batch) => batch.id === importBatchId) ?? null;
+  const dateRangeInvalid = Boolean(dateFrom && dateTo && dateFrom > dateTo);
+  const dateFilterActive = Boolean(dateFrom || dateTo);
+  const operationsForTable = useMemo(() => {
+    if (dateRangeInvalid) {
+      return [];
+    }
+    return items.filter((operation) => {
+      if (importBatchId && operation.import_batch_id !== importBatchId) {
+        return false;
+      }
+      if (dateFrom && operation.op_date < dateFrom) {
+        return false;
+      }
+      if (dateTo && operation.op_date > dateTo) {
+        return false;
+      }
+      return true;
+    });
+  }, [dateFrom, dateRangeInvalid, dateTo, importBatchId, items]);
+
+  const {
+    sortedRows: sortedOperations,
+    sort: operationsSort,
+    handleSort: handleOperationsSort,
+  } = useTableSort(operationsForTable, getOperationValue, { key: "date", direction: "desc" });
+
+  const {
+    page: operationsPage,
+    pageSize: operationsPageSize,
+    pagedRows: pagedOperations,
+    handlePageChange: handleOperationsPageChange,
+    handlePageSizeChange: handleOperationsPageSizeChange,
+  } = useClientPagination(
+    sortedOperations,
+    `${brokerId ?? ""}:${typeFilter}:${dateFrom}:${dateTo}:${importBatchId ?? ""}:${operationsSort?.key ?? ""}:${operationsSort?.direction ?? ""}`,
+  );
+
+  const {
+    visible: operationCols,
+    isVisible: isOpColVisible,
+    handleToggle: handleToggleOpCol,
+    handleReset: handleResetOpCols,
+    handleShowAll: handleShowAllOpCols,
+  } = useColumnVisibility("operations", OPERATIONS_COLUMNS);
+
+  const handleToggleImportFilter = (batch: ImportBatch) => {
+    if (batch.linked_operations === 0 && importBatchId !== batch.id) {
+      return;
+    }
+    const next = importBatchId === batch.id ? null : batch.id;
+    setImportBatchId(next);
+    if (next) {
+      window.requestAnimationFrame(() => {
+        operationsAnchorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    }
+  };
+
+  const handleClearImportFilter = () => {
+    setImportBatchId(null);
+  };
+
+  const handleDateFromChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    setDateFrom(event.target.value);
+  };
+
+  const handleDateToChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    setDateTo(event.target.value);
+  };
+
+  const handleClearDateFilter = () => {
+    setDateFrom("");
+    setDateTo("");
+  };
+
+  const handleImportRowKeyDown = (event: React.KeyboardEvent<HTMLTableRowElement>, batch: ImportBatch) => {
+    if (event.target !== event.currentTarget) {
+      return;
+    }
+    if (event.key !== "Enter" && event.key !== " ") {
+      return;
+    }
+    event.preventDefault();
+    handleToggleImportFilter(batch);
+  };
+
+  const operationCountLabel = (() => {
+    if (status === "loading") {
+      return "Loading…";
+    }
+    if (importBatch && dateFilterActive) {
+      return `${sortedOperations.length} operations from ${importBatch.filename} in this range`;
+    }
+    if (importBatch) {
+      return `${sortedOperations.length} operations from ${importBatch.filename}`;
+    }
+    if (dateFilterActive) {
+      return `Showing ${sortedOperations.length} of ${total}`;
+    }
+    return `${total} operations`;
+  })();
+
+  return (
+    <Stack spacing={2} data-test-id="page-operations">
+      <BrokerSectionTabs segment="operations" />
+      <Stack direction="row" justifyContent="space-between" alignItems="center">
+        <Typography variant="h4">Operations</Typography>
+        <Stack direction="row" spacing={1}>
+          <Button variant="outlined" onClick={handleOpenCreate} disabled={!brokerId} data-test-id="btn-add-operation">
+            Add operation
+          </Button>
+          <Button
+            variant="contained"
+            onClick={() => {
+              dispatch(clearLastImport());
+              setFile(null);
+              setFileError(null);
+              setImportOpen(true);
+            }}
+            disabled={!brokerId}
+            data-test-id="btn-import-finam"
+          >
+            Import Finam CSV
+          </Button>
+        </Stack>
+      </Stack>
+
+      {lastImport ? (
+        <Alert
+          severity={lastImport.reverted_at ? "info" : lastImport.rows_failed ? "warning" : "success"}
+          data-test-id="import-result"
+        >
+          {lastImport.reverted_at ? "Reverted" : "Import"} {lastImport.filename}: inserted{" "}
+          {lastImport.rows_inserted}, skipped {lastImport.rows_skipped}, failed {lastImport.rows_failed} (total{" "}
+          {lastImport.rows_total})
+        </Alert>
+      ) : null}
+
+      <Typography variant="h6">Import history</Typography>
+      <Typography variant="body2" color="text.secondary">
+        Click a row, or Show rows, to list only the operations added by that import.
+      </Typography>
+      <Table size="small" data-test-id="import-history-table">
+        <TableHead>
+          <TableRow>
+            <TableCell>File</TableCell>
+            <TableCell>Imported</TableCell>
+            <TableCell align="right">Inserted</TableCell>
+            <TableCell align="right">Skipped</TableCell>
+            <TableCell align="right">Failed</TableCell>
+            <TableCell align="right">Linked</TableCell>
+            <TableCell>Status</TableCell>
+            <TableCell align="right">Actions</TableCell>
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {imports.length === 0 ? (
+            <TableRow>
+              <TableCell colSpan={8}>
+                {importsStatus === "loading" ? "Loading imports…" : "No CSV imports for this broker."}
+              </TableCell>
+            </TableRow>
+          ) : (
+            imports.map((batch) => {
+              const selected = importBatchId === batch.id;
+              const canShow = batch.linked_operations > 0 || selected;
+              return (
+              <TableRow
+                key={batch.id}
+                hover={canShow}
+                selected={selected}
+                tabIndex={canShow ? 0 : undefined}
+                aria-selected={selected}
+                aria-label={`${batch.filename}, ${batch.linked_operations} operations`}
+                onClick={() => handleToggleImportFilter(batch)}
+                onKeyDown={(event) => handleImportRowKeyDown(event, batch)}
+                data-test-id={`import-batch-${batch.id}`}
+                sx={{ cursor: canShow ? "pointer" : "default" }}
+              >
+                <TableCell>{batch.filename}</TableCell>
+                <TableCell>{new Date(batch.created_at).toLocaleString()}</TableCell>
+                <TableCell align="right">{batch.rows_inserted}</TableCell>
+                <TableCell align="right">{batch.rows_skipped}</TableCell>
+                <TableCell align="right">{batch.rows_failed}</TableCell>
+                <TableCell align="right">{batch.linked_operations}</TableCell>
+                <TableCell>{batch.reverted_at ? "reverted" : "active"}</TableCell>
+                <TableCell align="right">
+                  <Tooltip
+                    title={
+                      batch.linked_operations === 0
+                        ? "No operations left from this import"
+                        : selected
+                          ? "Clear this import filter"
+                          : "Show operations from this import"
+                    }
+                  >
+                    <span>
+                      <Button
+                        size="small"
+                        variant={selected ? "contained" : "outlined"}
+                        disabled={!canShow}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          handleToggleImportFilter(batch);
+                        }}
+                        data-test-id={`btn-show-import-${batch.id}`}
+                      >
+                        {selected ? "Showing" : "Show rows"}
+                      </Button>
+                    </span>
+                  </Tooltip>
+                  <Button
+                    size="small"
+                    color="error"
+                    disabled={Boolean(batch.reverted_at) || batch.linked_operations === 0}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setRevertBatch(batch);
+                    }}
+                    data-test-id={`btn-revert-import-${batch.id}`}
+                    sx={{ ml: 1 }}
+                  >
+                    Revert
+                  </Button>
+                </TableCell>
+              </TableRow>
+              );
+            })
+          )}
+        </TableBody>
+      </Table>
+
+      {!accounts.length ? (
+        <Alert severity="info">Create a broker account first, then import your Finam CSV.</Alert>
+      ) : null}
+
+      <Stack ref={operationsAnchorRef} direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+        <FormControl size="small" sx={{ width: 220 }}>
+          <InputLabel id="type-filter-label">Type</InputLabel>
+          <Select
+            labelId="type-filter-label"
+            label="Type"
+            value={typeFilter}
+            onChange={(event) => {
+              setTypeFilter(event.target.value as OperationType | "");
+            }}
+          >
+            <MenuItem value="">All</MenuItem>
+            {operationTypes.map((type) => (
+              <MenuItem key={type} value={type}>
+                {type}
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
+        <TextField
+          label="From"
+          type="date"
+          size="small"
+          value={dateFrom}
+          onChange={handleDateFromChange}
+          InputLabelProps={{ shrink: true }}
+          error={dateRangeInvalid}
+          data-test-id="operations-filter-from"
+        />
+        <TextField
+          label="To"
+          type="date"
+          size="small"
+          value={dateTo}
+          onChange={handleDateToChange}
+          InputLabelProps={{ shrink: true }}
+          error={dateRangeInvalid}
+          helperText={dateRangeInvalid ? "From is after To" : undefined}
+          data-test-id="operations-filter-to"
+        />
+        {dateFilterActive ? (
+          <Button size="small" onClick={handleClearDateFilter} data-test-id="btn-clear-operation-dates">
+            Clear dates
+          </Button>
+        ) : null}
+        {importBatch ? (
+          <Chip
+            label={`Import: ${importBatch.filename}`}
+            onDelete={handleClearImportFilter}
+            data-test-id="import-filter-chip"
+          />
+        ) : null}
+      </Stack>
+
+      <Stack direction="row" alignItems="center" justifyContent="space-between">
+        <Typography variant="body2" color="text.secondary" data-test-id="operations-count">
+          {operationCountLabel}
+        </Typography>
+        <ColumnVisibilityMenu
+          columns={OPERATIONS_COLUMNS}
+          visible={operationCols}
+          onToggle={handleToggleOpCol}
+          onReset={handleResetOpCols}
+          onShowAll={handleShowAllOpCols}
+          testId="operations-columns"
+        />
+      </Stack>
+
+      <Table size="small" data-test-id="operations-table">
+        <TableHead>
+          <TableRow>
+            {isOpColVisible("date") ? (
+              <SortableHeaderCell label="Date" sortKey="date" sort={operationsSort} onSort={handleOperationsSort} />
+            ) : null}
+            {isOpColVisible("type") ? (
+              <SortableHeaderCell label="Type" sortKey="type" sort={operationsSort} onSort={handleOperationsSort} />
+            ) : null}
+            {isOpColVisible("ticker") ? (
+              <SortableHeaderCell label="Ticker" sortKey="ticker" sort={operationsSort} onSort={handleOperationsSort} />
+            ) : null}
+            {isOpColVisible("quantity") ? (
+              <SortableHeaderCell label="Qty" sortKey="quantity" sort={operationsSort} onSort={handleOperationsSort} align="right" />
+            ) : null}
+            {isOpColVisible("price") ? (
+              <SortableHeaderCell label="Price" sortKey="price" sort={operationsSort} onSort={handleOperationsSort} align="right" />
+            ) : null}
+            {isOpColVisible("amount") ? (
+              <SortableHeaderCell label="Amount" sortKey="amount" sort={operationsSort} onSort={handleOperationsSort} align="right" />
+            ) : null}
+            {isOpColVisible("source") ? (
+              <SortableHeaderCell label="Source" sortKey="source" sort={operationsSort} onSort={handleOperationsSort} />
+            ) : null}
+            {isOpColVisible("import") ? (
+              <SortableHeaderCell label="Import" sortKey="import" sort={operationsSort} onSort={handleOperationsSort} />
+            ) : null}
+            {isOpColVisible("comment") ? (
+              <SortableHeaderCell label="Comment" sortKey="comment" sort={operationsSort} onSort={handleOperationsSort} />
+            ) : null}
+            {isOpColVisible("actions") ? (
+              <SortableHeaderCell
+                label="Actions"
+                sortKey="actions"
+                sort={operationsSort}
+                onSort={handleOperationsSort}
+                align="right"
+                sortable={false}
+              />
+            ) : null}
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {pagedOperations.length === 0 ? (
+            <TableRow>
+              <TableCell
+                colSpan={OPERATIONS_COLUMNS.filter((column) => isOpColVisible(column.id)).length}
+                data-test-id="operations-empty"
+              >
+                {dateRangeInvalid
+                  ? "From is after To."
+                  : importBatch
+                    ? "No operations remain from this import."
+                    : dateFilterActive
+                      ? "No operations in this date range."
+                      : status === "loading"
+                        ? "Loading…"
+                        : "No operations."}
+              </TableCell>
+            </TableRow>
+          ) : null}
+          {pagedOperations.map((op) => (
+            <TableRow key={op.id}>
+              {isOpColVisible("date") ? <TableCell>{op.op_date}</TableCell> : null}
+              {isOpColVisible("type") ? (
+                <TableCell
+                  sx={{ color: operationTypeColor(op.type, theme.palette.mode), fontWeight: 600 }}
+                  data-test-id={`operation-type-${op.id}`}
+                >
+                  {op.type}
+                </TableCell>
+              ) : null}
+              {isOpColVisible("ticker") ? <TableCell>{op.ticker ?? ""}</TableCell> : null}
+              {isOpColVisible("quantity") ? <TableCell align="right">{op.quantity ?? ""}</TableCell> : null}
+              {isOpColVisible("price") ? <TableCell align="right">{formatDisplay(op.price)}</TableCell> : null}
+              {isOpColVisible("amount") ? <TableCell align="right">{formatDisplay(op.amount)}</TableCell> : null}
+              {isOpColVisible("source") ? <TableCell>{op.source}</TableCell> : null}
+              {isOpColVisible("import") ? <TableCell>{op.import_filename ?? "—"}</TableCell> : null}
+              {isOpColVisible("comment") ? <TableCell>{op.comment ?? ""}</TableCell> : null}
+              {isOpColVisible("actions") ? (
+                <TableCell align="right">
+                  <Tooltip title="Edit">
+                    <IconButton
+                      size="small"
+                      aria-label={`Edit ${op.type} ${op.op_date}`}
+                      onClick={() => handleOpenEdit(op)}
+                      data-test-id={`btn-edit-operation-${op.id}`}
+                    >
+                      <EditOutlinedIcon fontSize="small" />
+                    </IconButton>
+                  </Tooltip>
+                  <Tooltip title="Delete">
+                    <IconButton
+                      size="small"
+                      aria-label={`Delete ${op.type} ${op.op_date}`}
+                      onClick={() => setDeletingOperation(op)}
+                      data-test-id={`btn-delete-operation-${op.id}`}
+                    >
+                      <DeleteOutlineIcon fontSize="small" />
+                    </IconButton>
+                  </Tooltip>
+                </TableCell>
+              ) : null}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      <TablePaginationBar
+        count={sortedOperations.length}
+        page={operationsPage}
+        pageSize={operationsPageSize}
+        onPageChange={handleOperationsPageChange}
+        onPageSizeChange={handleOperationsPageSizeChange}
+        testId="operations-pagination"
+      />
+
+      <Dialog open={importOpen} onClose={handleCloseImport} fullWidth maxWidth="sm">
+        <DialogTitle>Import Finam CSV</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            <Typography variant="body2">
+              Re-importing skips rows that already exist (hash dedup). New rows are inserted.
+            </Typography>
+            <Box
+              component="label"
+              onDragEnter={handleImportDragOver}
+              onDragOver={handleImportDragOver}
+              onDragLeave={() => setFileDragOver(false)}
+              onDrop={handleImportDrop}
+              data-test-id="input-finam-file"
+              sx={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                minHeight: 140,
+                px: 2,
+                textAlign: "center",
+                border: "1px dashed",
+                borderRadius: 1,
+                borderColor: fileDragOver ? "primary.main" : "divider",
+                bgcolor: fileDragOver ? "action.hover" : "background.default",
+                cursor: "pointer",
+              }}
+            >
+              <input
+                hidden
+                type="file"
+                accept=".csv,text/csv"
+                onChange={handleImportFileChange}
+              />
+              <Typography variant="body2" color={file ? "text.primary" : "text.secondary"}>
+                {file ? file.name : "Drop a CSV here, or click to choose a file"}
+              </Typography>
+            </Box>
+            {fileError ? (
+              <Alert severity="warning" data-test-id="import-file-error">
+                {fileError}
+              </Alert>
+            ) : null}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={handleCloseImport}>Cancel</Button>
+          <Button variant="contained" onClick={() => void handleImport()} disabled={!file}>
+            Upload
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={createOpen} onClose={handleCloseOperationDialog} fullWidth maxWidth="sm" data-test-id="operation-dialog">
+        <DialogTitle>{editingOperation ? "Edit operation" : "Add operation"}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            <FormControl fullWidth>
+              <InputLabel id="op-type-label">Type</InputLabel>
+              <Select
+                labelId="op-type-label"
+                label="Type"
+                value={form.type}
+                disabled={Boolean(editingOperation)}
+                onChange={(event) => setForm((prev) => ({ ...prev, type: event.target.value as OperationType }))}
+                data-test-id="operation-type"
+              >
+                {operationTypes.map((type) => (
+                  <MenuItem key={type} value={type}>
+                    {type}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+            <TextField
+              label="Date"
+              type="date"
+              value={form.op_date}
+              onChange={(event) => setForm((prev) => ({ ...prev, op_date: event.target.value }))}
+              InputLabelProps={{ shrink: true }}
+            />
+            <TextField
+              label="Ticker"
+              value={form.ticker}
+              onChange={(event) => setForm((prev) => ({ ...prev, ticker: event.target.value }))}
+            />
+            <TextField
+              label="Quantity"
+              value={form.quantity}
+              onChange={(event) => setForm((prev) => ({ ...prev, quantity: event.target.value }))}
+            />
+            <TextField
+              label="Price"
+              value={form.price}
+              onChange={(event) => setForm((prev) => ({ ...prev, price: event.target.value }))}
+            />
+            <TextField
+              label="Amount"
+              required
+              value={form.amount}
+              onChange={(event) => setForm((prev) => ({ ...prev, amount: event.target.value }))}
+            />
+            <TextField
+              label="Comment"
+              value={form.comment}
+              onChange={(event) => setForm((prev) => ({ ...prev, comment: event.target.value }))}
+            />
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={handleCloseOperationDialog}>Cancel</Button>
+          <Button variant="contained" onClick={() => void handleSaveOperation()} disabled={!form.amount} data-test-id="btn-save-operation">
+            Save
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={Boolean(deletingOperation)} onClose={() => setDeletingOperation(null)} fullWidth maxWidth="xs">
+        <DialogTitle>Delete operation</DialogTitle>
+        <DialogContent>
+          <Typography sx={{ mt: 1 }}>
+            Delete this {deletingOperation?.type} on {deletingOperation?.op_date}
+            {deletingOperation?.ticker ? ` (${deletingOperation.ticker})` : ""}?
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDeletingOperation(null)}>Cancel</Button>
+          <Button
+            color="error"
+            variant="contained"
+            onClick={() => void handleDeleteOperation()}
+            data-test-id="btn-confirm-delete-operation"
+          >
+            Delete
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={Boolean(revertBatch)} onClose={() => setRevertBatch(null)} fullWidth maxWidth="xs">
+        <DialogTitle>Revert import</DialogTitle>
+        <DialogContent>
+          <Typography sx={{ mt: 1 }}>
+            Delete {revertBatch?.linked_operations ?? 0} operations imported from {revertBatch?.filename}? Skipped
+            rows from earlier imports stay in place.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setRevertBatch(null)}>Cancel</Button>
+          <Button color="error" variant="contained" onClick={() => void handleRevertImport()} data-test-id="btn-confirm-revert-import">
+            Revert
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </Stack>
+  );
+};

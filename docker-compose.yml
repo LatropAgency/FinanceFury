@@ -1,0 +1,60 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-capital}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-capital}
+      POSTGRES_DB: ${POSTGRES_DB:-capital}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-capital} -d ${POSTGRES_DB:-capital}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-capital}:${POSTGRES_PASSWORD:-capital}@db:5432/${POSTGRES_DB:-capital}
+      REPORTING_CURRENCY: ${REPORTING_CURRENCY:-USD}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:3000}
+      CBR_ENABLED: ${CBR_ENABLED:-true}
+      CBR_MIN_INTERVAL_SECONDS: ${CBR_MIN_INTERVAL_SECONDS:-0.75}
+      MOEX_ENABLED: ${MOEX_ENABLED:-true}
+      MOEX_MIN_INTERVAL_SECONDS: ${MOEX_MIN_INTERVAL_SECONDS:-1.0}
+      MOEX_TIMEOUT_SECONDS: ${MOEX_TIMEOUT_SECONDS:-60}
+      HTTP_MAX_ATTEMPTS: ${HTTP_MAX_ATTEMPTS:-5}
+      BACKFILL_ON_STARTUP: ${BACKFILL_ON_STARTUP:-true}
+      BACKFILL_STARTUP_DELAY_SECONDS: ${BACKFILL_STARTUP_DELAY_SECONDS:-15}
+      BACKFILL_INTERVAL_HOURS: ${BACKFILL_INTERVAL_HOURS:-24}
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "5173:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  pgdata:

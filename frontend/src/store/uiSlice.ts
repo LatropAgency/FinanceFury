@@ -1,0 +1,86 @@
+import { createSlice, PayloadAction } from "@reduxjs/toolkit";
+
+import { DisplayCurrency } from "../utils/currency";
+import { readLocalString, retainGlobalPrefs, writeLocalString } from "../utils/localPrefs";
+
+export type ThemeMode = "light" | "dark";
+
+const THEME_STORAGE_KEY = "capital.themeMode";
+const DISPLAY_CURRENCY_KEY = "capital.displayCurrency";
+
+retainGlobalPrefs();
+
+type UiState = {
+  asOf: string;
+  selectedBrokerId: string | null;
+  themeMode: ThemeMode;
+  displayCurrency: DisplayCurrency;
+};
+
+const todayLocal = (): string => {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
+};
+
+const readStoredThemeMode = (): ThemeMode => {
+  const stored = readLocalString(THEME_STORAGE_KEY);
+  if (stored === "light" || stored === "dark") {
+    return stored;
+  }
+  if (typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+    return "dark";
+  }
+  return "light";
+};
+
+const readStoredDisplayCurrency = (): DisplayCurrency => {
+  const stored = readLocalString(DISPLAY_CURRENCY_KEY);
+  if (stored === "RUB" || stored === "USD") {
+    return stored;
+  }
+  return "USD";
+};
+
+const initialState: UiState = {
+  asOf: todayLocal(),
+  selectedBrokerId: null,
+  themeMode: readStoredThemeMode(),
+  displayCurrency: readStoredDisplayCurrency(),
+};
+
+const uiSlice = createSlice({
+  name: "ui",
+  initialState,
+  reducers: {
+    setAsOf: (state, action: PayloadAction<string>) => {
+      state.asOf = action.payload;
+    },
+    setSelectedBrokerId: (state, action: PayloadAction<string | null>) => {
+      state.selectedBrokerId = action.payload;
+    },
+    setThemeMode: (state, action: PayloadAction<ThemeMode>) => {
+      state.themeMode = action.payload;
+      writeLocalString(THEME_STORAGE_KEY, action.payload);
+    },
+    toggleThemeMode: (state) => {
+      const nextMode: ThemeMode = state.themeMode === "light" ? "dark" : "light";
+      state.themeMode = nextMode;
+      writeLocalString(THEME_STORAGE_KEY, nextMode);
+    },
+    setDisplayCurrency: (state, action: PayloadAction<DisplayCurrency>) => {
+      state.displayCurrency = action.payload;
+      writeLocalString(DISPLAY_CURRENCY_KEY, action.payload);
+    },
+  },
+});
+
+export const {
+  setAsOf,
+  setSelectedBrokerId,
+  setThemeMode,
+  toggleThemeMode,
+  setDisplayCurrency,
+} = uiSlice.actions;
+export default uiSlice.reducer;
