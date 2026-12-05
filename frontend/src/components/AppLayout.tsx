@@ -36,6 +36,7 @@ const mainNavItems = [
   { value: "brokers", to: "/brokers", label: "Brokers", testId: "nav-brokers" },
   { value: "capital", to: "/capital", label: "Capital", testId: "nav-capital" },
   { value: "prices", to: "/prices", label: "Prices & FX", testId: "nav-prices" },
+  { value: "help", to: "/help", label: "Help", testId: "nav-help" },
 ] as const;
 
 type MainNavValue = (typeof mainNavItems)[number]["value"];
@@ -96,6 +97,9 @@ export const AppLayout = () => {
     }
     if (location.pathname === "/prices") {
       return "prices";
+    }
+    if (location.pathname === "/help") {
+      return "help";
     }
     if (location.pathname === "/") {
       return "dashboard";

@@ -9,6 +9,7 @@ import { KpiCard } from "../components/KpiCard";
 import { SkeletonCard } from "../components/SkeletonCard";
 import { useDelayedLoading } from "../hooks/useDelayedLoading";
 import { sliceSeriesWindow, useChartZoom } from "../hooks/useChartZoom";
+import { HelpTooltip } from "../components/HelpTooltip";
 import { ZoomControls } from "../components/ZoomControls";
 import { ToggleableKindHistoryChart } from "../components/ToggleableKindHistoryChart";
 import { ToggleablePieChart } from "../components/ToggleablePieChart";
@@ -163,8 +164,13 @@ export const DashboardPage = () => {
         }}
       >
         <Paper sx={{ p: { xs: 1.5, sm: 2 }, minHeight: { xs: 280, sm: 360 }, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-capital-composition">
-          <Typography variant="h6" gutterBottom>
+          <Typography variant="h6" gutterBottom sx={{ display: "inline-flex", alignItems: "center" }}>
             Capital composition
+            <HelpTooltip
+              text="Grouped capital by account or account group."
+              details="Each slice is a parent account; leaf broker, cash, and other accounts roll up into total capital."
+              data-test-id="help-capital-composition"
+            />
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
             Grouped by account. A group includes its leaf accounts.
@@ -256,7 +262,14 @@ export const DashboardPage = () => {
 
       <Paper sx={{ p: { xs: 1.5, sm: 2 }, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-capital-by-kind-history">
         <Stack spacing={1} sx={{ mb: 1 }}>
-          <Typography variant="h6">Capital by kind over time ({displayCurrency})</Typography>
+          <Typography variant="h6" sx={{ display: "inline-flex", alignItems: "center" }}>
+            Capital by kind over time ({displayCurrency})
+            <HelpTooltip
+              text="Account type classification over time."
+              details="Kinds (broker, cash, crypto, etc.) are stacked to show how capital mix changes across the selected range."
+              data-test-id="help-capital-by-kind"
+            />
+          </Typography>
           <Typography variant="body2" color="text.secondary">
             Stacked by account type for {rangeLabel}. Click a kind to exclude or include it.
           </Typography>

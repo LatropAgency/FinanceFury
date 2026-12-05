@@ -10,6 +10,7 @@ import { EmptyBrokersPage } from "./pages/EmptyBrokersPage";
 import { IncomePage } from "./pages/IncomePage";
 import { OperationsPage } from "./pages/OperationsPage";
 import { PortfolioPage } from "./pages/PortfolioPage";
+import { HelpPage } from "./pages/HelpPage";
 import { PricesFxPage } from "./pages/PricesFxPage";
 import { RootState } from "./store";
 import { createAppTheme } from "./theme/theme";
@@ -70,6 +71,7 @@ export const App = () => {
             <Route path="/capital" element={<Navigate to="/capital/components" replace />} />
             <Route path="/capital/:section" element={<CapitalPage />} />
             <Route path="/prices" element={<PricesFxPage />} />
+            <Route path="/help" element={<HelpPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>

@@ -29,6 +29,7 @@ import { useBrokerId } from "../hooks/useBrokerId";
 import { ColumnOption, useColumnVisibility } from "../hooks/useColumnVisibility";
 import { usePersistedHistoryRange } from "../hooks/usePersistedHistoryRange";
 import { sliceSeriesWindow, useChartZoom } from "../hooks/useChartZoom";
+import { HelpTooltip } from "../components/HelpTooltip";
 import { ZoomControls } from "../components/ZoomControls";
 import { useTableSort } from "../hooks/useTableSort";
 import { AppDispatch, RootState } from "../store";
@@ -661,6 +662,14 @@ export const PortfolioPage = () => {
           onShowAll={handleShowAllPositionCols}
           testId="positions-columns"
         />
+        <Typography variant="caption" color="text.secondary" sx={{ display: "inline-flex", alignItems: "center", mb: 1 }}>
+          Avg = average purchase price; MV = market value; P&amp;L = unrealized gain/loss; Weight = allocation share.
+          <HelpTooltip
+            text="Position column definitions."
+            details="P&L compares market value to remaining cost. Weight is the position market value divided by total portfolio market value."
+            data-test-id="help-positions-columns"
+          />
+        </Typography>
         {showPositionsLoading ? (
           <SkeletonCard variant="table" height={280} data-test-id="positions-table-loading" />
         ) : positions.length === 0 ? (
