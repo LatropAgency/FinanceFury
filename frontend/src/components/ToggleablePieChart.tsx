@@ -3,7 +3,7 @@ import { PieChart } from "@mui/x-charts";
 import { useMemo, useState } from "react";
 
 import { formatPieShare } from "../api/client";
-import { colorForIndex } from "../utils/chartColors";
+import { getKindColor } from "../utils/chartColors";
 import { itemChartTooltip } from "../utils/chartTooltip";
 import { SkeletonCard } from "./SkeletonCard";
 
@@ -11,6 +11,7 @@ export type PieDatum = {
   id: string | number;
   label: string;
   value: number;
+  kind?: string;
 };
 
 type ToggleablePieChartProps = {
@@ -38,7 +39,7 @@ export const ToggleablePieChart = ({
     () =>
       data.map((item, index) => ({
         ...item,
-        color: colorForIndex(index),
+        color: getKindColor(item.kind, index),
       })),
     [data],
   );

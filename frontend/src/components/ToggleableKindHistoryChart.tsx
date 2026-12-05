@@ -10,7 +10,8 @@ import {
   formatConvertedMoney,
   formatMoneyWithSymbol,
 } from "../utils/currency";
-import { colorForIndex } from "../utils/chartColors";
+import { getKindColor } from "../utils/chartColors";
+import { ChartLegend } from "./ChartLegend";
 import { axisChartTooltip } from "../utils/chartTooltip";
 import { SkeletonCard } from "./SkeletonCard";
 
@@ -61,7 +62,7 @@ export const ToggleableKindHistoryChart = ({
     () =>
       kinds.map((kind, index) => ({
         kind,
-        color: colorForIndex(index),
+        color: getKindColor(kind, index),
       })),
     [kinds],
   );
@@ -136,6 +137,23 @@ export const ToggleableKindHistoryChart = ({
 
   return (
     <Stack spacing={1.5} data-test-id={testId}>
+      <ChartLegend
+        testId={testId ? `${testId}-top-legend` : "kind-history-legend"}
+        items={kindMeta.map((item) => {
+          const excluded = excludedKinds.includes(item.kind);
+          const value = latestTotals.byKind[item.kind] ?? 0;
+          const sharePct =
+            latestTotals.full > 0 ? ((value / latestTotals.full) * 100).toFixed(1) : "0.0";
+          return {
+            id: item.kind,
+            label: item.kind,
+            color: item.color,
+            visible: !excluded,
+            detail: `${sharePct}%`,
+            onToggle: () => handleToggle(item.kind),
+          };
+        })}
+      />
       {visibleKinds.length ? (
         <LineChart
           xAxis={[
