@@ -8,6 +8,7 @@ import {
 } from "@mui/material";
 import CloseIcon from "@mui/icons-material/Close";
 import { LineChart } from "@mui/x-charts";
+import { lineChartHorizontalGrid } from "../utils/chartGrid";
 import { axisChartTooltip } from "../utils/chartTooltip";
 import { ReactNode, useMemo } from "react";
 
@@ -122,6 +123,7 @@ export const SeriesChartDialog = ({
                   bottom: dates.length > 20 ? 64 : 40,
                 }}
                 tooltip={axisChartTooltip}
+                grid={lineChartHorizontalGrid}
               />
             </Box>
           )}

@@ -12,6 +12,7 @@ import {
 } from "../utils/currency";
 import { getKindColor } from "../utils/chartColors";
 import { ChartLegend } from "./ChartLegend";
+import { lineChartHorizontalGrid } from "../utils/chartGrid";
 import { axisChartTooltip } from "../utils/chartTooltip";
 import { SkeletonCard } from "./SkeletonCard";
 
@@ -168,6 +169,7 @@ export const ToggleableKindHistoryChart = ({
           height={height}
           margin={{ left: 70, right: 16, top: 24, bottom: 40 }}
           tooltip={axisChartTooltip}
+          grid={lineChartHorizontalGrid}
           slotProps={{
             legend: { hidden: true },
           }}

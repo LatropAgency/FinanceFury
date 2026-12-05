@@ -20,6 +20,7 @@ import { PageErrorBanner } from "../components/PageErrorBanner";
 import { clearCapitalError, fetchCapitalHistory, fetchCapitalSummary } from "../store/capitalSlice";
 import { formatDisplayDateRange } from "../utils/dateFormat";
 import { HISTORY_RANGE_LABELS } from "../utils/dateRange";
+import { lineChartHorizontalGrid } from "../utils/chartGrid";
 import { axisChartTooltip } from "../utils/chartTooltip";
 import { formatAmountWithSymbol } from "../utils/currency";
 
@@ -239,6 +240,7 @@ export const DashboardPage = () => {
               height={280}
               margin={{ left: 70, right: 16, top: 24, bottom: 40 }}
               tooltip={axisChartTooltip}
+              grid={lineChartHorizontalGrid}
             />
           ) : (
             <EmptyState

@@ -43,6 +43,7 @@ import {
 import { formatAmount, formatAmountWithSymbol } from "../utils/currency";
 import { formatDisplayDateRange } from "../utils/dateFormat";
 import { HISTORY_RANGE_LABELS } from "../utils/dateRange";
+import { lineChartHorizontalGrid } from "../utils/chartGrid";
 import { axisBarChartTooltip, axisChartTooltip } from "../utils/chartTooltip";
 
 const POSITIONS_COLUMNS: Array<ColumnOption> = [
@@ -521,6 +522,7 @@ export const PortfolioPage = () => {
               bottom: historyDateLabels.length > 20 ? 64 : 40,
             }}
             tooltip={axisChartTooltip}
+            grid={lineChartHorizontalGrid}
           />
         ) : (
           <EmptyState
