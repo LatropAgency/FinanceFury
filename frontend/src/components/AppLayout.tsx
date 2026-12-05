@@ -29,6 +29,7 @@ import { selectHeaderLoadingActive } from "../store/selectors/loadingSelectors";
 import { fetchAccounts } from "../store/accountsSlice";
 import { fetchFxAsOf } from "../store/pricesSlice";
 import { setAsOf, setDisplayCurrency, setSelectedBrokerId, toggleThemeMode } from "../store/uiSlice";
+import { PAGE_MAIN_PADDING } from "../theme/layoutTokens";
 import { DisplayCurrency } from "../utils/currency";
 
 const mainNavItems = [
@@ -370,7 +371,7 @@ export const AppLayout = () => {
           flexGrow: 1,
           width: "100%",
           minWidth: 0,
-          p: { xs: 1.5, sm: 2, md: 3 },
+          p: PAGE_MAIN_PADDING,
           overflowX: "hidden",
         }}
       >

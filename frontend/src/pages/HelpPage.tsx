@@ -1,5 +1,7 @@
 import { Paper, Stack, Typography } from "@mui/material";
 
+import { CHART_PAPER_PADDING, PAGE_STACK_SPACING } from "../theme/layoutTokens";
+
 const TERMS: Array<{ term: string; description: string }> = [
   {
     term: "Capital",
@@ -34,7 +36,7 @@ const TERMS: Array<{ term: string; description: string }> = [
 
 export const HelpPage = () => {
   return (
-    <Stack spacing={2} data-test-id="page-help">
+    <Stack spacing={PAGE_STACK_SPACING} data-test-id="page-help">
       <Typography variant="h4" sx={{ typography: { xs: "h5", sm: "h4" } }}>
         Financial terms
       </Typography>
@@ -43,7 +45,7 @@ export const HelpPage = () => {
       </Typography>
       <Stack spacing={1.5}>
         {TERMS.map((item) => (
-          <Paper key={item.term} sx={{ p: { xs: 1.5, sm: 2 } }} elevation={0}>
+          <Paper key={item.term} sx={{ p: CHART_PAPER_PADDING }} elevation={0}>
             <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
               {item.term}
             </Typography>

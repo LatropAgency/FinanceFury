@@ -24,6 +24,7 @@ import { HISTORY_RANGE_LABELS } from "../utils/dateRange";
 import { lineChartHorizontalGrid } from "../utils/chartGrid";
 import { axisChartTooltip } from "../utils/chartTooltip";
 import { formatAmountWithSymbol } from "../utils/currency";
+import { CHART_PAPER_PADDING, PAGE_STACK_SPACING } from "../theme/layoutTokens";
 
 export const DashboardPage = () => {
   const dispatch = useDispatch<AppDispatch>();
@@ -131,7 +132,7 @@ export const DashboardPage = () => {
   const showFirstTimeGuide = accounts.length === 0 && history.length === 0 && !showSummaryLoading;
 
   return (
-    <Stack spacing={3} data-test-id="page-dashboard">
+    <Stack spacing={PAGE_STACK_SPACING} data-test-id="page-dashboard">
       <FirstTimeGuide show={showFirstTimeGuide} />
       <PageErrorBanner
         error={capitalError}
@@ -163,7 +164,7 @@ export const DashboardPage = () => {
           gridTemplateColumns: { xs: "1fr", md: "1fr 1.4fr" },
         }}
       >
-        <Paper sx={{ p: { xs: 1.5, sm: 2 }, minHeight: { xs: 280, sm: 360 }, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-capital-composition">
+        <Paper sx={{ p: CHART_PAPER_PADDING, minHeight: { xs: 280, sm: 360 }, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-capital-composition">
           <Typography variant="h6" gutterBottom sx={{ display: "inline-flex", alignItems: "center" }}>
             Capital composition
             <HelpTooltip
@@ -194,7 +195,7 @@ export const DashboardPage = () => {
             />
           )}
         </Paper>
-        <Paper sx={{ p: { xs: 1.5, sm: 2 }, minHeight: { xs: 320, sm: 420 }, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-capital-history">
+        <Paper sx={{ p: CHART_PAPER_PADDING, minHeight: { xs: 320, sm: 420 }, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-capital-history">
           <Stack spacing={2} sx={{ mb: 1 }}>
             <Box>
               <Typography variant="h6">Capital history ({displayCurrency})</Typography>
@@ -260,7 +261,7 @@ export const DashboardPage = () => {
         </Paper>
       </Box>
 
-      <Paper sx={{ p: { xs: 1.5, sm: 2 }, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-capital-by-kind-history">
+      <Paper sx={{ p: CHART_PAPER_PADDING, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-capital-by-kind-history">
         <Stack spacing={1} sx={{ mb: 1 }}>
           <Typography variant="h6" sx={{ display: "inline-flex", alignItems: "center" }}>
             Capital by kind over time ({displayCurrency})

@@ -42,6 +42,7 @@ import {
   fetchPositions,
 } from "../store/portfolioSlice";
 import { formatAmount, formatAmountWithSymbol } from "../utils/currency";
+import { CHART_PAPER_PADDING, PAGE_STACK_SPACING } from "../theme/layoutTokens";
 import { formatDisplayDateRange } from "../utils/dateFormat";
 import { HISTORY_RANGE_LABELS } from "../utils/dateRange";
 import { lineChartHorizontalGrid } from "../utils/chartGrid";
@@ -342,7 +343,7 @@ export const PortfolioPage = () => {
   }
 
   return (
-    <Stack spacing={3} data-test-id="page-portfolio">
+    <Stack spacing={PAGE_STACK_SPACING} data-test-id="page-portfolio">
       <PageErrorBanner
         error={portfolioError}
         context="Failed to load portfolio data"
@@ -452,7 +453,7 @@ export const PortfolioPage = () => {
         <Alert severity="warning">Missing prices: {summary.missing_prices.join(", ")}</Alert>
       ) : null}
 
-      <Paper sx={{ p: { xs: 1.5, sm: 2 }, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-cost-over-time">
+      <Paper sx={{ p: CHART_PAPER_PADDING, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-cost-over-time">
         <Stack spacing={2} sx={{ mb: 2 }}>
           <Box>
             <Typography variant="h6">Cost over time ({displayCurrency})</Typography>
@@ -543,7 +544,7 @@ export const PortfolioPage = () => {
           gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" },
         }}
       >
-        <Paper sx={{ p: { xs: 1.5, sm: 2 }, minHeight: { xs: 280, sm: 340 }, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-ticker-allocation">
+        <Paper sx={{ p: CHART_PAPER_PADDING, minHeight: { xs: 280, sm: 340 }, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-ticker-allocation">
           <Typography variant="h6" gutterBottom>
             Allocation by ticker
           </Typography>
@@ -556,7 +557,7 @@ export const PortfolioPage = () => {
             formatValue={(amount) => formatDisplay(amount)}
           />
         </Paper>
-        <Paper sx={{ p: { xs: 1.5, sm: 2 }, minHeight: { xs: 280, sm: 340 }, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-sector-allocation">
+        <Paper sx={{ p: CHART_PAPER_PADDING, minHeight: { xs: 280, sm: 340 }, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-sector-allocation">
           <Typography variant="h6" gutterBottom>
             Allocation by sector
           </Typography>
@@ -578,7 +579,7 @@ export const PortfolioPage = () => {
           gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" },
         }}
       >
-        <Paper sx={{ p: { xs: 1.5, sm: 2 }, minHeight: { xs: 280, sm: 360 }, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-unrealized-by-ticker">
+        <Paper sx={{ p: CHART_PAPER_PADDING, minHeight: { xs: 280, sm: 360 }, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-unrealized-by-ticker">
           <Typography variant="h6" gutterBottom>
             Unrealized P&amp;L by ticker
           </Typography>
@@ -622,7 +623,7 @@ export const PortfolioPage = () => {
             <Typography color="text.secondary">No unrealized P&amp;L yet.</Typography>
           )}
         </Paper>
-        <Paper sx={{ p: { xs: 1.5, sm: 2 }, minHeight: { xs: 280, sm: 360 }, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-dividends-by-ticker">
+        <Paper sx={{ p: CHART_PAPER_PADDING, minHeight: { xs: 280, sm: 360 }, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-dividends-by-ticker">
           <Typography variant="h6" gutterBottom>
             Dividends by ticker
           </Typography>
@@ -652,7 +653,7 @@ export const PortfolioPage = () => {
         </Paper>
       </Box>
 
-      <Paper sx={{ p: 2, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="positions-panel">
+      <Paper sx={{ p: CHART_PAPER_PADDING, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="positions-panel">
         <TableColumnsHeader
           title="Positions"
           columns={POSITIONS_COLUMNS}
