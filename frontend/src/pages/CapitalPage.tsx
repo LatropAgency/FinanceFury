@@ -49,12 +49,15 @@ import { ColumnOption, useColumnVisibility } from "../hooks/useColumnVisibility"
 import { useTableSort } from "../hooks/useTableSort";
 import { AppDispatch, RootState } from "../store";
 import {
+  clearAccountsError,
   createAccount,
   deleteAccount,
   fetchAccounts,
   updateAccount,
 } from "../store/accountsSlice";
+import { PageErrorBanner } from "../components/PageErrorBanner";
 import {
+  clearCapitalError,
   createBalance,
   deleteBalance,
   fetchBalances,
@@ -280,6 +283,8 @@ export const CapitalPage = () => {
   const capitalStatus = useSelector((state: RootState) => state.capital.status);
   const balancesStatus = useSelector((state: RootState) => state.capital.balancesStatus);
   const accountsStatus = useSelector((state: RootState) => state.accounts.status);
+  const accountsError = useSelector((state: RootState) => state.accounts.error);
+  const capitalError = useSelector((state: RootState) => state.capital.error);
 
   const showCapitalLoading = useDelayedLoading(
     capitalStatus === "loading" || accountsStatus === "loading",
@@ -740,8 +745,28 @@ export const CapitalPage = () => {
   }
   const section = sectionParam;
 
+  const pageError = capitalError ?? accountsError;
+
+  const handleRetryCapital = () => {
+    void dispatch(fetchAccounts({ asOf, currency: displayCurrency }));
+    void dispatch(fetchBalances());
+    void dispatch(fetchCapitalSummary({ asOf, currency: displayCurrency }));
+  };
+
+  const handleDismissCapitalError = () => {
+    dispatch(clearCapitalError());
+    dispatch(clearAccountsError());
+  };
+
   return (
     <Stack spacing={3} data-test-id="page-capital">
+      <PageErrorBanner
+        error={pageError}
+        context="Failed to load capital data"
+        onRetry={handleRetryCapital}
+        onDismiss={handleDismissCapitalError}
+        data-test-id="capital-error-banner"
+      />
       <CapitalSectionTabs section={section} />
       <Stack
         direction={{ xs: "column", sm: "row" }}

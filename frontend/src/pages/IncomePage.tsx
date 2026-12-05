@@ -36,7 +36,9 @@ import {
   fetchIncome,
   fetchOperationYears,
   fetchRealized,
+  clearPortfolioError,
 } from "../store/portfolioSlice";
+import { PageErrorBanner } from "../components/PageErrorBanner";
 import { formatAmount } from "../utils/currency";
 import { axisBarChartTooltip } from "../utils/chartTooltip";
 
@@ -96,6 +98,7 @@ export const IncomePage = () => {
   const realized = useSelector((state: RootState) => state.portfolio.realized);
   const operationYears = useSelector((state: RootState) => state.portfolio.operationYears);
   const detailStatus = useSelector((state: RootState) => state.portfolio.detailStatus);
+  const portfolioError = useSelector((state: RootState) => state.portfolio.error);
   const [group, setGroup] = useState<IncomeGroup>("ticker");
 
   const showIncomeLoading = useDelayedLoading(detailStatus === "loading", {
@@ -241,8 +244,40 @@ export const IncomePage = () => {
     return <Alert severity="info">Select or create a broker account.</Alert>;
   }
 
+  const handleRetryIncome = () => {
+    if (!brokerId) {
+      return;
+    }
+    void dispatch(fetchBrokerSummary({ accountId: brokerId, asOf, currency: displayCurrency }));
+    void dispatch(fetchOperationYears({ accountId: brokerId, asOf }));
+    void dispatch(
+      fetchIncome({
+        accountId: brokerId,
+        asOf,
+        group,
+        year: year === "" ? null : year,
+        currency: displayCurrency,
+      }),
+    );
+    void dispatch(
+      fetchRealized({
+        accountId: brokerId,
+        asOf,
+        year: year === "" ? null : year,
+        currency: displayCurrency,
+      }),
+    );
+  };
+
   return (
     <Stack spacing={3} data-test-id="page-income">
+      <PageErrorBanner
+        error={portfolioError}
+        context="Failed to load income data"
+        onRetry={handleRetryIncome}
+        onDismiss={() => dispatch(clearPortfolioError())}
+        data-test-id="income-error-banner"
+      />
       <BrokerSectionTabs segment="income" />
       <Typography variant="h4" sx={{ typography: { xs: "h5", sm: "h4" } }}>
         Income

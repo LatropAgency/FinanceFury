@@ -73,7 +73,11 @@ export const deleteAccount = createAsyncThunk("accounts/delete", async (accountI
 const accountsSlice = createSlice({
   name: "accounts",
   initialState,
-  reducers: {},
+  reducers: {
+    clearAccountsError: (state) => {
+      state.error = null;
+    },
+  },
   extraReducers: (builder) => {
     builder
       .addCase(fetchAccounts.pending, (state) => {
@@ -131,4 +135,5 @@ const accountsSlice = createSlice({
   },
 });
 
+export const { clearAccountsError } = accountsSlice.actions;
 export default accountsSlice.reducer;

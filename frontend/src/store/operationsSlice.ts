@@ -109,11 +109,15 @@ const operationsSlice = createSlice({
     clearLastImport: (state) => {
       state.lastImport = null;
     },
+    clearOperationsError: (state) => {
+      state.error = null;
+    },
   },
   extraReducers: (builder) => {
     builder
       .addCase(fetchOperations.pending, (state) => {
         state.status = "loading";
+        state.error = null;
       })
       .addCase(fetchOperations.fulfilled, (state, action) => {
         state.status = "succeeded";
@@ -170,5 +174,5 @@ const operationsSlice = createSlice({
   },
 });
 
-export const { clearLastImport } = operationsSlice.actions;
+export const { clearLastImport, clearOperationsError } = operationsSlice.actions;
 export default operationsSlice.reducer;

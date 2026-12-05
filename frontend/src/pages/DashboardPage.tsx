@@ -1,6 +1,6 @@
 import { Box, Paper, Stack, Typography } from "@mui/material";
 import { LineChart } from "@mui/x-charts";
-import { useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { useDispatch, useSelector } from "react-redux";
 
 import { HistoryRangeControls } from "../components/HistoryRangeControls";
@@ -11,7 +11,8 @@ import { ToggleableKindHistoryChart } from "../components/ToggleableKindHistoryC
 import { ToggleablePieChart } from "../components/ToggleablePieChart";
 import { usePersistedHistoryRange } from "../hooks/usePersistedHistoryRange";
 import { AppDispatch, RootState } from "../store";
-import { fetchCapitalHistory, fetchCapitalSummary } from "../store/capitalSlice";
+import { PageErrorBanner } from "../components/PageErrorBanner";
+import { clearCapitalError, fetchCapitalHistory, fetchCapitalSummary } from "../store/capitalSlice";
 import { HISTORY_RANGE_LABELS } from "../utils/dateRange";
 import { axisChartTooltip } from "../utils/chartTooltip";
 import { formatAmountWithSymbol } from "../utils/currency";
@@ -23,6 +24,7 @@ export const DashboardPage = () => {
   const capital = useSelector((state: RootState) => state.capital.summary);
   const history = useSelector((state: RootState) => state.capital.history);
   const capitalStatus = useSelector((state: RootState) => state.capital.status);
+  const capitalError = useSelector((state: RootState) => state.capital.error);
   const historyStatus = useSelector((state: RootState) => state.capital.historyStatus);
 
   const showSummaryLoading = useDelayedLoading(capitalStatus === "loading", {
@@ -43,6 +45,17 @@ export const DashboardPage = () => {
     handlePresetChange,
     handleApplyCustomRange,
   } = usePersistedHistoryRange(asOf);
+
+  const handleRetryDashboard = useCallback(() => {
+    void dispatch(fetchCapitalSummary({ asOf, currency: displayCurrency }));
+    void dispatch(
+      fetchCapitalHistory({
+        currency: displayCurrency,
+        from: appliedFrom,
+        to: appliedTo,
+      }),
+    );
+  }, [appliedFrom, appliedTo, asOf, dispatch, displayCurrency]);
 
   useEffect(() => {
     void dispatch(fetchCapitalSummary({ asOf, currency: displayCurrency }));
@@ -97,6 +110,13 @@ export const DashboardPage = () => {
 
   return (
     <Stack spacing={3} data-test-id="page-dashboard">
+      <PageErrorBanner
+        error={capitalError}
+        context="Failed to load dashboard data"
+        onRetry={handleRetryDashboard}
+        onDismiss={() => dispatch(clearCapitalError())}
+        data-test-id="dashboard-error-banner"
+      />
       <Typography variant="h4" sx={{ typography: { xs: "h5", sm: "h4" } }}>
         Dashboard
       </Typography>

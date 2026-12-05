@@ -29,7 +29,9 @@ import { ColumnOption, useColumnVisibility } from "../hooks/useColumnVisibility"
 import { usePersistedHistoryRange } from "../hooks/usePersistedHistoryRange";
 import { useTableSort } from "../hooks/useTableSort";
 import { AppDispatch, RootState } from "../store";
+import { PageErrorBanner } from "../components/PageErrorBanner";
 import {
+  clearPortfolioError,
   fetchBrokerHistory,
   fetchBrokerSummary,
   fetchPositions,
@@ -95,6 +97,7 @@ export const PortfolioPage = () => {
   const summary = useSelector((state: RootState) => state.portfolio.summary);
   const positions = useSelector((state: RootState) => state.portfolio.positions);
   const history = useSelector((state: RootState) => state.portfolio.history);
+  const portfolioError = useSelector((state: RootState) => state.portfolio.error);
   const portfolioStatus = useSelector((state: RootState) => state.portfolio.status);
   const historyStatus = useSelector((state: RootState) => state.portfolio.historyStatus);
   const positionsStatus = useSelector((state: RootState) => state.portfolio.positionsStatus);
@@ -156,6 +159,22 @@ export const PortfolioPage = () => {
       }),
     );
   }, [appliedFrom, appliedTo, brokerId, dispatch, displayCurrency]);
+
+  const handleRetryPortfolio = useCallback(() => {
+    if (!brokerId) {
+      return;
+    }
+    void dispatch(fetchBrokerSummary({ accountId: brokerId, asOf, currency: displayCurrency }));
+    void dispatch(fetchPositions({ accountId: brokerId, asOf, currency: displayCurrency }));
+    void dispatch(
+      fetchBrokerHistory({
+        accountId: brokerId,
+        from: appliedFrom,
+        to: appliedTo,
+        currency: displayCurrency,
+      }),
+    );
+  }, [appliedFrom, appliedTo, asOf, brokerId, dispatch, displayCurrency]);
 
   const pricedPositions = useMemo(
     () =>
@@ -309,6 +328,13 @@ export const PortfolioPage = () => {
 
   return (
     <Stack spacing={3} data-test-id="page-portfolio">
+      <PageErrorBanner
+        error={portfolioError}
+        context="Failed to load portfolio data"
+        onRetry={handleRetryPortfolio}
+        onDismiss={() => dispatch(clearPortfolioError())}
+        data-test-id="portfolio-error-banner"
+      />
       <BrokerSectionTabs segment="portfolio" />
       <Typography variant="h4" sx={{ typography: { xs: "h5", sm: "h4" } }}>
         Portfolio

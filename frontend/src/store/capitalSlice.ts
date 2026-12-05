@@ -95,11 +95,16 @@ export const deleteBalance = createAsyncThunk("capital/deleteBalance", async (ba
 const capitalSlice = createSlice({
   name: "capital",
   initialState,
-  reducers: {},
+  reducers: {
+    clearCapitalError: (state) => {
+      state.error = null;
+    },
+  },
   extraReducers: (builder) => {
     builder
       .addCase(fetchCapitalSummary.pending, (state) => {
         state.status = "loading";
+        state.error = null;
       })
       .addCase(fetchCapitalSummary.fulfilled, (state, action) => {
         state.status = "succeeded";
@@ -111,6 +116,7 @@ const capitalSlice = createSlice({
       })
       .addCase(fetchCapitalHistory.pending, (state) => {
         state.historyStatus = "loading";
+        state.error = null;
       })
       .addCase(fetchCapitalHistory.fulfilled, (state, action) => {
         state.historyStatus = "succeeded";
@@ -158,4 +164,5 @@ const capitalSlice = createSlice({
   },
 });
 
+export const { clearCapitalError } = capitalSlice.actions;
 export default capitalSlice.reducer;

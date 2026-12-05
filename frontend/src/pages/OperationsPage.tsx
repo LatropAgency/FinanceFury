@@ -49,7 +49,9 @@ import {
   importFinam,
   revertImport,
   updateOperation,
+  clearOperationsError,
 } from "../store/operationsSlice";
+import { PageErrorBanner } from "../components/PageErrorBanner";
 import { formatAmount } from "../utils/currency";
 
 const operationTypes: Array<OperationType> = [
@@ -94,7 +96,7 @@ export const OperationsPage = () => {
   const brokerId = useBrokerId();
   const displayCurrency = useSelector((state: RootState) => state.ui.displayCurrency);
   const accounts = useSelector((state: RootState) => state.accounts.items);
-  const { items, total, lastImport, status, imports, importsStatus } = useSelector(
+  const { items, total, lastImport, status, imports, importsStatus, error } = useSelector(
     (state: RootState) => state.operations,
   );
 
@@ -424,8 +426,25 @@ export const OperationsPage = () => {
     return `${total} operations`;
   })();
 
+  const handleRetryOperations = () => {
+    void dispatch(
+      fetchOperations({
+        account_id: brokerId ?? undefined,
+        type: typeFilter || undefined,
+        currency: displayCurrency,
+      }),
+    );
+  };
+
   return (
     <Stack spacing={2} data-test-id="page-operations">
+      <PageErrorBanner
+        error={error}
+        context="Failed to load operations"
+        onRetry={handleRetryOperations}
+        onDismiss={() => dispatch(clearOperationsError())}
+        data-test-id="operations-error-banner"
+      />
       <BrokerSectionTabs segment="operations" />
       <Stack
         direction={{ xs: "column", sm: "row" }}

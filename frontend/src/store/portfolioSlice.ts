@@ -137,6 +137,9 @@ const portfolioSlice = createSlice({
   name: "portfolio",
   initialState,
   reducers: {
+    clearPortfolioError: (state) => {
+      state.error = null;
+    },
     clearPortfolio: (state) => {
       state.summary = null;
       state.positions = [];
@@ -155,6 +158,7 @@ const portfolioSlice = createSlice({
     builder
       .addCase(fetchBrokerSummary.pending, (state) => {
         state.status = "loading";
+        state.error = null;
       })
       .addCase(fetchBrokerSummary.fulfilled, (state, action) => {
         state.status = "succeeded";
@@ -204,6 +208,7 @@ const portfolioSlice = createSlice({
       })
       .addCase(fetchBrokerHistory.pending, (state) => {
         state.historyStatus = "loading";
+        state.error = null;
       })
       .addCase(fetchBrokerHistory.fulfilled, (state, action) => {
         state.historyStatus = "succeeded";
@@ -217,5 +222,5 @@ const portfolioSlice = createSlice({
   },
 });
 
-export const { clearPortfolio } = portfolioSlice.actions;
+export const { clearPortfolio, clearPortfolioError } = portfolioSlice.actions;
 export default portfolioSlice.reducer;
