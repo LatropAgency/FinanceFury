@@ -52,6 +52,7 @@ import {
   clearOperationsError,
 } from "../store/operationsSlice";
 import { PageErrorBanner } from "../components/PageErrorBanner";
+import { formatDateValidationError, validateDateRange } from "../utils/dateValidation";
 import { formatAmount } from "../utils/currency";
 
 const operationTypes: Array<OperationType> = [
@@ -324,7 +325,14 @@ export const OperationsPage = () => {
   }, []);
 
   const importBatch = imports.find((batch) => batch.id === importBatchId) ?? null;
-  const dateRangeInvalid = Boolean(dateFrom && dateTo && dateFrom > dateTo);
+  const dateRangeValidation = useMemo(
+    () => validateDateRange(dateFrom, dateTo),
+    [dateFrom, dateTo],
+  );
+  const dateRangeInvalid = !dateRangeValidation.valid;
+  const dateRangeError = dateRangeValidation.valid
+    ? undefined
+    : formatDateValidationError(dateRangeValidation.error);
   const dateFilterActive = Boolean(dateFrom || dateTo);
   const operationsForTable = useMemo(() => {
     if (dateRangeInvalid) {
@@ -629,7 +637,7 @@ export const OperationsPage = () => {
           onChange={handleDateToChange}
           InputLabelProps={{ shrink: true }}
           error={dateRangeInvalid}
-          helperText={dateRangeInvalid ? "From is after To" : undefined}
+          helperText={dateRangeError}
           sx={{ width: { xs: "100%", sm: "auto" } }}
           data-test-id="operations-filter-to"
         />
@@ -714,7 +722,7 @@ export const OperationsPage = () => {
                 data-test-id="operations-empty"
               >
                 {dateRangeInvalid
-                  ? "From is after To."
+                  ? dateRangeError
                   : importBatch
                     ? "No operations remain from this import."
                     : dateFilterActive

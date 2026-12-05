@@ -64,6 +64,7 @@ import {
   fetchCapitalSummary,
   updateBalance,
 } from "../store/capitalSlice";
+import { formatDateValidationError, validateDateRange } from "../utils/dateValidation";
 import { currencySymbol, formatAmount } from "../utils/currency";
 import { isValidDecimalInput, normalizeDecimalInput } from "../utils/decimal";
 
@@ -544,7 +545,14 @@ export const CapitalPage = () => {
     [accounts, balances, kindFilters],
   );
   const balanceFiltersActive = Boolean(balanceFrom || balanceTo || balanceAccountIds.length > 0);
-  const balanceRangeInvalid = Boolean(balanceFrom && balanceTo && balanceFrom > balanceTo);
+  const balanceRangeValidation = useMemo(
+    () => validateDateRange(balanceFrom, balanceTo),
+    [balanceFrom, balanceTo],
+  );
+  const balanceRangeInvalid = !balanceRangeValidation.valid;
+  const balanceRangeError = balanceRangeValidation.valid
+    ? undefined
+    : formatDateValidationError(balanceRangeValidation.error);
 
   const handleBalanceFromChange = (event: ChangeEvent<HTMLInputElement>) => {
     setBalanceFrom(event.target.value);
@@ -1077,7 +1085,7 @@ export const CapitalPage = () => {
           onChange={handleBalanceToChange}
           InputLabelProps={{ shrink: true }}
           error={balanceRangeInvalid}
-          helperText={balanceRangeInvalid ? "From is after To" : undefined}
+          helperText={balanceRangeError}
           data-test-id="balance-filter-to"
         />
         <FormControl size="small" sx={{ minWidth: 260 }}>

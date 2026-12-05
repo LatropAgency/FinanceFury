@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { HistoryRangePreset, resolvePresetRange } from "../utils/dateRange";
+import { validateDateRange } from "../utils/dateValidation";
 
 export const usePersistedHistoryRange = (asOf: string) => {
   const [rangePreset, setRangePreset] = useState<HistoryRangePreset>("all");
@@ -30,7 +31,15 @@ export const usePersistedHistoryRange = (asOf: string) => {
     }
   };
 
+  const customRangeValidation = useMemo(
+    () => validateDateRange(customFrom, customTo),
+    [customFrom, customTo],
+  );
+
   const handleApplyCustomRange = () => {
+    if (!customRangeValidation.valid) {
+      return;
+    }
     setAppliedFrom(customFrom || undefined);
     setAppliedTo(customTo || undefined);
   };
@@ -45,5 +54,6 @@ export const usePersistedHistoryRange = (asOf: string) => {
     setCustomTo,
     handlePresetChange,
     handleApplyCustomRange,
+    customRangeValidation,
   };
 };

@@ -1,5 +1,7 @@
 import { Button, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
 import { formatDisplayDate } from "../utils/dateFormat";
+import { formatDateValidationError, validateDateRange } from "../utils/dateValidation";
+import { useMemo } from "react";
 import { MouseEvent } from "react";
 
 import {
@@ -28,6 +30,11 @@ export const HistoryRangeControls = ({
   onApplyCustom,
   testIdPrefix = "history-range",
 }: HistoryRangeControlsProps) => {
+  const customRangeValidation = useMemo(
+    () => validateDateRange(customFrom, customTo),
+    [customFrom, customTo],
+  );
+
   const handlePreset = (_event: MouseEvent<HTMLElement>, value: HistoryRangePreset | null) => {
     if (!value) {
       return;
@@ -86,11 +93,17 @@ export const HistoryRangeControls = ({
           <Button
             variant="contained"
             onClick={onApplyCustom}
+            disabled={!customRangeValidation.valid}
             data-test-id={`${testIdPrefix}-apply`}
           >
             Apply
           </Button>
           </Stack>
+          {!customRangeValidation.valid ? (
+            <Typography color="error" variant="caption" data-test-id={`${testIdPrefix}-validation-error`}>
+              {formatDateValidationError(customRangeValidation.error)}
+            </Typography>
+          ) : null}
         </Stack>
       ) : null}
     </Stack>
