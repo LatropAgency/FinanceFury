@@ -28,6 +28,8 @@ import { ToggleablePieChart } from "../components/ToggleablePieChart";
 import { useBrokerId } from "../hooks/useBrokerId";
 import { ColumnOption, useColumnVisibility } from "../hooks/useColumnVisibility";
 import { usePersistedHistoryRange } from "../hooks/usePersistedHistoryRange";
+import { sliceSeriesWindow, useChartZoom } from "../hooks/useChartZoom";
+import { ZoomControls } from "../components/ZoomControls";
 import { useTableSort } from "../hooks/useTableSort";
 import { AppDispatch, RootState } from "../store";
 import { EmptyState } from "../components/EmptyState";
@@ -253,6 +255,13 @@ export const PortfolioPage = () => {
     [toChartNumber, history],
   );
 
+  const costHistoryZoom = useChartZoom(historyDataset.length);
+  const zoomedHistoryDataset = useMemo(
+    () =>
+      sliceSeriesWindow(historyDataset, costHistoryZoom.startIndex, costHistoryZoom.endIndex),
+    [costHistoryZoom.endIndex, costHistoryZoom.startIndex, historyDataset],
+  );
+
   const getPositionValue = useCallback((row: Position, key: string) => {
     switch (key) {
       case "name":
@@ -460,12 +469,21 @@ export const PortfolioPage = () => {
             onApplyCustom={handleApplyCustomRange}
             testIdPrefix="cost-range"
           />
+          {historyDataset.length > 5 ? (
+            <ZoomControls
+              isZoomed={costHistoryZoom.isZoomed}
+              onZoomIn={costHistoryZoom.zoomIn}
+              onZoomOut={costHistoryZoom.zoomOut}
+              onReset={costHistoryZoom.reset}
+              testId="cost-history-zoom"
+            />
+          ) : null}
         </Stack>
         {showHistoryLoading ? (
           <SkeletonCard variant="chart" height={320} data-test-id="cost-history-loading" />
         ) : history.length > 0 ? (
           <LineChart
-            dataset={historyDataset}
+            dataset={zoomedHistoryDataset}
             xAxis={[
               {
                 dataKey: "date",

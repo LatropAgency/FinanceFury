@@ -8,6 +8,8 @@ import { HistoryRangeControls } from "../components/HistoryRangeControls";
 import { KpiCard } from "../components/KpiCard";
 import { SkeletonCard } from "../components/SkeletonCard";
 import { useDelayedLoading } from "../hooks/useDelayedLoading";
+import { sliceSeriesWindow, useChartZoom } from "../hooks/useChartZoom";
+import { ZoomControls } from "../components/ZoomControls";
 import { ToggleableKindHistoryChart } from "../components/ToggleableKindHistoryChart";
 import { ToggleablePieChart } from "../components/ToggleablePieChart";
 import { usePersistedHistoryRange } from "../hooks/usePersistedHistoryRange";
@@ -106,6 +108,16 @@ export const DashboardPage = () => {
     [history],
   );
 
+  const capitalHistoryZoom = useChartZoom(history.length);
+  const zoomedHistoryDates = useMemo(
+    () => sliceSeriesWindow(historyDates, capitalHistoryZoom.startIndex, capitalHistoryZoom.endIndex),
+    [capitalHistoryZoom.endIndex, capitalHistoryZoom.startIndex, historyDates],
+  );
+  const zoomedHistorySeries = useMemo(
+    () => sliceSeriesWindow(historySeries, capitalHistoryZoom.startIndex, capitalHistoryZoom.endIndex),
+    [capitalHistoryZoom.endIndex, capitalHistoryZoom.startIndex, historySeries],
+  );
+
   const rangeLabel =
     rangePreset === "custom"
       ? formatDisplayDateRange(appliedFrom, appliedTo)
@@ -193,6 +205,15 @@ export const DashboardPage = () => {
               onApplyCustom={handleApplyCustomRange}
               testIdPrefix="capital-range"
             />
+            {history.length > 5 ? (
+              <ZoomControls
+                isZoomed={capitalHistoryZoom.isZoomed}
+                onZoomIn={capitalHistoryZoom.zoomIn}
+                onZoomOut={capitalHistoryZoom.zoomOut}
+                onReset={capitalHistoryZoom.reset}
+                testId="capital-history-zoom"
+              />
+            ) : null}
           </Stack>
           {showHistoryLoading ? (
             <SkeletonCard variant="chart" height={280} data-test-id="capital-history-loading" />
@@ -200,7 +221,7 @@ export const DashboardPage = () => {
             <LineChart
               xAxis={[
                 {
-                  data: historyDates,
+                  data: zoomedHistoryDates,
                   scaleType: "time",
                   valueFormatter: (value) =>
                     value instanceof Date ? value.toLocaleDateString("ru-RU") : String(value),
@@ -208,7 +229,7 @@ export const DashboardPage = () => {
               ]}
               series={[
                 {
-                  data: historySeries,
+                  data: zoomedHistorySeries,
                   label: `Total (${displayCurrency})`,
                   showMark: false,
                   curve: "stepAfter",
