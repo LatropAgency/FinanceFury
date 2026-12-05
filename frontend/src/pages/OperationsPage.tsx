@@ -51,6 +51,7 @@ import {
   updateOperation,
   clearOperationsError,
 } from "../store/operationsSlice";
+import { EmptyState } from "../components/EmptyState";
 import { PageErrorBanner } from "../components/PageErrorBanner";
 import { formatDateValidationError, validateDateRange } from "../utils/dateValidation";
 import { formatAmount } from "../utils/currency";
@@ -671,6 +672,19 @@ export const OperationsPage = () => {
 
       {showOperationsLoading ? (
         <SkeletonCard variant="table" height={320} data-test-id="operations-table-loading" />
+      ) : items.length === 0 ? (
+        <EmptyState
+          title="No operations yet"
+          description="Add operations manually or import a Finam CSV to build this broker ledger."
+          actionLabel="Import Finam CSV"
+          onAction={() => {
+            dispatch(clearLastImport());
+            setFile(null);
+            setFileError(null);
+            setImportOpen(true);
+          }}
+          data-test-id="operations-empty-state"
+        />
       ) : (
       <ScrollableTable minWidth={900} data-test-id="operations-table">
         <TableHead>

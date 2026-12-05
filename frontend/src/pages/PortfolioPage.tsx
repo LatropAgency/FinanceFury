@@ -13,6 +13,7 @@ import { BarChart, LineChart } from "@mui/x-charts";
 import { useTheme } from "@mui/material/styles";
 import { useCallback, useEffect, useMemo } from "react";
 import { useDispatch, useSelector } from "react-redux";
+import { useNavigate } from "react-router-dom";
 
 import { formatPct, Position } from "../api/client";
 import { BrokerSectionTabs } from "../components/BrokerSectionTabs";
@@ -29,6 +30,7 @@ import { ColumnOption, useColumnVisibility } from "../hooks/useColumnVisibility"
 import { usePersistedHistoryRange } from "../hooks/usePersistedHistoryRange";
 import { useTableSort } from "../hooks/useTableSort";
 import { AppDispatch, RootState } from "../store";
+import { EmptyState } from "../components/EmptyState";
 import { PageErrorBanner } from "../components/PageErrorBanner";
 import {
   clearPortfolioError,
@@ -90,6 +92,7 @@ const totalPnlPct = (position: Position): number | null => {
 export const PortfolioPage = () => {
   const theme = useTheme();
   const dispatch = useDispatch<AppDispatch>();
+  const navigate = useNavigate();
   const asOf = useSelector((state: RootState) => state.ui.asOf);
   const displayCurrency = useSelector((state: RootState) => state.ui.displayCurrency);
   const unrealizedProfitColor = theme.palette.success.main;
@@ -502,7 +505,13 @@ export const PortfolioPage = () => {
             tooltip={axisChartTooltip}
           />
         ) : (
-          <Typography color="text.secondary">No operations to chart yet.</Typography>
+          <EmptyState
+            title="No cost history yet"
+            description="Import broker operations or add trades to build cost and deposit history for this account."
+            actionLabel="Import operations"
+            onAction={() => navigate(`/brokers/${brokerId}/operations`)}
+            data-test-id="cost-history-empty"
+          />
         )}
       </Paper>
 
@@ -634,6 +643,14 @@ export const PortfolioPage = () => {
         />
         {showPositionsLoading ? (
           <SkeletonCard variant="table" height={280} data-test-id="positions-table-loading" />
+        ) : positions.length === 0 ? (
+          <EmptyState
+            title="No open positions"
+            description="Import operations from your broker or wait for the as-of date to include open holdings."
+            actionLabel="Go to operations"
+            onAction={() => navigate(`/brokers/${brokerId}/operations`)}
+            data-test-id="positions-empty"
+          />
         ) : (
         <ScrollableTable minWidth={960} data-test-id="positions-table">
             <TableHead>

@@ -2,6 +2,7 @@ import { Box, Paper, Stack, Typography } from "@mui/material";
 import { LineChart } from "@mui/x-charts";
 import { useCallback, useEffect, useMemo } from "react";
 import { useDispatch, useSelector } from "react-redux";
+import { useNavigate } from "react-router-dom";
 
 import { HistoryRangeControls } from "../components/HistoryRangeControls";
 import { KpiCard } from "../components/KpiCard";
@@ -11,6 +12,8 @@ import { ToggleableKindHistoryChart } from "../components/ToggleableKindHistoryC
 import { ToggleablePieChart } from "../components/ToggleablePieChart";
 import { usePersistedHistoryRange } from "../hooks/usePersistedHistoryRange";
 import { AppDispatch, RootState } from "../store";
+import { EmptyState } from "../components/EmptyState";
+import { FirstTimeGuide } from "../components/FirstTimeGuide";
 import { PageErrorBanner } from "../components/PageErrorBanner";
 import { clearCapitalError, fetchCapitalHistory, fetchCapitalSummary } from "../store/capitalSlice";
 import { formatDisplayDateRange } from "../utils/dateFormat";
@@ -20,6 +23,8 @@ import { formatAmountWithSymbol } from "../utils/currency";
 
 export const DashboardPage = () => {
   const dispatch = useDispatch<AppDispatch>();
+  const navigate = useNavigate();
+  const accounts = useSelector((state: RootState) => state.accounts.items);
   const asOf = useSelector((state: RootState) => state.ui.asOf);
   const displayCurrency = useSelector((state: RootState) => state.ui.displayCurrency);
   const capital = useSelector((state: RootState) => state.capital.summary);
@@ -109,8 +114,11 @@ export const DashboardPage = () => {
   const formatDisplay = (amount: string | number | null | undefined) =>
     formatAmountWithSymbol(amount, displayCurrency);
 
+  const showFirstTimeGuide = accounts.length === 0 && history.length === 0 && !showSummaryLoading;
+
   return (
     <Stack spacing={3} data-test-id="page-dashboard">
+      <FirstTimeGuide show={showFirstTimeGuide} />
       <PageErrorBanner
         error={capitalError}
         context="Failed to load dashboard data"
@@ -148,15 +156,24 @@ export const DashboardPage = () => {
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
             Grouped by account. A group includes its leaf accounts.
           </Typography>
-          <ToggleablePieChart
-            data={pieData}
-            height={280}
-            innerRadius={50}
-            emptyText="No capital data yet."
-            isLoading={showSummaryLoading}
-            testId="pie-capital-composition"
-            formatValue={(amount) => formatDisplay(amount)}
-          />
+          {showSummaryLoading ? null : pieData.length === 0 ? (
+            <EmptyState
+              title="No capital data yet"
+              description="Create accounts and add balances or broker data to see how capital is distributed."
+              actionLabel="Set up accounts"
+              onAction={() => navigate("/capital/accounts")}
+              data-test-id="pie-capital-empty"
+            />
+          ) : (
+            <ToggleablePieChart
+              data={pieData}
+              height={280}
+              innerRadius={50}
+              isLoading={showSummaryLoading}
+              testId="pie-capital-composition"
+              formatValue={(amount) => formatDisplay(amount)}
+            />
+          )}
         </Paper>
         <Paper sx={{ p: { xs: 1.5, sm: 2 }, minHeight: { xs: 320, sm: 420 }, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-capital-history">
           <Stack spacing={2} sx={{ mb: 1 }}>
@@ -203,9 +220,13 @@ export const DashboardPage = () => {
               tooltip={axisChartTooltip}
             />
           ) : (
-            <Typography color="text.secondary">
-              Add balances or broker operations to see history.
-            </Typography>
+            <EmptyState
+              title="No capital history yet"
+              description="Add a broker account or manual balance snapshot to start tracking capital over time."
+              actionLabel="Add account"
+              onAction={() => navigate("/capital/accounts")}
+              data-test-id="capital-history-empty"
+            />
           )}
         </Paper>
       </Box>
@@ -217,15 +238,24 @@ export const DashboardPage = () => {
             Stacked by account type for {rangeLabel}. Click a kind to exclude or include it.
           </Typography>
         </Stack>
-        <ToggleableKindHistoryChart
-          history={history}
-          baseCurrency={displayCurrency}
-          displayCurrency={displayCurrency}
-          rates={{ RUB: 1, [displayCurrency]: 1 }}
-          emptyText="Add balances or broker operations to see kind history."
-          isLoading={showHistoryLoading}
-          testId="chart-capital-by-kind"
-        />
+        {!showHistoryLoading && history.length === 0 ? (
+          <EmptyState
+            title="No kind history yet"
+            description="Kind breakdown appears after capital history data is available from balances or broker activity."
+            actionLabel="Add balance"
+            onAction={() => navigate("/capital/balances")}
+            data-test-id="kind-history-empty"
+          />
+        ) : (
+          <ToggleableKindHistoryChart
+            history={history}
+            baseCurrency={displayCurrency}
+            displayCurrency={displayCurrency}
+            rates={{ RUB: 1, [displayCurrency]: 1 }}
+            isLoading={showHistoryLoading}
+            testId="chart-capital-by-kind"
+          />
+        )}
       </Paper>
     </Stack>
   );
