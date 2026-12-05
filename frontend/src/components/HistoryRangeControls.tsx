@@ -1,4 +1,5 @@
-import { Button, Stack, TextField, ToggleButton, ToggleButtonGroup } from "@mui/material";
+import { Button, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
+import { formatDisplayDate } from "../utils/dateFormat";
 import { MouseEvent } from "react";
 
 import {
@@ -55,7 +56,13 @@ export const HistoryRangeControls = ({
         ))}
       </ToggleButtonGroup>
       {preset === "custom" ? (
-        <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems="center">
+        <Stack spacing={1}>
+          <Typography variant="caption" color="text.secondary" data-test-id={`${testIdPrefix}-format-hint`}>
+            {customFrom && customTo
+              ? `Range: ${formatDisplayDate(customFrom)} → ${formatDisplayDate(customTo)}`
+              : "Use calendar pickers; dates show as Mon D, YYYY."}
+          </Typography>
+          <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems="center">
           <TextField
             label="From"
             type="date"
@@ -63,6 +70,7 @@ export const HistoryRangeControls = ({
             value={customFrom}
             onChange={(event) => onCustomFromChange(event.target.value)}
             InputLabelProps={{ shrink: true }}
+            helperText={customFrom ? formatDisplayDate(customFrom) : " "}
             data-test-id={`${testIdPrefix}-from`}
           />
           <TextField
@@ -72,6 +80,7 @@ export const HistoryRangeControls = ({
             value={customTo}
             onChange={(event) => onCustomToChange(event.target.value)}
             InputLabelProps={{ shrink: true }}
+            helperText={customTo ? formatDisplayDate(customTo) : " "}
             data-test-id={`${testIdPrefix}-to`}
           />
           <Button
@@ -81,6 +90,7 @@ export const HistoryRangeControls = ({
           >
             Apply
           </Button>
+          </Stack>
         </Stack>
       ) : null}
     </Stack>

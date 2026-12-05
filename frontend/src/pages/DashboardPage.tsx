@@ -13,6 +13,7 @@ import { usePersistedHistoryRange } from "../hooks/usePersistedHistoryRange";
 import { AppDispatch, RootState } from "../store";
 import { PageErrorBanner } from "../components/PageErrorBanner";
 import { clearCapitalError, fetchCapitalHistory, fetchCapitalSummary } from "../store/capitalSlice";
+import { formatDisplayDateRange } from "../utils/dateFormat";
 import { HISTORY_RANGE_LABELS } from "../utils/dateRange";
 import { axisChartTooltip } from "../utils/chartTooltip";
 import { formatAmountWithSymbol } from "../utils/currency";
@@ -102,7 +103,7 @@ export const DashboardPage = () => {
 
   const rangeLabel =
     rangePreset === "custom"
-      ? `${appliedFrom ?? "start"} → ${appliedTo ?? "end"}`
+      ? formatDisplayDateRange(appliedFrom, appliedTo)
       : HISTORY_RANGE_LABELS[rangePreset];
 
   const formatDisplay = (amount: string | number | null | undefined) =>

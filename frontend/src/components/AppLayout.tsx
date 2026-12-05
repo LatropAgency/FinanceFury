@@ -12,7 +12,6 @@ import {
   SelectChangeEvent,
   Tab,
   Tabs,
-  TextField,
   Toolbar,
   Tooltip,
   Typography,
@@ -23,6 +22,7 @@ import { useEffect, useMemo } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 
+import { AsOfDateInput } from "./AsOfDateInput";
 import { HeaderLoadingBar } from "./HeaderLoadingBar";
 import { AppDispatch, RootState } from "../store";
 import { selectHeaderLoadingActive } from "../store/selectors/loadingSelectors";
@@ -306,18 +306,7 @@ export const AppLayout = () => {
           {!isMobile ? mainNavTabs : <Box sx={{ flexGrow: 1 }} />}
 
           {!isMobile && showBrokerSelect ? brokerSelect : null}
-          {!isMobile && showAsOf ? (
-            <TextField
-              label="As of"
-              type="date"
-              size="small"
-              value={asOf}
-              onChange={handleAsOfChange}
-              InputLabelProps={{ shrink: true }}
-              sx={{ width: 160 }}
-              data-test-id="asof-input"
-            />
-          ) : null}
+          {!isMobile && showAsOf ? <AsOfDateInput value={asOf} onChange={handleAsOfChange} /> : null}
           {!isMobile && showCurrency ? (
             <>
               {currencySelect}
@@ -364,16 +353,7 @@ export const AppLayout = () => {
           >
             {showBrokerSelect ? brokerSelect : null}
             {showAsOf ? (
-              <TextField
-                label="As of"
-                type="date"
-                size="small"
-                fullWidth
-                value={asOf}
-                onChange={handleAsOfChange}
-                InputLabelProps={{ shrink: true }}
-                data-test-id="asof-input"
-              />
+              <AsOfDateInput value={asOf} onChange={handleAsOfChange} fullWidth />
             ) : null}
             {showCurrency ? currencySelect : null}
           </Box>

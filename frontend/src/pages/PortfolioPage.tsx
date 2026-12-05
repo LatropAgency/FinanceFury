@@ -37,6 +37,7 @@ import {
   fetchPositions,
 } from "../store/portfolioSlice";
 import { formatAmount, formatAmountWithSymbol } from "../utils/currency";
+import { formatDisplayDateRange } from "../utils/dateFormat";
 import { HISTORY_RANGE_LABELS } from "../utils/dateRange";
 import { axisBarChartTooltip, axisChartTooltip } from "../utils/chartTooltip";
 
@@ -319,7 +320,7 @@ export const PortfolioPage = () => {
 
   const rangeLabel =
     rangePreset === "custom"
-      ? `${appliedFrom ?? "start"} → ${appliedTo ?? "end"}`
+      ? formatDisplayDateRange(appliedFrom, appliedTo)
       : HISTORY_RANGE_LABELS[rangePreset];
 
   if (!brokerId) {
