@@ -2,7 +2,7 @@ import { Box, Stack, Typography } from "@mui/material";
 import { LineChart } from "@mui/x-charts";
 import { useMemo, useState } from "react";
 
-import { CapitalHistoryPoint, formatMoney } from "../api/client";
+import { CapitalHistoryPoint } from "../api/client";
 import {
   DisplayCurrency,
   FxRateMap,
@@ -188,77 +188,6 @@ export const ToggleableKindHistoryChart = ({
           </Typography>
         </Box>
       )}
-
-      <Box
-        component="ul"
-        sx={{
-          listStyle: "none",
-          m: 0,
-          p: 0,
-          display: "flex",
-          flexWrap: "wrap",
-          gap: 1,
-          justifyContent: "center",
-        }}
-        data-test-id={testId ? `${testId}-legend` : undefined}
-      >
-        {kindMeta.map((item) => {
-          const excluded = excludedKinds.includes(item.kind);
-          const value = latestTotals.byKind[item.kind] ?? 0;
-          const sharePct =
-            latestTotals.full > 0 ? ((value / latestTotals.full) * 100).toFixed(1) : "0.0";
-          return (
-            <Box
-              component="li"
-              key={item.kind}
-              onClick={() => handleToggle(item.kind)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  handleToggle(item.kind);
-                }
-              }}
-              role="button"
-              tabIndex={0}
-              aria-pressed={!excluded}
-              aria-label={`${excluded ? "Include" : "Exclude"} ${item.kind}`}
-              data-test-id={`kind-history-legend-${item.kind}`}
-              sx={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 0.75,
-                px: 1,
-                py: 0.5,
-                borderRadius: 1,
-                cursor: "pointer",
-                userSelect: "none",
-                opacity: excluded ? 0.45 : 1,
-                textDecoration: excluded ? "line-through" : "none",
-                bgcolor: excluded ? "action.hover" : "transparent",
-                "&:hover": { bgcolor: "action.selected" },
-              }}
-            >
-              <Box
-                sx={{
-                  width: 12,
-                  height: 12,
-                  borderRadius: 0.5,
-                  bgcolor: item.color,
-                  flexShrink: 0,
-                  outline: excluded ? "1px dashed" : "none",
-                  outlineColor: "text.disabled",
-                }}
-              />
-              <Typography variant="caption" component="span">
-                {item.kind}
-              </Typography>
-              <Typography variant="caption" color="text.secondary" component="span">
-                {formatMoney(value)} ({sharePct}%)
-              </Typography>
-            </Box>
-          );
-        })}
-      </Box>
 
       {excludedKinds.length > 0 ? (
         <Typography variant="body2" color="text.secondary" textAlign="center">
