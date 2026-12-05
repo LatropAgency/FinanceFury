@@ -10,10 +10,15 @@ type AsOfDateInputProps = {
 
 export const AsOfDateInput = ({ value, onChange, fullWidth = false }: AsOfDateInputProps) => {
   const helperId = "asof-date-format-help";
+  const displayDate = formatDisplayDate(value);
+  const tooltipTitle = fullWidth ? dateFormatHint : `${displayDate}. ${dateFormatHint}`;
 
   return (
-    <Stack spacing={0.25} sx={{ width: fullWidth ? "100%" : 160 }}>
-      <Tooltip title={dateFormatHint} arrow enterTouchDelay={0}>
+    <Stack
+      spacing={fullWidth ? 0.25 : 0}
+      sx={{ width: fullWidth ? "100%" : 160, alignSelf: "center", flexShrink: 0 }}
+    >
+      <Tooltip title={tooltipTitle} arrow enterTouchDelay={0}>
         <TextField
           label="As of"
           type="date"
@@ -23,15 +28,17 @@ export const AsOfDateInput = ({ value, onChange, fullWidth = false }: AsOfDateIn
           onChange={onChange}
           InputLabelProps={{ shrink: true }}
           inputProps={{
-            "aria-describedby": helperId,
-            title: formatDisplayDate(value),
+            ...(fullWidth ? { "aria-describedby": helperId } : {}),
+            title: displayDate,
           }}
           data-test-id="asof-input"
         />
       </Tooltip>
-      <Typography variant="caption" color="text.secondary" id={helperId}>
-        {formatDisplayDate(value)}
-      </Typography>
+      {fullWidth ? (
+        <Typography variant="caption" color="text.secondary" id={helperId}>
+          {displayDate}
+        </Typography>
+      ) : null}
     </Stack>
   );
 };
