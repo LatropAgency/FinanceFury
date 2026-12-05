@@ -16,6 +16,7 @@ type CapitalState = {
   balances: Array<Balance>;
   status: "idle" | "loading" | "succeeded" | "failed";
   historyStatus: "idle" | "loading" | "succeeded" | "failed";
+  balancesStatus: "idle" | "loading" | "succeeded" | "failed";
   error: string | null;
 };
 
@@ -26,6 +27,7 @@ const initialState: CapitalState = {
   balances: [],
   status: "idle",
   historyStatus: "idle",
+  balancesStatus: "idle",
   error: null,
 };
 
@@ -119,8 +121,16 @@ const capitalSlice = createSlice({
         state.historyStatus = "failed";
         state.error = action.error.message ?? "Failed to load capital history";
       })
+      .addCase(fetchBalances.pending, (state) => {
+        state.balancesStatus = "loading";
+      })
       .addCase(fetchBalances.fulfilled, (state, action) => {
+        state.balancesStatus = "succeeded";
         state.balances = action.payload;
+      })
+      .addCase(fetchBalances.rejected, (state, action) => {
+        state.balancesStatus = "failed";
+        state.error = action.error.message ?? "Failed to load balances";
       })
       .addCase(createBalance.fulfilled, (state, action) => {
         const withoutSame = state.balances.filter(

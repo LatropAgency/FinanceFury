@@ -28,6 +28,8 @@ import { useDispatch, useSelector } from "react-redux";
 
 import { ImportBatch, Operation, OperationType } from "../api/client";
 import { ScrollableTable } from "../components/ScrollableTable";
+import { SkeletonCard } from "../components/SkeletonCard";
+import { useDelayedLoading } from "../hooks/useDelayedLoading";
 import { ResponsiveDialog } from "../components/ResponsiveDialog";
 import { BrokerSectionTabs } from "../components/BrokerSectionTabs";
 import { ColumnVisibilityMenu } from "../components/ColumnVisibilityMenu";
@@ -95,6 +97,10 @@ export const OperationsPage = () => {
   const { items, total, lastImport, status, imports, importsStatus } = useSelector(
     (state: RootState) => state.operations,
   );
+
+  const showOperationsLoading = useDelayedLoading(status === "loading", {
+    hasData: items.length > 0,
+  });
 
   const formatDisplay = useCallback(
     (amount: string | number | null | undefined) => formatAmount(amount),
@@ -403,7 +409,7 @@ export const OperationsPage = () => {
   };
 
   const operationCountLabel = (() => {
-    if (status === "loading") {
+    if (showOperationsLoading) {
       return "Loading…";
     }
     if (importBatch && dateFilterActive) {
@@ -636,6 +642,9 @@ export const OperationsPage = () => {
         />
       </Stack>
 
+      {showOperationsLoading ? (
+        <SkeletonCard variant="table" height={320} data-test-id="operations-table-loading" />
+      ) : (
       <ScrollableTable minWidth={900} data-test-id="operations-table">
         <TableHead>
           <TableRow>
@@ -743,6 +752,7 @@ export const OperationsPage = () => {
           ))}
         </TableBody>
       </ScrollableTable>
+      )}
       <TablePaginationBar
         count={sortedOperations.length}
         page={operationsPage}

@@ -30,6 +30,8 @@ type PortfolioState = {
   operationYears: Array<number>;
   status: "idle" | "loading" | "succeeded" | "failed";
   historyStatus: "idle" | "loading" | "succeeded" | "failed";
+  positionsStatus: "idle" | "loading" | "succeeded" | "failed";
+  detailStatus: "idle" | "loading" | "succeeded" | "failed";
   error: string | null;
 };
 
@@ -45,6 +47,8 @@ const initialState: PortfolioState = {
   operationYears: [],
   status: "idle",
   historyStatus: "idle",
+  positionsStatus: "idle",
+  detailStatus: "idle",
   error: null,
 };
 
@@ -143,6 +147,8 @@ const portfolioSlice = createSlice({
       state.incomeGroup = "ticker";
       state.incomeYear = null;
       state.operationYears = [];
+      state.positionsStatus = "idle";
+      state.detailStatus = "idle";
     },
   },
   extraReducers: (builder) => {
@@ -158,19 +164,43 @@ const portfolioSlice = createSlice({
         state.status = "failed";
         state.error = action.error.message ?? "Failed to load summary";
       })
+      .addCase(fetchPositions.pending, (state) => {
+        state.positionsStatus = "loading";
+      })
       .addCase(fetchPositions.fulfilled, (state, action) => {
+        state.positionsStatus = "succeeded";
         state.positions = action.payload;
+      })
+      .addCase(fetchPositions.rejected, (state, action) => {
+        state.positionsStatus = "failed";
+        state.error = action.error.message ?? "Failed to load positions";
       })
       .addCase(fetchOperationYears.fulfilled, (state, action) => {
         state.operationYears = action.payload;
       })
+      .addCase(fetchIncome.pending, (state) => {
+        state.detailStatus = "loading";
+      })
       .addCase(fetchIncome.fulfilled, (state, action) => {
+        state.detailStatus = "succeeded";
         state.income = action.payload;
         state.incomeGroup = action.meta.arg.group ?? "ticker";
         state.incomeYear = action.meta.arg.year ?? null;
       })
+      .addCase(fetchIncome.rejected, (state, action) => {
+        state.detailStatus = "failed";
+        state.error = action.error.message ?? "Failed to load income";
+      })
+      .addCase(fetchRealized.pending, (state) => {
+        state.detailStatus = "loading";
+      })
       .addCase(fetchRealized.fulfilled, (state, action) => {
+        state.detailStatus = "succeeded";
         state.realized = action.payload;
+      })
+      .addCase(fetchRealized.rejected, (state, action) => {
+        state.detailStatus = "failed";
+        state.error = action.error.message ?? "Failed to load realized trades";
       })
       .addCase(fetchBrokerHistory.pending, (state) => {
         state.historyStatus = "loading";

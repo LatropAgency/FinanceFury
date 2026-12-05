@@ -5,6 +5,8 @@ import { useDispatch, useSelector } from "react-redux";
 
 import { HistoryRangeControls } from "../components/HistoryRangeControls";
 import { KpiCard } from "../components/KpiCard";
+import { SkeletonCard } from "../components/SkeletonCard";
+import { useDelayedLoading } from "../hooks/useDelayedLoading";
 import { ToggleableKindHistoryChart } from "../components/ToggleableKindHistoryChart";
 import { ToggleablePieChart } from "../components/ToggleablePieChart";
 import { usePersistedHistoryRange } from "../hooks/usePersistedHistoryRange";
@@ -19,7 +21,15 @@ export const DashboardPage = () => {
   const displayCurrency = useSelector((state: RootState) => state.ui.displayCurrency);
   const capital = useSelector((state: RootState) => state.capital.summary);
   const history = useSelector((state: RootState) => state.capital.history);
+  const capitalStatus = useSelector((state: RootState) => state.capital.status);
   const historyStatus = useSelector((state: RootState) => state.capital.historyStatus);
+
+  const showSummaryLoading = useDelayedLoading(capitalStatus === "loading", {
+    hasData: Boolean(capital),
+  });
+  const showHistoryLoading = useDelayedLoading(historyStatus === "loading", {
+    hasData: history.length > 0,
+  });
 
   const {
     rangePreset,
@@ -90,12 +100,16 @@ export const DashboardPage = () => {
         Dashboard
       </Typography>
       <Box sx={{ maxWidth: { md: 360 } }}>
-        <KpiCard
-          title="Total capital"
-          value={formatDisplay(capital?.total)}
-          hint="Sum of every leaf account in the selected currency, after haircuts. A broker account contributes its equity: open positions plus cash."
-          testId="kpi-total-capital"
-        />
+        {showSummaryLoading ? (
+          <SkeletonCard variant="kpi" data-test-id="kpi-total-capital-loading" />
+        ) : (
+          <KpiCard
+            title="Total capital"
+            value={formatDisplay(capital?.total)}
+            hint="Sum of every leaf account in the selected currency, after haircuts. A broker account contributes its equity: open positions plus cash."
+            testId="kpi-total-capital"
+          />
+        )}
       </Box>
 
       <Box
@@ -117,6 +131,7 @@ export const DashboardPage = () => {
             height={280}
             innerRadius={50}
             emptyText="No capital data yet."
+            isLoading={showSummaryLoading}
             testId="pie-capital-composition"
             formatValue={(amount) => formatDisplay(amount)}
           />
@@ -140,8 +155,8 @@ export const DashboardPage = () => {
               testIdPrefix="capital-range"
             />
           </Stack>
-          {historyStatus === "loading" ? (
-            <Typography color="text.secondary">Loading capital history…</Typography>
+          {showHistoryLoading ? (
+            <SkeletonCard variant="chart" height={280} data-test-id="capital-history-loading" />
           ) : history.length > 0 ? (
             <LineChart
               xAxis={[
@@ -179,17 +194,15 @@ export const DashboardPage = () => {
             Stacked by account type for {rangeLabel}. Click a kind to exclude or include it.
           </Typography>
         </Stack>
-        {historyStatus === "loading" ? (
-          <Typography color="text.secondary">Loading capital history…</Typography>
-        ) : (
-          <ToggleableKindHistoryChart
-            history={history}
-            baseCurrency={displayCurrency}
-            displayCurrency={displayCurrency}
-            rates={{ RUB: 1, [displayCurrency]: 1 }}
-            emptyText="Add balances or broker operations to see kind history."
-          />
-        )}
+        <ToggleableKindHistoryChart
+          history={history}
+          baseCurrency={displayCurrency}
+          displayCurrency={displayCurrency}
+          rates={{ RUB: 1, [displayCurrency]: 1 }}
+          emptyText="Add balances or broker operations to see kind history."
+          isLoading={showHistoryLoading}
+          testId="chart-capital-by-kind"
+        />
       </Paper>
     </Stack>
   );

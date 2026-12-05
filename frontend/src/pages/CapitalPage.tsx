@@ -40,6 +40,8 @@ import {
 import { TableColumnsHeader } from "../components/ColumnVisibilityMenu";
 import { ResponsiveDialog } from "../components/ResponsiveDialog";
 import { ScrollableTable } from "../components/ScrollableTable";
+import { SkeletonCard } from "../components/SkeletonCard";
+import { useDelayedLoading } from "../hooks/useDelayedLoading";
 import { SortableHeaderCell } from "../components/SortableHeaderCell";
 import { TablePaginationBar } from "../components/TablePaginationBar";
 import { useClientPagination } from "../hooks/useClientPagination";
@@ -275,6 +277,17 @@ export const CapitalPage = () => {
   const accounts = useSelector((state: RootState) => state.accounts.items);
   const summary = useSelector((state: RootState) => state.capital.summary);
   const balances = useSelector((state: RootState) => state.capital.balances);
+  const capitalStatus = useSelector((state: RootState) => state.capital.status);
+  const balancesStatus = useSelector((state: RootState) => state.capital.balancesStatus);
+  const accountsStatus = useSelector((state: RootState) => state.accounts.status);
+
+  const showCapitalLoading = useDelayedLoading(
+    capitalStatus === "loading" || accountsStatus === "loading",
+    { hasData: Boolean(summary) || accounts.length > 0 },
+  );
+  const showBalancesLoading = useDelayedLoading(balancesStatus === "loading", {
+    hasData: balances.length > 0,
+  });
 
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -808,6 +821,9 @@ export const CapitalPage = () => {
         onShowAll={handleShowAllComponentCols}
         testId="capital-components-columns"
       />
+      {showCapitalLoading ? (
+        <SkeletonCard variant="table" height={320} data-test-id="capital-components-table-loading" />
+      ) : (
       <ScrollableTable minWidth={720} data-test-id="capital-components-table">
         <TableHead>
           <TableRow>
@@ -873,6 +889,7 @@ export const CapitalPage = () => {
           })}
         </TableBody>
       </ScrollableTable>
+      )}
         </>
       ) : null}
 
@@ -1091,6 +1108,9 @@ export const CapitalPage = () => {
           Showing {sortedBalances.length} of {kindVisibleBalanceCount}
         </Typography>
       ) : null}
+      {showBalancesLoading ? (
+        <SkeletonCard variant="table" height={280} data-test-id="balances-table-loading" />
+      ) : (
       <ScrollableTable minWidth={720} data-test-id="balances-table">
         <TableHead>
           <TableRow>
@@ -1156,6 +1176,7 @@ export const CapitalPage = () => {
             ))}
         </TableBody>
       </ScrollableTable>
+      )}
       <TablePaginationBar
         count={sortedBalances.length}
         page={balancePage}

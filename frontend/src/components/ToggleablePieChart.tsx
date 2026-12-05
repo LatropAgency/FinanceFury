@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 
 import { formatPieShare } from "../api/client";
 import { colorForIndex } from "../utils/chartColors";
+import { SkeletonCard } from "./SkeletonCard";
 
 export type PieDatum = {
   id: string | number;
@@ -17,6 +18,7 @@ type ToggleablePieChartProps = {
   innerRadius?: number;
   formatValue?: (amount: number) => string;
   emptyText?: string;
+  isLoading?: boolean;
   testId?: string;
 };
 
@@ -26,6 +28,7 @@ export const ToggleablePieChart = ({
   innerRadius = 45,
   formatValue,
   emptyText = "No data.",
+  isLoading = false,
   testId,
 }: ToggleablePieChartProps) => {
   const [excludedIds, setExcludedIds] = useState<Array<string | number>>([]);
@@ -59,6 +62,16 @@ export const ToggleablePieChart = ({
       current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
     );
   };
+
+  if (isLoading) {
+    return (
+      <SkeletonCard
+        variant="chart"
+        height={height}
+        data-test-id={testId ? `${testId}-loading` : "pie-chart-loading"}
+      />
+    );
+  }
 
   if (!data.length) {
     return <Typography color="text.secondary">{emptyText}</Typography>;

@@ -20,6 +20,8 @@ import { TableColumnsHeader } from "../components/ColumnVisibilityMenu";
 import { HistoryRangeControls } from "../components/HistoryRangeControls";
 import { KpiCard } from "../components/KpiCard";
 import { ScrollableTable } from "../components/ScrollableTable";
+import { SkeletonCard } from "../components/SkeletonCard";
+import { useDelayedLoading } from "../hooks/useDelayedLoading";
 import { SortableHeaderCell } from "../components/SortableHeaderCell";
 import { ToggleablePieChart } from "../components/ToggleablePieChart";
 import { useBrokerId } from "../hooks/useBrokerId";
@@ -92,8 +94,20 @@ export const PortfolioPage = () => {
   const summary = useSelector((state: RootState) => state.portfolio.summary);
   const positions = useSelector((state: RootState) => state.portfolio.positions);
   const history = useSelector((state: RootState) => state.portfolio.history);
+  const portfolioStatus = useSelector((state: RootState) => state.portfolio.status);
   const historyStatus = useSelector((state: RootState) => state.portfolio.historyStatus);
+  const positionsStatus = useSelector((state: RootState) => state.portfolio.positionsStatus);
   const reportingCurrency = summary?.currency ?? displayCurrency;
+
+  const showSummaryLoading = useDelayedLoading(portfolioStatus === "loading", {
+    hasData: Boolean(summary),
+  });
+  const showHistoryLoading = useDelayedLoading(historyStatus === "loading", {
+    hasData: history.length > 0,
+  });
+  const showPositionsLoading = useDelayedLoading(positionsStatus === "loading", {
+    hasData: positions.length > 0,
+  });
 
   const formatDisplay = useCallback(
     (amount: string | number | null | undefined) => formatAmount(amount),
@@ -311,6 +325,17 @@ export const PortfolioPage = () => {
           },
         }}
       >
+        {showSummaryLoading
+          ? Array.from({ length: 8 }, (_, index) => (
+              <SkeletonCard
+                key={`portfolio-kpi-skeleton-${index}`}
+                variant="kpi"
+                data-test-id={index === 0 ? "portfolio-kpis-loading" : undefined}
+              />
+            ))
+          : null}
+        {!showSummaryLoading ? (
+          <>
         <KpiCard
           title="Equity"
           value={formatDisplayWithSymbol(summary?.equity)}
@@ -378,6 +403,8 @@ export const PortfolioPage = () => {
           hint="Reconciliation check: equity minus net deposits, dividends, fees, taxes, realized P&L, and unrealized P&L. A value near zero means the ledger matches."
           testId="kpi-identity"
         />
+          </>
+        ) : null}
       </Box>
       {summary?.missing_prices?.length ? (
         <Alert severity="warning">Missing prices: {summary.missing_prices.join(", ")}</Alert>
@@ -403,8 +430,8 @@ export const PortfolioPage = () => {
             testIdPrefix="cost-range"
           />
         </Stack>
-        {historyStatus === "loading" ? (
-          <Typography color="text.secondary">Loading cost history…</Typography>
+        {showHistoryLoading ? (
+          <SkeletonCard variant="chart" height={320} data-test-id="cost-history-loading" />
         ) : history.length > 0 ? (
           <LineChart
             dataset={historyDataset}
@@ -465,6 +492,7 @@ export const PortfolioPage = () => {
             data={tickerPieData}
             height={280}
             emptyText="No priced positions or cash."
+            isLoading={showPositionsLoading}
             testId="pie-ticker-allocation"
             formatValue={(amount) => formatDisplay(amount)}
           />
@@ -477,6 +505,7 @@ export const PortfolioPage = () => {
             data={sectorData}
             height={280}
             emptyText="No priced positions or cash."
+            isLoading={showPositionsLoading}
             testId="pie-sector-allocation"
             formatValue={(amount) => formatDisplay(amount)}
           />
@@ -572,6 +601,9 @@ export const PortfolioPage = () => {
           onShowAll={handleShowAllPositionCols}
           testId="positions-columns"
         />
+        {showPositionsLoading ? (
+          <SkeletonCard variant="table" height={280} data-test-id="positions-table-loading" />
+        ) : (
         <ScrollableTable minWidth={960} data-test-id="positions-table">
             <TableHead>
               <TableRow>
@@ -699,6 +731,7 @@ export const PortfolioPage = () => {
               })}
             </TableBody>
         </ScrollableTable>
+        )}
       </Paper>
     </Stack>
   );

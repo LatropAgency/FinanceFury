@@ -11,6 +11,7 @@ import {
   formatMoneyWithSymbol,
 } from "../utils/currency";
 import { colorForIndex } from "../utils/chartColors";
+import { SkeletonCard } from "./SkeletonCard";
 
 type ToggleableKindHistoryChartProps = {
   history: Array<CapitalHistoryPoint>;
@@ -19,6 +20,7 @@ type ToggleableKindHistoryChartProps = {
   rates: FxRateMap;
   height?: number;
   emptyText?: string;
+  isLoading?: boolean;
   testId?: string;
 };
 
@@ -39,6 +41,7 @@ export const ToggleableKindHistoryChart = ({
   rates,
   height = 320,
   emptyText = "No capital history yet.",
+  isLoading = false,
   testId,
 }: ToggleableKindHistoryChartProps) => {
   const [excludedKinds, setExcludedKinds] = useState<Array<string>>([]);
@@ -115,6 +118,16 @@ export const ToggleableKindHistoryChart = ({
       current.includes(kind) ? current.filter((item) => item !== kind) : [...current, kind],
     );
   };
+
+  if (isLoading) {
+    return (
+      <SkeletonCard
+        variant="chart"
+        height={height}
+        data-test-id={testId ? `${testId}-loading` : "kind-history-loading"}
+      />
+    );
+  }
 
   if (!history.length || !kinds.length) {
     return <Typography color="text.secondary">{emptyText}</Typography>;

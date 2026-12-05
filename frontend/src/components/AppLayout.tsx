@@ -23,7 +23,9 @@ import { useEffect, useMemo } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 
+import { HeaderLoadingBar } from "./HeaderLoadingBar";
 import { AppDispatch, RootState } from "../store";
+import { selectHeaderLoadingActive } from "../store/selectors/loadingSelectors";
 import { fetchAccounts } from "../store/accountsSlice";
 import { fetchFxAsOf } from "../store/pricesSlice";
 import { setAsOf, setDisplayCurrency, setSelectedBrokerId, toggleThemeMode } from "../store/uiSlice";
@@ -61,6 +63,7 @@ export const AppLayout = () => {
   const asOfRates = useSelector((state: RootState) => state.prices.asOfRates);
   const accounts = useSelector((state: RootState) => state.accounts.items);
   const accountsStatus = useSelector((state: RootState) => state.accounts.status);
+  const headerLoadingActive = useSelector(selectHeaderLoadingActive);
   const leafBrokers = useMemo(
     () =>
       accounts
@@ -276,6 +279,7 @@ export const AppLayout = () => {
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", minHeight: "100vh" }}>
+      <HeaderLoadingBar active={headerLoadingActive} />
       <AppBar
         position="fixed"
         color="inherit"

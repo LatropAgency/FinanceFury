@@ -20,6 +20,8 @@ import { useDispatch, useSelector } from "react-redux";
 
 import { IncomeItem, RealizedTrade } from "../api/client";
 import { ScrollableTable } from "../components/ScrollableTable";
+import { SkeletonCard } from "../components/SkeletonCard";
+import { useDelayedLoading } from "../hooks/useDelayedLoading";
 import { BrokerSectionTabs } from "../components/BrokerSectionTabs";
 import { TableColumnsHeader } from "../components/ColumnVisibilityMenu";
 import { SortableHeaderCell } from "../components/SortableHeaderCell";
@@ -92,7 +94,12 @@ export const IncomePage = () => {
   const income = useSelector((state: RootState) => state.portfolio.income);
   const realized = useSelector((state: RootState) => state.portfolio.realized);
   const operationYears = useSelector((state: RootState) => state.portfolio.operationYears);
+  const detailStatus = useSelector((state: RootState) => state.portfolio.detailStatus);
   const [group, setGroup] = useState<IncomeGroup>("ticker");
+
+  const showIncomeLoading = useDelayedLoading(detailStatus === "loading", {
+    hasData: income.length > 0 || realized.length > 0,
+  });
   const [year, setYear] = useState<number | "">("");
   const [yearBrokerId, setYearBrokerId] = useState(brokerId);
   const asOfYear = Number(asOf.slice(0, 4));
@@ -290,7 +297,9 @@ export const IncomePage = () => {
           <Typography variant="h6" gutterBottom>
             Dividends by {group}
           </Typography>
-          {dividendChartRows.length ? (
+          {showIncomeLoading ? (
+            <SkeletonCard variant="chart" height={280} data-test-id="income-dividends-chart-loading" />
+          ) : dividendChartRows.length ? (
             <BarChart
               layout="horizontal"
               yAxis={[
@@ -317,7 +326,9 @@ export const IncomePage = () => {
           <Typography variant="h6" gutterBottom>
             Realized P&amp;L by {group}
           </Typography>
-          {realizedChartRows.length ? (
+          {showIncomeLoading ? (
+            <SkeletonCard variant="chart" height={280} data-test-id="income-realized-chart-loading" />
+          ) : realizedChartRows.length ? (
             <BarChart
               layout="horizontal"
               yAxis={[
@@ -368,6 +379,9 @@ export const IncomePage = () => {
           onShowAll={handleShowAllIncomeCols}
           testId="income-columns"
         />
+        {showIncomeLoading ? (
+          <SkeletonCard variant="table" height={240} data-test-id="income-table-loading" />
+        ) : (
         <ScrollableTable minWidth={520} data-test-id="income-table">
           <TableHead>
             <TableRow>
@@ -458,6 +472,7 @@ export const IncomePage = () => {
             })}
           </TableBody>
         </ScrollableTable>
+        )}
       </Paper>
 
       <Paper sx={{ p: { xs: 1.5, sm: 2 }, overflow: "hidden", maxWidth: "100%" }} elevation={0}>
@@ -470,6 +485,9 @@ export const IncomePage = () => {
           onShowAll={handleShowAllRealizedCols}
           testId="realized-columns"
         />
+        {showIncomeLoading ? (
+          <SkeletonCard variant="table" height={240} data-test-id="realized-table-loading" />
+        ) : (
         <ScrollableTable minWidth={640} data-test-id="realized-table">
           <TableHead>
             <TableRow>
@@ -530,6 +548,7 @@ export const IncomePage = () => {
             })}
           </TableBody>
         </ScrollableTable>
+        )}
         <TablePaginationBar
           count={sortedRealized.length}
           page={realizedPage}
