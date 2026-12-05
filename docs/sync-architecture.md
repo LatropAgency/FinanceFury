@@ -153,6 +153,10 @@ For each traded instrument (from operations with buys/sells):
 
 `MOEX_MIN_INTERVAL_SECONDS`, `MOEX_TIMEOUT_SECONDS`, shared retry helper.
 
+### TLS (Russian Trusted CA)
+
+MOEX and CBR use the national **Russian Trusted** chain. It is not in default `certifi`, so unpatched httpx fails with `CERTIFICATE_VERIFY_FAILED: self-signed certificate in certificate chain` (any ticker, e.g. ALRS). The backend ships `backend/certs/*.crt` and merges them in `app.services.http_tls.httpx_verify()`. Rebuild the image after pulling updates. Optional override: `HTTP_CA_BUNDLE=/path/to.pem`.
+
 ## OKX (crypto)
 
 **Client / service:** `app/services/okx.py`  

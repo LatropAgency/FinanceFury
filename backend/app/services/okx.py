@@ -17,6 +17,7 @@ from app.repositories import (
     PriceRepository,
 )
 from app.schemas.domain import OkxSyncResult
+from app.services.http_tls import httpx_verify
 from app.services.rate_limit import RateLimiter, request_with_retry
 
 OKX_MIC = "OKX"
@@ -61,6 +62,7 @@ class OkxClient:
             timeout=httpx.Timeout(self._timeout, connect=10.0),
             headers={"User-Agent": "capital-app/0.1 (personal finance)"},
             follow_redirects=True,
+            verify=httpx_verify(),
         )
 
     @property

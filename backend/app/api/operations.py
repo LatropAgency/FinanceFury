@@ -1,18 +1,43 @@
 from datetime import date
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from app.deps import get_instrument_repo, get_operation_repo
+from app.deps import get_account_repo, get_instrument_repo, get_operation_repo
 from app.models.entities import Operation, OperationSource, OperationType
-from app.repositories import InstrumentRepository, OperationRepository
+from app.repositories import AccountRepository, FxRepository, InstrumentRepository, OperationRepository
 from app.schemas.common import PaginatedMeta
 from app.schemas.domain import OperationCreate, OperationListOut, OperationOut, OperationUpdate
+from app.services.cbr import CbrClient, CbrService
 from app.services.finam_import import normalize_ticker
+from app.services.fx_convert import convert_amount
 
 router = APIRouter(prefix="/operations", tags=["operations"])
 
 
-def _to_out(op: Operation) -> OperationOut:
+def _to_out(
+    op: Operation,
+    *,
+    reporting: str | None = None,
+    cbr: CbrService | None = None,
+) -> OperationOut:
+    native = (op.currency or "RUB").upper()
+    target = (reporting or native).upper()
+    needs_fx = cbr is not None and target != native
+
+    def cx(value: Decimal | None) -> Decimal | None:
+        if value is None:
+            return None
+        if not needs_fx or cbr is None:
+            return value
+        return convert_amount(
+            cbr,
+            amount=Decimal(value),
+            from_currency=native,
+            to_currency=target,
+            as_of=op.op_date,
+        )
+
     return OperationOut(
         id=op.id,
         account_id=op.account_id,
@@ -23,11 +48,11 @@ def _to_out(op: Operation) -> OperationOut:
         instrument_id=op.instrument_id,
         ticker=op.instrument.ticker if op.instrument else None,
         quantity=op.quantity,
-        price=op.price,
-        amount=op.amount,
-        currency=op.currency,
-        dividend_gross=op.dividend_gross,
-        tax=op.tax,
+        price=cx(op.price),
+        amount=cx(Decimal(op.amount)) if needs_fx else op.amount,
+        currency=target,
+        dividend_gross=cx(op.dividend_gross),
+        tax=cx(op.tax),
         comment=op.comment,
         source=op.source,
         source_hash=op.source_hash,
@@ -44,8 +69,10 @@ def list_operations(
     ticker: str | None = None,
     date_from: date | None = Query(default=None, alias="from"),
     date_to: date | None = Query(default=None, alias="to"),
+    currency: str | None = Query(default=None, description="Reporting currency; converts at each op date"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=500),
+    accounts: AccountRepository = Depends(get_account_repo),
     instruments: InstrumentRepository = Depends(get_instrument_repo),
     operations: OperationRepository = Depends(get_operation_repo),
 ) -> OperationListOut:
@@ -65,8 +92,27 @@ def list_operations(
         page=page,
         page_size=page_size,
     )
+
+    reporting = currency.upper() if currency else None
+    if reporting is None and account_id:
+        account = accounts.get_by_id(account_id)
+        reporting = account.currency.upper() if account else None
+
+    if reporting is None or all((op.currency or "RUB").upper() == reporting for op in rows):
+        return OperationListOut(
+            items=[_to_out(op) for op in rows],
+            meta=PaginatedMeta(total=total, page=page, page_size=page_size),
+        )
+
+    client = CbrClient()
+    try:
+        cbr = CbrService(fx_repo=FxRepository(operations.db), client=client)
+        items = [_to_out(op, reporting=reporting, cbr=cbr) for op in rows]
+    finally:
+        client.close()
+
     return OperationListOut(
-        items=[_to_out(op) for op in rows],
+        items=items,
         meta=PaginatedMeta(total=total, page=page, page_size=page_size),
     )
 

@@ -23,6 +23,7 @@ from app.schemas.domain import (
 )
 from app.services.cbr import CbrClient, CbrService
 from app.services.formulas import FormulaError, evaluate_formula
+from app.services.fx_convert import convert_amount
 from app.services.ledger import ZERO
 from app.services.okx import OkxClient, OkxService, is_stable_quote
 from app.services.portfolio import build_summary
@@ -89,26 +90,13 @@ def _convert_to_reporting(
     reporting: str,
     as_of: date,
 ) -> Decimal:
-    currency = currency.upper()
-    reporting = reporting.upper()
-    if currency == reporting:
-        return amount
-    if currency == "RUB" and reporting != "RUB":
-        rate = cbr.ensure_rate(reporting, as_of) or cbr.get_rate(reporting, as_of)
-        if rate is None or rate == 0:
-            return ZERO
-        return amount / rate
-    if reporting == "RUB" and currency != "RUB":
-        rate = cbr.ensure_rate(currency, as_of) or cbr.get_rate(currency, as_of)
-        if rate is None:
-            return ZERO
-        return amount * rate
-    from_rate = cbr.ensure_rate(currency, as_of) or cbr.get_rate(currency, as_of)
-    to_rate = cbr.ensure_rate(reporting, as_of) or cbr.get_rate(reporting, as_of)
-    if from_rate is None or to_rate is None or to_rate == 0:
-        return ZERO
-    rub = amount * from_rate
-    return rub / to_rate
+    return convert_amount(
+        cbr,
+        amount=amount,
+        from_currency=currency,
+        to_currency=reporting,
+        as_of=as_of,
+    )
 
 
 def _crypto_to_usdt(

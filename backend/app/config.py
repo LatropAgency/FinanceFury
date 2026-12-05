@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     okx_quote: str = "USDT"
 
     http_max_attempts: int = 5
+    # Optional PEM bundle for httpx (e.g. corporate proxy CA). Default: certifi + Russian Trusted roots.
+    http_ca_bundle: str | None = None
 
     backfill_on_startup: bool = True
     backfill_startup_delay_seconds: float = 15.0

@@ -29,8 +29,13 @@ import { useClientPagination } from "../hooks/useClientPagination";
 import { ColumnOption, useColumnVisibility } from "../hooks/useColumnVisibility";
 import { useTableSort } from "../hooks/useTableSort";
 import { AppDispatch, RootState } from "../store";
-import { fetchIncome, fetchOperationYears, fetchRealized } from "../store/portfolioSlice";
-import { convertAmount, formatConvertedMoney } from "../utils/currency";
+import {
+  fetchBrokerSummary,
+  fetchIncome,
+  fetchOperationYears,
+  fetchRealized,
+} from "../store/portfolioSlice";
+import { formatAmount } from "../utils/currency";
 
 /** Positive → green; negative → red. */
 const pnlColor = (value: number | null): string | undefined => {
@@ -83,9 +88,6 @@ export const IncomePage = () => {
   const theme = useTheme();
   const asOf = useSelector((state: RootState) => state.ui.asOf);
   const displayCurrency = useSelector((state: RootState) => state.ui.displayCurrency);
-  const asOfRates = useSelector((state: RootState) => state.prices.asOfRates);
-  const accounts = useSelector((state: RootState) => state.accounts.items);
-  const summary = useSelector((state: RootState) => state.portfolio.summary);
   const brokerId = useBrokerId();
   const income = useSelector((state: RootState) => state.portfolio.income);
   const realized = useSelector((state: RootState) => state.portfolio.realized);
@@ -94,18 +96,10 @@ export const IncomePage = () => {
   const [year, setYear] = useState<number | "">("");
   const [yearBrokerId, setYearBrokerId] = useState(brokerId);
   const asOfYear = Number(asOf.slice(0, 4));
-  const accountCurrency = accounts.find((account) => account.id === brokerId)?.currency;
-  const nativeCurrency = summary?.currency ?? accountCurrency ?? "RUB";
 
   const formatDisplay = useCallback(
-    (amount: string | number | null | undefined) =>
-      formatConvertedMoney(amount, nativeCurrency, displayCurrency, asOfRates),
-    [asOfRates, displayCurrency, nativeCurrency],
-  );
-
-  const convertNative = useCallback(
-    (amount: number) => convertAmount(amount, nativeCurrency, displayCurrency, asOfRates) ?? amount,
-    [asOfRates, displayCurrency, nativeCurrency],
+    (amount: string | number | null | undefined) => formatAmount(amount),
+    [],
   );
 
   if (brokerId !== yearBrokerId) {
@@ -120,10 +114,26 @@ export const IncomePage = () => {
     if (!brokerId) {
       return;
     }
+    void dispatch(fetchBrokerSummary({ accountId: brokerId, asOf, currency: displayCurrency }));
     void dispatch(fetchOperationYears({ accountId: brokerId, asOf }));
-    void dispatch(fetchIncome({ accountId: brokerId, asOf, group, year: year === "" ? null : year }));
-    void dispatch(fetchRealized({ accountId: brokerId, asOf, year: year === "" ? null : year }));
-  }, [asOf, brokerId, dispatch, group, year]);
+    void dispatch(
+      fetchIncome({
+        accountId: brokerId,
+        asOf,
+        group,
+        year: year === "" ? null : year,
+        currency: displayCurrency,
+      }),
+    );
+    void dispatch(
+      fetchRealized({
+        accountId: brokerId,
+        asOf,
+        year: year === "" ? null : year,
+        currency: displayCurrency,
+      }),
+    );
+  }, [asOf, brokerId, dispatch, displayCurrency, group, year]);
 
   useEffect(() => {
     if (year !== "" && !operationYears.includes(year)) {
@@ -135,15 +145,15 @@ export const IncomePage = () => {
     () =>
       income
         .filter((row) => row.key !== "_fees" && Number(row.dividends) !== 0)
-        .map((row) => ({ key: row.key, dividends: convertNative(Number(row.dividends)) })),
-    [convertNative, income],
+        .map((row) => ({ key: row.key, dividends: Number(row.dividends) })),
+    [income],
   );
   const realizedChartRows = useMemo(
     () =>
       income
         .filter((row) => row.key !== "_fees" && Number(row.realized) !== 0)
-        .map((row) => ({ key: row.key, realized: convertNative(Number(row.realized)) })),
-    [convertNative, income],
+        .map((row) => ({ key: row.key, realized: Number(row.realized) })),
+    [income],
   );
 
   const getIncomeValue = useCallback((row: IncomeItem, key: string) => {

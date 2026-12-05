@@ -32,7 +32,7 @@ import {
   fetchBrokerSummary,
   fetchPositions,
 } from "../store/portfolioSlice";
-import { convertAmount, formatConvertedMoney, formatMoneyWithSymbol } from "../utils/currency";
+import { formatAmount, formatAmountWithSymbol } from "../utils/currency";
 import { HISTORY_RANGE_LABELS } from "../utils/dateRange";
 
 const POSITIONS_COLUMNS: Array<ColumnOption> = [
@@ -86,8 +86,6 @@ export const PortfolioPage = () => {
   const dispatch = useDispatch<AppDispatch>();
   const asOf = useSelector((state: RootState) => state.ui.asOf);
   const displayCurrency = useSelector((state: RootState) => state.ui.displayCurrency);
-  const asOfRates = useSelector((state: RootState) => state.prices.asOfRates);
-  const accounts = useSelector((state: RootState) => state.accounts.items);
   const unrealizedProfitColor = theme.palette.success.main;
   const unrealizedLossColor = theme.palette.error.main;
   const brokerId = useBrokerId();
@@ -95,25 +93,20 @@ export const PortfolioPage = () => {
   const positions = useSelector((state: RootState) => state.portfolio.positions);
   const history = useSelector((state: RootState) => state.portfolio.history);
   const historyStatus = useSelector((state: RootState) => state.portfolio.historyStatus);
-  const accountCurrency = accounts.find((account) => account.id === brokerId)?.currency;
-  const nativeCurrency = summary?.currency ?? accountCurrency ?? "RUB";
+  const reportingCurrency = summary?.currency ?? displayCurrency;
 
   const formatDisplay = useCallback(
-    (amount: string | number | null | undefined) =>
-      formatConvertedMoney(amount, nativeCurrency, displayCurrency, asOfRates),
-    [asOfRates, displayCurrency, nativeCurrency],
+    (amount: string | number | null | undefined) => formatAmount(amount),
+    [],
   );
 
   const formatDisplayWithSymbol = useCallback(
     (amount: string | number | null | undefined) =>
-      formatMoneyWithSymbol(amount, nativeCurrency, displayCurrency, asOfRates),
-    [asOfRates, displayCurrency, nativeCurrency],
+      formatAmountWithSymbol(amount, reportingCurrency),
+    [reportingCurrency],
   );
 
-  const convertNative = useCallback(
-    (amount: number) => convertAmount(amount, nativeCurrency, displayCurrency, asOfRates) ?? amount,
-    [asOfRates, displayCurrency, nativeCurrency],
-  );
+  const toChartNumber = useCallback((amount: number) => amount, []);
 
   const {
     rangePreset,
@@ -131,9 +124,9 @@ export const PortfolioPage = () => {
     if (!brokerId) {
       return;
     }
-    void dispatch(fetchBrokerSummary({ accountId: brokerId, asOf }));
-    void dispatch(fetchPositions({ accountId: brokerId, asOf }));
-  }, [asOf, brokerId, dispatch]);
+    void dispatch(fetchBrokerSummary({ accountId: brokerId, asOf, currency: displayCurrency }));
+    void dispatch(fetchPositions({ accountId: brokerId, asOf, currency: displayCurrency }));
+  }, [asOf, brokerId, dispatch, displayCurrency]);
 
   useEffect(() => {
     if (!brokerId) {
@@ -144,9 +137,10 @@ export const PortfolioPage = () => {
         accountId: brokerId,
         from: appliedFrom,
         to: appliedTo,
+        currency: displayCurrency,
       }),
     );
-  }, [appliedFrom, appliedTo, brokerId, dispatch]);
+  }, [appliedFrom, appliedTo, brokerId, dispatch, displayCurrency]);
 
   const pricedPositions = useMemo(
     () =>
@@ -160,32 +154,32 @@ export const PortfolioPage = () => {
     name ? `${name} (${ticker})` : ticker;
 
   const cashAmount = summary?.cash != null ? Number(summary.cash) : 0;
-  const cashDisplay = Number.isFinite(cashAmount) && cashAmount > 0 ? convertNative(cashAmount) : 0;
+  const cashDisplay = Number.isFinite(cashAmount) && cashAmount > 0 ? toChartNumber(cashAmount) : 0;
 
   const tickerPieData = useMemo(() => {
     const slices = pricedPositions.map((position) => ({
       id: position.ticker,
       label: positionLabel(position.ticker, position.name),
-      value: convertNative(Number(position.market_value)),
+      value: toChartNumber(Number(position.market_value)),
     }));
     if (cashDisplay > 0) {
       slices.push({ id: "cash", label: "Cash", value: cashDisplay });
     }
     return slices;
-  }, [cashDisplay, convertNative, pricedPositions]);
+  }, [cashDisplay, toChartNumber, pricedPositions]);
 
   const sectorData = useMemo(() => {
     const map = new Map<string, number>();
     pricedPositions.forEach((position) => {
       const sector = position.sector || "Unknown";
-      map.set(sector, (map.get(sector) ?? 0) + convertNative(Number(position.market_value)));
+      map.set(sector, (map.get(sector) ?? 0) + toChartNumber(Number(position.market_value)));
     });
     const slices = Array.from(map.entries()).map(([label, value]) => ({ id: label, label, value }));
     if (cashDisplay > 0) {
       slices.push({ id: "cash", label: "Cash", value: cashDisplay });
     }
     return slices;
-  }, [cashDisplay, convertNative, pricedPositions]);
+  }, [cashDisplay, toChartNumber, pricedPositions]);
 
   const unrealizedByTicker = useMemo(
     () =>
@@ -194,9 +188,9 @@ export const PortfolioPage = () => {
         .sort((a, b) => Number(b.unrealized) - Number(a.unrealized))
         .map((position) => ({
           ticker: position.ticker,
-          unrealized: convertNative(Number(position.unrealized)),
+          unrealized: toChartNumber(Number(position.unrealized)),
         })),
-    [convertNative, positions],
+    [toChartNumber, positions],
   );
 
   const dividendsByTicker = useMemo(
@@ -206,19 +200,19 @@ export const PortfolioPage = () => {
         .sort((a, b) => Number(b.dividends) - Number(a.dividends))
         .map((position) => ({
           ticker: position.ticker,
-          dividends: convertNative(Number(position.dividends)),
+          dividends: toChartNumber(Number(position.dividends)),
         })),
-    [convertNative, positions],
+    [toChartNumber, positions],
   );
 
   const historyDataset = useMemo(
     () =>
       history.map((point) => ({
         date: point.date,
-        remaining_cost: convertNative(Number(point.remaining_cost)),
-        net_deposits: convertNative(Number(point.net_deposits)),
+        remaining_cost: toChartNumber(Number(point.remaining_cost)),
+        net_deposits: toChartNumber(Number(point.net_deposits)),
       })),
-    [convertNative, history],
+    [toChartNumber, history],
   );
 
   const getPositionValue = useCallback((row: Position, key: string) => {

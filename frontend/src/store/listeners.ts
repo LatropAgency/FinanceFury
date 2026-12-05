@@ -53,12 +53,11 @@ import {
 } from "./pricesSlice";
 import { setSelectedBrokerId } from "./uiSlice";
 
-const CAPITAL_BASE = "RUB";
-
 type ListenerState = {
   ui: {
     asOf: string;
     selectedBrokerId: string | null;
+    displayCurrency: string;
   };
   capital: {
     historyParams: CapitalHistoryParams;
@@ -81,20 +80,27 @@ const getListenerState = (api: ListenerApi): ListenerState => api.getState() as 
 
 const refreshCapitalViews = async (api: ListenerApi) => {
   const state = getListenerState(api);
+  const currency = state.ui.displayCurrency;
   await Promise.all([
-    api.dispatch(fetchAccounts({ asOf: state.ui.asOf, currency: CAPITAL_BASE })),
+    api.dispatch(fetchAccounts({ asOf: state.ui.asOf, currency })),
     api.dispatch(fetchBalances()),
-    api.dispatch(fetchCapitalSummary({ asOf: state.ui.asOf, currency: CAPITAL_BASE })),
-    api.dispatch(fetchCapitalHistory(state.capital.historyParams)),
+    api.dispatch(fetchCapitalSummary({ asOf: state.ui.asOf, currency })),
+    api.dispatch(
+      fetchCapitalHistory({
+        ...state.capital.historyParams,
+        currency,
+      }),
+    ),
   ]);
 };
 
 const refreshBrokerViews = async (api: ListenerApi, accountId: string) => {
   const state = getListenerState(api);
   const historyParams = state.portfolio.historyParams;
+  const currency = state.ui.displayCurrency;
   await Promise.all([
-    api.dispatch(fetchBrokerSummary({ accountId, asOf: state.ui.asOf })),
-    api.dispatch(fetchPositions({ accountId, asOf: state.ui.asOf })),
+    api.dispatch(fetchBrokerSummary({ accountId, asOf: state.ui.asOf, currency })),
+    api.dispatch(fetchPositions({ accountId, asOf: state.ui.asOf, currency })),
     api.dispatch(fetchOperationYears({ accountId, asOf: state.ui.asOf })),
     api.dispatch(
       fetchIncome({
@@ -102,6 +108,7 @@ const refreshBrokerViews = async (api: ListenerApi, accountId: string) => {
         asOf: state.ui.asOf,
         group: state.portfolio.incomeGroup,
         year: state.portfolio.incomeYear,
+        currency,
       }),
     ),
     api.dispatch(
@@ -109,13 +116,16 @@ const refreshBrokerViews = async (api: ListenerApi, accountId: string) => {
         accountId,
         asOf: state.ui.asOf,
         year: state.portfolio.incomeYear,
+        currency,
       }),
     ),
-    api.dispatch(fetchOperations({ account_id: accountId })),
+    api.dispatch(fetchOperations({ account_id: accountId, currency })),
     api.dispatch(fetchImports(accountId)),
     api.dispatch(
       fetchBrokerHistory(
-        historyParams?.accountId === accountId ? historyParams : { accountId },
+        historyParams?.accountId === accountId
+          ? { ...historyParams, currency }
+          : { accountId, currency },
       ),
     ),
   ]);
@@ -182,8 +192,13 @@ listenerMiddleware.startListening({
       api.dispatch(fetchPriceSummaries()),
       api.dispatch(fetchFxSummaries()),
       api.dispatch(fetchFxAsOf({ date: state.ui.asOf, currencies: "USD,CNY" })),
-      api.dispatch(fetchCapitalSummary({ asOf: state.ui.asOf, currency: CAPITAL_BASE })),
-      api.dispatch(fetchCapitalHistory(state.capital.historyParams)),
+      api.dispatch(fetchCapitalSummary({ asOf: state.ui.asOf, currency: state.ui.displayCurrency })),
+      api.dispatch(
+        fetchCapitalHistory({
+          ...state.capital.historyParams,
+          currency: state.ui.displayCurrency,
+        }),
+      ),
     ]);
     const brokerId = state.ui.selectedBrokerId;
     if (brokerId) {

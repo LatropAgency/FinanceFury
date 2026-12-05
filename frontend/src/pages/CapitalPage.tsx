@@ -59,10 +59,9 @@ import {
   fetchCapitalSummary,
   updateBalance,
 } from "../store/capitalSlice";
-import { currencySymbol, formatConvertedMoney } from "../utils/currency";
+import { currencySymbol, formatAmount } from "../utils/currency";
 import { isValidDecimalInput, normalizeDecimalInput } from "../utils/decimal";
 
-const CAPITAL_BASE = "RUB";
 const ACCOUNT_KINDS: Array<AccountKind> = [
   "broker",
   "bank",
@@ -273,7 +272,6 @@ export const CapitalPage = () => {
   const dispatch = useDispatch<AppDispatch>();
   const asOf = useSelector((state: RootState) => state.ui.asOf);
   const displayCurrency = useSelector((state: RootState) => state.ui.displayCurrency);
-  const asOfRates = useSelector((state: RootState) => state.prices.asOfRates);
   const accounts = useSelector((state: RootState) => state.accounts.items);
   const summary = useSelector((state: RootState) => state.capital.summary);
   const balances = useSelector((state: RootState) => state.capital.balances);
@@ -307,10 +305,10 @@ export const CapitalPage = () => {
   });
 
   useEffect(() => {
-    void dispatch(fetchAccounts({ asOf, currency: CAPITAL_BASE }));
+    void dispatch(fetchAccounts({ asOf, currency: displayCurrency }));
     void dispatch(fetchBalances());
-    void dispatch(fetchCapitalSummary({ asOf, currency: CAPITAL_BASE }));
-  }, [asOf, dispatch]);
+    void dispatch(fetchCapitalSummary({ asOf, currency: displayCurrency }));
+  }, [asOf, dispatch, displayCurrency]);
 
   const capitalAccounts = accounts.filter(
     (account) => account.kind !== "broker" && !account.is_group,
@@ -502,12 +500,7 @@ export const CapitalPage = () => {
       filteredComponents.reduce((sum, component) => sum + Number(component.amount_reporting), 0),
     [filteredComponents],
   );
-  const totalDisplay = formatConvertedMoney(
-    filteredTotal,
-    CAPITAL_BASE,
-    displayCurrency,
-    asOfRates,
-  );
+  const totalDisplay = formatAmount(filteredTotal);
 
   const balanceAccountOptions = useMemo(() => {
     const withSnapshots = new Set(balances.map((balance) => balance.account_id));
@@ -869,12 +862,7 @@ export const CapitalPage = () => {
                 ) : null}
                 {isComponentColVisible("reporting") ? (
                   <TableCell align="right" data-test-id={`component-reporting-${account.id}`}>
-                    {formatConvertedMoney(
-                      account.amount_reporting,
-                      CAPITAL_BASE,
-                      displayCurrency,
-                      asOfRates,
-                    )}
+                    {formatAmount(account.amount_reporting)}
                   </TableCell>
                 ) : null}
                 {isComponentColVisible("haircut") ? (
@@ -967,12 +955,7 @@ export const CapitalPage = () => {
                 ) : null}
                 {isAccountColVisible("reporting") ? (
                   <TableCell align="right" data-test-id={`account-reporting-${account.id}`}>
-                    {formatConvertedMoney(
-                      account.amount_reporting,
-                      CAPITAL_BASE,
-                      displayCurrency,
-                      asOfRates,
-                    )}
+                    {formatAmount(account.amount_reporting)}
                   </TableCell>
                 ) : null}
                 {isAccountColVisible("ops") ? (

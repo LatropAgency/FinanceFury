@@ -15,6 +15,7 @@ export type BrokerHistoryParams = {
   accountId: string;
   from?: string;
   to?: string;
+  currency?: string;
 };
 
 type PortfolioState = {
@@ -49,9 +50,9 @@ const initialState: PortfolioState = {
 
 export const fetchBrokerSummary = createAsyncThunk(
   "portfolio/summary",
-  async (payload: { accountId: string; asOf: string }) => {
+  async (payload: { accountId: string; asOf: string; currency?: string }) => {
     const { data } = await api.get<BrokerSummary>(`/broker/${payload.accountId}/summary`, {
-      params: { as_of: payload.asOf },
+      params: { as_of: payload.asOf, currency: payload.currency },
     });
     return data;
   },
@@ -59,9 +60,9 @@ export const fetchBrokerSummary = createAsyncThunk(
 
 export const fetchPositions = createAsyncThunk(
   "portfolio/positions",
-  async (payload: { accountId: string; asOf: string }) => {
+  async (payload: { accountId: string; asOf: string; currency?: string }) => {
     const { data } = await api.get<Array<Position>>(`/broker/${payload.accountId}/positions`, {
-      params: { as_of: payload.asOf },
+      params: { as_of: payload.asOf, currency: payload.currency },
     });
     return data;
   },
@@ -79,11 +80,18 @@ export const fetchOperationYears = createAsyncThunk(
 
 export const fetchIncome = createAsyncThunk(
   "portfolio/income",
-  async (payload: { accountId: string; asOf: string; group?: IncomeGroup; year?: number | null }) => {
+  async (payload: {
+    accountId: string;
+    asOf: string;
+    group?: IncomeGroup;
+    year?: number | null;
+    currency?: string;
+  }) => {
     const { data } = await api.get<Array<IncomeItem>>(`/broker/${payload.accountId}/income`, {
       params: {
         as_of: payload.asOf,
         group: payload.group ?? "ticker",
+        currency: payload.currency,
         ...(payload.year ? { year: payload.year } : {}),
       },
     });
@@ -93,10 +101,11 @@ export const fetchIncome = createAsyncThunk(
 
 export const fetchRealized = createAsyncThunk(
   "portfolio/realized",
-  async (payload: { accountId: string; asOf: string; year?: number | null }) => {
+  async (payload: { accountId: string; asOf: string; year?: number | null; currency?: string }) => {
     const { data } = await api.get<Array<RealizedTrade>>(`/broker/${payload.accountId}/realized`, {
       params: {
         as_of: payload.asOf,
+        currency: payload.currency,
         ...(payload.year ? { year: payload.year } : {}),
       },
     });
@@ -110,6 +119,7 @@ export const fetchBrokerHistory = createAsyncThunk(
     const params = {
       ...(payload.from ? { from: payload.from } : {}),
       ...(payload.to ? { to: payload.to } : {}),
+      ...(payload.currency ? { currency: payload.currency } : {}),
     };
     const { data } = await api.get<Array<BrokerHistoryPoint>>(
       `/broker/${payload.accountId}/history`,

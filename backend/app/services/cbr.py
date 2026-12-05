@@ -11,6 +11,7 @@ from app.config import Settings, get_settings
 from app.models.entities import FxSource
 from app.repositories import FxRepository
 from app.schemas.domain import FxSyncResult
+from app.services.http_tls import httpx_verify
 from app.services.rate_limit import RateLimiter, request_with_retry
 
 _cbr_limiter: RateLimiter | None = None
@@ -36,7 +37,7 @@ class CbrClient:
         self._enabled = self._settings.cbr_enabled
         self._limiter = _shared_cbr_limiter(self._settings.cbr_min_interval_seconds)
         self._max_attempts = self._settings.http_max_attempts
-        self._http = httpx.Client(timeout=30.0)
+        self._http = httpx.Client(timeout=30.0, verify=httpx_verify())
 
     @property
     def enabled(self) -> bool:

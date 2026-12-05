@@ -48,7 +48,7 @@ import {
   revertImport,
   updateOperation,
 } from "../store/operationsSlice";
-import { formatConvertedMoney } from "../utils/currency";
+import { formatAmount } from "../utils/currency";
 
 const operationTypes: Array<OperationType> = [
   "buy",
@@ -91,20 +91,14 @@ export const OperationsPage = () => {
   const theme = useTheme();
   const brokerId = useBrokerId();
   const displayCurrency = useSelector((state: RootState) => state.ui.displayCurrency);
-  const asOfRates = useSelector((state: RootState) => state.prices.asOfRates);
   const accounts = useSelector((state: RootState) => state.accounts.items);
-  const summary = useSelector((state: RootState) => state.portfolio.summary);
   const { items, total, lastImport, status, imports, importsStatus } = useSelector(
     (state: RootState) => state.operations,
   );
-  const accountCurrency = accounts.find((account) => account.id === brokerId)?.currency;
-  const nativeCurrency =
-    (summary?.account_id === brokerId ? summary.currency : null) ?? accountCurrency ?? "RUB";
 
   const formatDisplay = useCallback(
-    (amount: string | number | null | undefined) =>
-      formatConvertedMoney(amount, nativeCurrency, displayCurrency, asOfRates),
-    [asOfRates, displayCurrency, nativeCurrency],
+    (amount: string | number | null | undefined) => formatAmount(amount),
+    [],
   );
   const [importOpen, setImportOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -134,9 +128,10 @@ export const OperationsPage = () => {
       fetchOperations({
         account_id: brokerId ?? undefined,
         type: typeFilter || undefined,
+        currency: displayCurrency,
       }),
     );
-  }, [brokerId, dispatch, typeFilter, lastImport]);
+  }, [brokerId, dispatch, displayCurrency, typeFilter, lastImport]);
 
   useEffect(() => {
     setImportBatchId(null);

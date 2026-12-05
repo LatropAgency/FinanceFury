@@ -29,6 +29,7 @@ export const fetchOperations = createAsyncThunk(
   async (params: {
     account_id?: string;
     type?: OperationType;
+    currency?: string;
   }) => {
     const items: Array<Operation> = [];
     let page = 1;

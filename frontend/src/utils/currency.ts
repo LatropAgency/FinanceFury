@@ -73,3 +73,34 @@ export const formatMoneyWithSymbol = (
   }
   return `${formatted} ${currencySymbol(toCurrency)}`;
 };
+
+/** Format an amount that is already in ``currency`` (no FX conversion). */
+export const formatAmount = (
+  amount: string | number | null | undefined,
+  digits = 2,
+): string => {
+  if (amount === null || amount === undefined || amount === "") {
+    return "—";
+  }
+  const num = typeof amount === "number" ? amount : Number(amount);
+  if (Number.isNaN(num)) {
+    return "—";
+  }
+  return num.toLocaleString("ru-RU", {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+};
+
+/** Already-converted amount with a currency symbol. */
+export const formatAmountWithSymbol = (
+  amount: string | number | null | undefined,
+  currency: string,
+  digits = 2,
+): string => {
+  const formatted = formatAmount(amount, digits);
+  if (formatted === "—") {
+    return "—";
+  }
+  return `${formatted} ${currencySymbol(currency)}`;
+};

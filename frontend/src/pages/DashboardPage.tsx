@@ -11,15 +11,12 @@ import { usePersistedHistoryRange } from "../hooks/usePersistedHistoryRange";
 import { AppDispatch, RootState } from "../store";
 import { fetchCapitalHistory, fetchCapitalSummary } from "../store/capitalSlice";
 import { HISTORY_RANGE_LABELS } from "../utils/dateRange";
-import { convertAmount, formatConvertedMoney, formatMoneyWithSymbol } from "../utils/currency";
-
-const CAPITAL_BASE = "RUB";
+import { formatAmountWithSymbol } from "../utils/currency";
 
 export const DashboardPage = () => {
   const dispatch = useDispatch<AppDispatch>();
   const asOf = useSelector((state: RootState) => state.ui.asOf);
   const displayCurrency = useSelector((state: RootState) => state.ui.displayCurrency);
-  const asOfRates = useSelector((state: RootState) => state.prices.asOfRates);
   const capital = useSelector((state: RootState) => state.capital.summary);
   const history = useSelector((state: RootState) => state.capital.history);
   const historyStatus = useSelector((state: RootState) => state.capital.historyStatus);
@@ -37,18 +34,18 @@ export const DashboardPage = () => {
   } = usePersistedHistoryRange(asOf);
 
   useEffect(() => {
-    void dispatch(fetchCapitalSummary({ asOf, currency: CAPITAL_BASE }));
-  }, [asOf, dispatch]);
+    void dispatch(fetchCapitalSummary({ asOf, currency: displayCurrency }));
+  }, [asOf, dispatch, displayCurrency]);
 
   useEffect(() => {
     void dispatch(
       fetchCapitalHistory({
-        currency: CAPITAL_BASE,
+        currency: displayCurrency,
         from: appliedFrom,
         to: appliedTo,
       }),
     );
-  }, [appliedFrom, appliedTo, dispatch]);
+  }, [appliedFrom, appliedTo, dispatch, displayCurrency]);
 
   const pieData = useMemo(() => {
     if (!capital) {
@@ -58,14 +55,8 @@ export const DashboardPage = () => {
     for (const component of capital.components) {
       const id = component.parent_id ?? component.account_id;
       const label = component.parent_name ?? component.name;
-      const converted = convertAmount(
-        Number(component.amount_reporting),
-        CAPITAL_BASE,
-        displayCurrency,
-        asOfRates,
-      );
       const current = grouped.get(id) ?? { label, value: 0 };
-      current.value += converted ?? Number(component.amount_reporting);
+      current.value += Number(component.amount_reporting);
       grouped.set(id, current);
     }
     return [...grouped.entries()].map(([id, item]) => ({
@@ -73,15 +64,11 @@ export const DashboardPage = () => {
       value: item.value,
       label: item.label,
     }));
-  }, [asOfRates, capital, displayCurrency]);
+  }, [capital]);
 
   const historySeries = useMemo(
-    () =>
-      history.map((point) => {
-        const converted = convertAmount(Number(point.total), CAPITAL_BASE, displayCurrency, asOfRates);
-        return converted ?? Number(point.total);
-      }),
-    [asOfRates, displayCurrency, history],
+    () => history.map((point) => Number(point.total)),
+    [history],
   );
 
   const historyDates = useMemo(
@@ -94,8 +81,8 @@ export const DashboardPage = () => {
       ? `${appliedFrom ?? "start"} → ${appliedTo ?? "end"}`
       : HISTORY_RANGE_LABELS[rangePreset];
 
-  const formatDisplay = (amount: string | number | null | undefined, fromCurrency: string) =>
-    formatMoneyWithSymbol(amount, fromCurrency, displayCurrency, asOfRates);
+  const formatDisplay = (amount: string | number | null | undefined) =>
+    formatAmountWithSymbol(amount, displayCurrency);
 
   return (
     <Stack spacing={3} data-test-id="page-dashboard">
@@ -105,7 +92,7 @@ export const DashboardPage = () => {
       <Box sx={{ maxWidth: { md: 360 } }}>
         <KpiCard
           title="Total capital"
-          value={formatDisplay(capital?.total, CAPITAL_BASE)}
+          value={formatDisplay(capital?.total)}
           hint="Sum of every leaf account in the selected currency, after haircuts. A broker account contributes its equity: open positions plus cash."
           testId="kpi-total-capital"
         />
@@ -131,9 +118,7 @@ export const DashboardPage = () => {
             innerRadius={50}
             emptyText="No capital data yet."
             testId="pie-capital-composition"
-            formatValue={(amount) =>
-              formatConvertedMoney(amount, displayCurrency, displayCurrency, asOfRates)
-            }
+            formatValue={(amount) => formatDisplay(amount)}
           />
         </Paper>
         <Paper sx={{ p: { xs: 1.5, sm: 2 }, minHeight: { xs: 320, sm: 420 }, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-capital-history">
@@ -173,8 +158,7 @@ export const DashboardPage = () => {
                   label: `Total (${displayCurrency})`,
                   showMark: false,
                   curve: "stepAfter",
-                  valueFormatter: (value) =>
-                    formatConvertedMoney(value, displayCurrency, displayCurrency, asOfRates),
+                  valueFormatter: (value) => formatDisplay(value),
                 },
               ]}
               height={280}
@@ -200,11 +184,9 @@ export const DashboardPage = () => {
         ) : (
           <ToggleableKindHistoryChart
             history={history}
-            baseCurrency={CAPITAL_BASE}
+            baseCurrency={displayCurrency}
             displayCurrency={displayCurrency}
-            rates={asOfRates}
-            height={320}
-            testId="chart-capital-by-kind"
+            rates={{ RUB: 1, [displayCurrency]: 1 }}
             emptyText="Add balances or broker operations to see kind history."
           />
         )}

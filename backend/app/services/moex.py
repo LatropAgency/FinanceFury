@@ -9,6 +9,7 @@ import httpx
 
 from app.config import Settings, get_settings
 from app.jobs.cancel import raise_if_stopped
+from app.services.http_tls import httpx_verify
 from app.services.rate_limit import RateLimiter, request_with_retry
 
 # Common share / ETF boards on MOEX stock market.
@@ -123,6 +124,7 @@ class MoexIssClient:
             timeout=httpx.Timeout(self._timeout, connect=10.0),
             headers={"User-Agent": "capital-app/0.1 (personal finance; contact local)"},
             follow_redirects=True,
+            verify=httpx_verify(),
         )
 
     @property

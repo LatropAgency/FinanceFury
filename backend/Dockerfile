@@ -16,6 +16,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 
+COPY certs ./certs
 COPY app ./app
 COPY alembic ./alembic
 COPY alembic.ini ./
