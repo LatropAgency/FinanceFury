@@ -36,6 +36,7 @@ import {
 } from "../store/portfolioSlice";
 import { formatAmount, formatAmountWithSymbol } from "../utils/currency";
 import { HISTORY_RANGE_LABELS } from "../utils/dateRange";
+import { axisBarChartTooltip, axisChartTooltip } from "../utils/chartTooltip";
 
 const POSITIONS_COLUMNS: Array<ColumnOption> = [
   { id: "name", label: "Name" },
@@ -471,6 +472,7 @@ export const PortfolioPage = () => {
               top: 24,
               bottom: historyDateLabels.length > 20 ? 64 : 40,
             }}
+            tooltip={axisChartTooltip}
           />
         ) : (
           <Typography color="text.secondary">No operations to chart yet.</Typography>
@@ -554,6 +556,7 @@ export const PortfolioPage = () => {
               ]}
               height={Math.max(280, unrealizedByTicker.length * 36)}
               margin={{ left: 80, right: 16 }}
+              tooltip={axisBarChartTooltip}
               slotProps={{
                 legend: { hidden: true },
               }}
@@ -584,6 +587,7 @@ export const PortfolioPage = () => {
               ]}
               height={Math.max(280, dividendsByTicker.length * 36)}
               margin={{ left: 80, right: 16 }}
+              tooltip={axisBarChartTooltip}
             />
           ) : (
             <Typography color="text.secondary">No dividends recorded.</Typography>

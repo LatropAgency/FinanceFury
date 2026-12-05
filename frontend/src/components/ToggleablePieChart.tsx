@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 
 import { formatPieShare } from "../api/client";
 import { colorForIndex } from "../utils/chartColors";
+import { itemChartTooltip } from "../utils/chartTooltip";
 import { SkeletonCard } from "./SkeletonCard";
 
 export type PieDatum = {
@@ -91,6 +92,7 @@ export const ToggleablePieChart = ({
           ]}
           height={height}
           margin={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          tooltip={itemChartTooltip}
           slotProps={{
             legend: { hidden: true },
           }}

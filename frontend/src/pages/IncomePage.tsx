@@ -38,6 +38,7 @@ import {
   fetchRealized,
 } from "../store/portfolioSlice";
 import { formatAmount } from "../utils/currency";
+import { axisBarChartTooltip } from "../utils/chartTooltip";
 
 /** Positive → green; negative → red. */
 const pnlColor = (value: number | null): string | undefined => {
@@ -317,6 +318,10 @@ export const IncomePage = () => {
               ]}
               height={Math.max(280, dividendChartRows.length * 36)}
               margin={{ left: 90, right: 16 }}
+              tooltip={axisBarChartTooltip}
+              slotProps={{
+                legend: { hidden: true },
+              }}
             />
           ) : (
             <Typography color="text.secondary">No dividend data.</Typography>
@@ -359,6 +364,7 @@ export const IncomePage = () => {
               ]}
               height={Math.max(280, realizedChartRows.length * 36)}
               margin={{ left: 90, right: 16 }}
+              tooltip={axisBarChartTooltip}
               slotProps={{
                 legend: { hidden: true },
               }}

@@ -11,6 +11,7 @@ import {
   formatMoneyWithSymbol,
 } from "../utils/currency";
 import { colorForIndex } from "../utils/chartColors";
+import { axisChartTooltip } from "../utils/chartTooltip";
 import { SkeletonCard } from "./SkeletonCard";
 
 type ToggleableKindHistoryChartProps = {
@@ -148,6 +149,7 @@ export const ToggleableKindHistoryChart = ({
           series={series}
           height={height}
           margin={{ left: 70, right: 16, top: 24, bottom: 40 }}
+          tooltip={axisChartTooltip}
           slotProps={{
             legend: { hidden: true },
           }}
