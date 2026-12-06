@@ -1,5 +1,5 @@
 import { CssBaseline, ThemeProvider } from "@mui/material";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { useSelector } from "react-redux";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
@@ -53,6 +53,10 @@ const BrokersIndexRedirect = () => {
 export const App = () => {
   const themeMode = useSelector((state: RootState) => state.ui.themeMode);
   const theme = useMemo(() => createAppTheme(themeMode), [themeMode]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme-mode", themeMode);
+  }, [themeMode]);
 
   return (
     <ThemeProvider theme={theme}>

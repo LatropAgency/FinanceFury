@@ -1,17 +1,16 @@
 import AccountBalanceWalletIcon from "@mui/icons-material/AccountBalanceWallet";
+import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
 import DarkModeOutlinedIcon from "@mui/icons-material/DarkModeOutlined";
 import LightModeOutlinedIcon from "@mui/icons-material/LightModeOutlined";
 import {
   AppBar,
   Box,
+  Button,
   FormControl,
   IconButton,
-  InputLabel,
   MenuItem,
   Select,
   SelectChangeEvent,
-  Tab,
-  Tabs,
   Toolbar,
   Tooltip,
   Typography,
@@ -30,7 +29,6 @@ import { fetchAccounts } from "../store/accountsSlice";
 import { fetchFxAsOf } from "../store/pricesSlice";
 import { setAsOf, setDisplayCurrency, setSelectedBrokerId, toggleThemeMode } from "../store/uiSlice";
 import { PAGE_MAIN_PADDING } from "../theme/layoutTokens";
-import { DisplayCurrency } from "../utils/currency";
 
 const mainNavItems = [
   { value: "dashboard", to: "/", label: "Dashboard", testId: "nav-dashboard" },
@@ -171,15 +169,13 @@ export const AppLayout = () => {
     dispatch(setAsOf(event.target.value));
   };
 
-  const handleDisplayCurrencyChange = (event: SelectChangeEvent) => {
-    dispatch(setDisplayCurrency(event.target.value as DisplayCurrency));
+  const handleDisplayCurrencyToggle = () => {
+    dispatch(setDisplayCurrency(displayCurrency === "USD" ? "RUB" : "USD"));
   };
 
-  const handleBrokerChange = (event: SelectChangeEvent) => {
-    const nextBrokerId = event.target.value;
-    if (!nextBrokerId) {
-      return;
-    }
+  const handleBrokerChange = (_event: SelectChangeEvent<string>) => {
+    const nextBrokerId = _event.target.value;
+    if (!nextBrokerId) return;
     dispatch(setSelectedBrokerId(nextBrokerId));
     const segment = activeBrokerRoute?.segment ?? "portfolio";
     navigate(`/brokers/${nextBrokerId}/${segment}`);
@@ -196,90 +192,120 @@ export const AppLayout = () => {
       : "USD rate unavailable";
 
   const mainNavTabs = (
-    <Tabs
-      value={activeMainNav}
-      variant="scrollable"
-      scrollButtons="auto"
-      allowScrollButtonsMobile
+    <Box
       aria-label="Main navigation"
       data-test-id="main-nav-tabs"
       sx={{
-        minHeight: { xs: 48, md: 64 },
-        flexGrow: 1,
-        minWidth: 0,
-        "& .MuiTabs-flexContainer": { gap: { md: 0.5 } },
+        display: "inline-flex",
+        bgcolor: "rgba(255,255,255,0.04)",
+        borderRadius: 1.5,
+        p: 0.5,
+        gap: 0.5,
+        border: "1px solid",
+        borderColor: "divider",
+        flexShrink: 0,
       }}
     >
       {mainNavItems.map((item) => (
-        <Tab
+        <Button
           key={item.value}
-          label={item.label}
-          value={item.value}
           component={NavLink}
           to={item.to}
           data-test-id={item.testId}
           sx={{
-            minHeight: { xs: 48, md: 64 },
-            py: 0,
-            px: { xs: 1.5, md: 2 },
+            minHeight: 32,
+            px: 2,
             textTransform: "none",
-            fontWeight: 600,
+            fontWeight: 500,
+            fontSize: "0.8125rem",
+            color: activeMainNav === item.value ? "white" : "text.secondary",
+            bgcolor: activeMainNav === item.value ? "rgba(255,255,255,0.12)" : "transparent",
+            borderRadius: 1,
+            "&:hover": {
+              bgcolor: activeMainNav === item.value ? "rgba(255,255,255,0.16)" : "rgba(255,255,255,0.08)",
+            },
           }}
-        />
+        >
+          {item.label}
+        </Button>
       ))}
-    </Tabs>
+    </Box>
   );
 
   const brokerSelect = (
-    <FormControl
-      size="small"
-      sx={{ minWidth: { xs: 0, md: 200 }, width: { xs: "100%", md: "auto" } }}
-      disabled={leafBrokers.length === 0}
-    >
-      <InputLabel id="broker-label">Broker</InputLabel>
-      <Select
-        labelId="broker-label"
-        label="Broker"
-        value={brokerSelectValue}
-        onChange={handleBrokerChange}
-        displayEmpty
-        renderValue={(value) => {
-          if (!value || leafBrokers.length === 0) {
-            return "No broker accounts";
-          }
-          return leafBrokers.find((broker) => broker.id === value)?.name ?? "No broker accounts";
+    <Box sx={{ flexShrink: 0 }}>
+      <FormControl
+        size="small"
+        sx={{
+          minWidth: { xs: "auto", md: 200 },
+          "& .MuiOutlinedInput-root": {
+            height: 30,
+            fontSize: "0.8125rem",
+            fontWeight: 400,
+            bgcolor: "rgba(255,255,255,0.04)",
+            borderRadius: 1.5,
+            "&:hover": {
+              bgcolor: "rgba(255,255,255,0.08)",
+            },
+          },
+          "& .MuiOutlinedInput-notchedOutline": {
+            borderColor: "transparent",
+          },
+          "&:hover .MuiOutlinedInput-notchedOutline": {
+            borderColor: "transparent",
+          },
         }}
-        data-test-id="broker-select"
       >
-        {leafBrokers.length === 0 ? (
-          <MenuItem value="" disabled>
-            No broker accounts
-          </MenuItem>
-        ) : (
-          leafBrokers.map((broker) => (
-            <MenuItem key={broker.id} value={broker.id} data-test-id={`broker-option-${broker.id}`}>
+        <Select
+          value={brokerSelectValue}
+          onChange={handleBrokerChange}
+          disabled={leafBrokers.length === 0}
+          renderValue={(selected) => (
+            <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <span>
+                {leafBrokers.find((broker) => broker.id === selected)?.name ?? "No broker accounts"}
+              </span>
+              <ArrowDownwardIcon sx={{ fontSize: 14, ml: 0.5 }} />
+            </Box>
+          )}
+          data-test-id="broker-select"
+        >
+          {leafBrokers.map((broker) => (
+            <MenuItem key={broker.id} value={broker.id}>
               {broker.name}
             </MenuItem>
-          ))
-        )}
-      </Select>
-    </FormControl>
+          ))}
+        </Select>
+      </FormControl>
+    </Box>
   );
 
   const currencySelect = (
-    <FormControl size="small" sx={{ minWidth: { xs: 0, md: 110 }, width: { xs: "100%", md: "auto" } }}>
-      <InputLabel id="currency-label">Currency</InputLabel>
-      <Select
-        labelId="currency-label"
-        label="Currency"
-        value={displayCurrency}
-        onChange={handleDisplayCurrencyChange}
+    <Box sx={{ flexShrink: 0 }}>
+      <Button
+        size="small"
+        onClick={handleDisplayCurrencyToggle}
+        endIcon={<ArrowDownwardIcon sx={{ fontSize: 14, ml: 0.5 }} />}
+        sx={{
+          height: 30,
+          px: 1.5,
+          justifyContent: "flex-start",
+          textTransform: "none",
+          fontSize: "0.8125rem",
+          fontWeight: 400,
+          color: "text.secondary",
+          bgcolor: "rgba(255,255,255,0.04)",
+          border: "none",
+          borderRadius: 1.5,
+          "&:hover": {
+            bgcolor: "rgba(255,255,255,0.08)",
+          },
+        }}
         data-test-id="display-currency-select"
       >
-        <MenuItem value="USD">USD</MenuItem>
-        <MenuItem value="RUB">RUB</MenuItem>
-      </Select>
-    </FormControl>
+        {displayCurrency}
+      </Button>
+    </Box>
   );
 
   return (
@@ -298,7 +324,7 @@ export const AppLayout = () => {
       >
         <Toolbar
           sx={{
-            gap: 1,
+            gap: 1.5,
             minHeight: { xs: 56, md: 64 },
             px: { xs: 1.5, md: 2 },
           }}
