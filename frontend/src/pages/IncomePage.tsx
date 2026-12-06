@@ -289,6 +289,7 @@ export const IncomePage = () => {
             labelId="income-year-label"
             label="Year"
             displayEmpty
+            InputLabelProps={{ shrink: true }}
             value={year === "" ? "" : String(year)}
             onChange={(event) => {
               const next = event.target.value;
