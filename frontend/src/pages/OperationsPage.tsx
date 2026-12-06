@@ -25,6 +25,7 @@ import {
 import { useTheme } from "@mui/material/styles";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
+import { useNavigate } from "react-router-dom";
 
 import { ImportBatch, Operation, OperationType } from "../api/client";
 import { ScrollableTable } from "../components/ScrollableTable";
@@ -94,6 +95,7 @@ const OPERATIONS_COLUMNS: Array<ColumnOption> = [
 
 export const OperationsPage = () => {
   const dispatch = useDispatch<AppDispatch>();
+  const navigate = useNavigate();
   const theme = useTheme();
   const brokerId = useBrokerId();
   const displayCurrency = useSelector((state: RootState) => state.ui.displayCurrency);
@@ -758,7 +760,26 @@ export const OperationsPage = () => {
                   {op.type}
                 </TableCell>
               ) : null}
-              {isOpColVisible("ticker") ? <TableCell>{op.ticker ?? ""}</TableCell> : null}
+              {isOpColVisible("ticker") ? (
+                <TableCell
+                  component="th"
+                  scope="row"
+                  sx={{
+                    cursor: op.ticker ? "pointer" : "default",
+                    color: op.ticker ? "primary.main" : "inherit",
+                    textDecoration: op.ticker ? "underline" : "none",
+                    "&:hover": op.ticker ? { opacity: 0.8 } : undefined,
+                  }}
+                  onClick={() => {
+                    if (op.ticker) {
+                      navigate(`?ticker=${encodeURIComponent(op.ticker)}`, { replace: true });
+                    }
+                  }}
+                  data-test-id={`operation-ticker-${op.id}`}
+                >
+                  {op.ticker ?? ""}
+                </TableCell>
+              ) : null}
               {isOpColVisible("quantity") ? <TableCell align="right">{op.quantity ?? ""}</TableCell> : null}
               {isOpColVisible("price") ? <TableCell align="right">{formatDisplay(op.price)}</TableCell> : null}
               {isOpColVisible("amount") ? <TableCell align="right">{formatDisplay(op.amount)}</TableCell> : null}

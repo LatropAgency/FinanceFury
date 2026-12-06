@@ -17,8 +17,8 @@ import {
   useMediaQuery,
 } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
-import { useEffect, useMemo } from "react";
-import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { useEffect, useMemo, useRef } from "react";
+import { NavLink, Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 
 import { AsOfDateInput } from "./AsOfDateInput";
@@ -54,12 +54,60 @@ export const AppLayout = () => {
   const dispatch = useDispatch<AppDispatch>();
   const location = useLocation();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("md"));
+
+  // ── Global filter state (must be declared before sync effects) ──────
   const asOf = useSelector((state: RootState) => state.ui.asOf);
   const selectedBrokerId = useSelector((state: RootState) => state.ui.selectedBrokerId);
-  const themeMode = useSelector((state: RootState) => state.ui.themeMode);
   const displayCurrency = useSelector((state: RootState) => state.ui.displayCurrency);
+  const themeMode = useSelector((state: RootState) => state.ui.themeMode);
+
+  // ── URL ↔ Redux bidirectional sync refs ──────────────────────────────
+  // Prevents infinite dispatch↔URL loops by tracking who initiated the change.
+  const urlToReduxRef = useRef(true);
+  const reduxToUrlRef = useRef(false);
+
+  // On mount, seed Redux from URL params (one-shot)
+  useEffect(() => {
+    const broker = searchParams.get("broker");
+    const currency = searchParams.get("currency");
+    const asOfParam = searchParams.get("asOf");
+    if (broker) dispatch(setSelectedBrokerId(broker));
+    if (currency) dispatch(setDisplayCurrency(currency as "USD" | "RUB"));
+    if (asOfParam) dispatch(setAsOf(asOfParam));
+    urlToReduxRef.current = false;
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Push Redux state → URL whenever it changes (triggered by user actions)
+  useEffect(() => {
+    if (!urlToReduxRef.current) {
+      reduxToUrlRef.current = true;
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.set("broker", selectedBrokerId ?? "");
+        next.set("currency", displayCurrency);
+        next.set("asOf", asOf);
+        return next;
+      });
+      reduxToUrlRef.current = false;
+    }
+  }, [selectedBrokerId, displayCurrency, asOf]);
+
+  // Listen for external URL changes (browser back/forward, manual edit)
+  useEffect(() => {
+    if (!reduxToUrlRef.current && urlToReduxRef.current === false) {
+      const broker = searchParams.get("broker");
+      const currency = searchParams.get("currency");
+      const asOfParam = searchParams.get("asOf");
+      let changed = false;
+      if (broker !== null && broker !== selectedBrokerId) { dispatch(setSelectedBrokerId(broker)); changed = true; }
+      if (currency !== null && currency !== displayCurrency) { dispatch(setDisplayCurrency(currency as "USD" | "RUB")); changed = true; }
+      if (asOfParam !== null && asOfParam !== asOf) { dispatch(setAsOf(asOfParam)); changed = true; }
+      if (changed) urlToReduxRef.current = true; // mark so the next Redux→URL effect skips
+    }
+  }, [searchParams]); // eslint-disable-line react-hooks/exhaustive-deps
   const asOfRates = useSelector((state: RootState) => state.prices.asOfRates);
   const accounts = useSelector((state: RootState) => state.accounts.items);
   const accountsStatus = useSelector((state: RootState) => state.accounts.status);
