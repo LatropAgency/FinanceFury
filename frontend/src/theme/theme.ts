@@ -36,6 +36,22 @@ const createSharedComponents = (mode: PaletteMode) => ({
       },
     },
   },
+  MuiInputBase: {
+    styleOverrides: {
+      input: {
+        paddingTop: "8px !important",
+        paddingBottom: "8px !important",
+      },
+    },
+  },
+  MuiSelect: {
+    styleOverrides: {
+      select: {
+        paddingTop: "8px !important",
+        paddingBottom: "8px !important",
+      },
+    },
+  },
   MuiCssBaseline: {
     styleOverrides: `
       html {
