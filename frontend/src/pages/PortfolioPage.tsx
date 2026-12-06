@@ -858,8 +858,18 @@ export const PortfolioPage = () => {
                     )}
                     {isPositionColVisible("ticker") && (
                       <TableCell
-                        sx={{ color, fontWeight: color ? 700 : undefined }}
+                        sx={{
+                          color,
+                          fontWeight: color ? 700 : undefined,
+                          cursor: "pointer",
+                          textDecoration: "underline",
+                          "&:hover": { opacity: 0.8 },
+                        }}
                         data-test-id={`position-ticker-${position.ticker}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          navigate(`/operations?ticker=${encodeURIComponent(position.ticker)}`);
+                        }}
                       >
                         {position.ticker}
                       </TableCell>

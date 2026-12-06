@@ -1,12 +1,19 @@
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
+import AddCircleOutlineIcon from "@mui/icons-material/AddCircleOutline";
+import CloseIcon from "@mui/icons-material/Close";
+import RefreshIcon from "@mui/icons-material/Refresh";
 import {
   Alert,
   Box,
   Button,
+  Chip,
+  CircularProgress,
+  Dialog,
   DialogActions,
   DialogContent,
+  DialogContentText,
   DialogTitle,
   Divider,
   IconButton,
@@ -16,6 +23,7 @@ import {
   Menu,
   MenuItem,
   Paper,
+  Snackbar,
   Stack,
   TableBody,
   TableCell,
@@ -25,7 +33,7 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 
 import { CHART_PAPER_PADDING, PAGE_STACK_SPACING } from "../theme/layoutTokens";
@@ -57,6 +65,7 @@ import {
   createPrice,
   deleteFx,
   deletePrice,
+  fetchFxAsOf,
   fetchFxSeries,
   fetchFxSummaries,
   fetchInstruments,
@@ -140,6 +149,7 @@ export const PricesFxPage = () => {
     seriesPrices,
     seriesFx,
     seriesStatus,
+    asOfRateDate,
   } = useSelector((state: RootState) => state.prices);
   const [priceOpen, setPriceOpen] = useState(false);
   const [fxOpen, setFxOpen] = useState(false);
@@ -155,12 +165,25 @@ export const PricesFxPage = () => {
   const [syncTo, setSyncTo] = useState(asOf);
   const [selectedJobName, setSelectedJobName] = useState<string | null>(null);
 
+  // Confirmation dialog for heavy sync actions
+  const [confirmDialogOpen, setConfirmDialogOpen] = useState(false);
+  const [pendingActionType, setPendingActionType] = useState<string | null>(null);
+
+  // Toast notifications
+  const [toastOpen, setToastOpen] = useState(false);
+  const [toastMessage, setToastMessage] = useState("");
+  const [toastSeverity, setToastSeverity] = useState<"success" | "error" | "info">("success");
+
+  // Busy actions tracking (prevents duplicate clicks)
+  const busyActionsRef = useRef(new Set<string>());
+
   useEffect(() => {
     void dispatch(fetchPriceSummaries());
     void dispatch(fetchFxSummaries());
     void dispatch(fetchInstruments());
     void dispatch(fetchJobsStatus());
-  }, [dispatch]);
+    void dispatch(fetchFxAsOf({ date: asOf, currencies: "USD,CNY" }));
+  }, [dispatch, asOf]);
 
   const hasRunningJobs = Boolean(
     jobs?.jobs.some((job) => job.status === "running" || job.status === "stopping"),
@@ -416,6 +439,129 @@ export const PricesFxPage = () => {
   const fullRunning = isJobRunning("full_backfill");
   const anyRunning = jobRows.some((job) => job.status === "running" || job.status === "stopping");
 
+  // ── Data staleness helpers ───────────────────────────────────────
+  const daysAgo = (dateStr: string | null): number => {
+    if (!dateStr) return Infinity;
+    const from = new Date(dateStr);
+    const now = new Date();
+    const diff = Math.floor(
+      (now.getTime() - from.getTime()) / (1000 * 60 * 60 * 24),
+    );
+    return Math.max(diff, 0);
+  };
+
+  // CBR FX: use asOfRateDate
+  const cbrFxDays = daysAgo(asOfRateDate);
+  const moexSummaries = priceSummaries.filter(
+    (s) => s.last_source === "moex",
+  );
+  const moexLatestDate =
+    moexSummaries.length > 0
+      ? moexSummaries.reduce(
+          (max, s) => (s.last_date > max ? s.last_date : max),
+          "",
+        )
+      : null;
+  const moexDays = daysAgo(moexLatestDate);
+
+  // OKX crypto: find latest date among OKX-sourced summaries
+  const okxSummaries = priceSummaries.filter(
+    (s) => s.last_source === "okx",
+  );
+  const okxLatestDate =
+    okxSummaries.length > 0
+      ? okxSummaries.reduce(
+          (max, s) => (s.last_date > max ? s.last_date : max),
+          "",
+        )
+      : null;
+  const okxDays = daysAgo(okxLatestDate);
+
+  // Staleness classification: green=fresh (≤1 day), amber=stale (>1, ≤7), red=critical (>7)
+  const staleStatus = (days: number): "fresh" | "stale" | "critical" => {
+    if (days <= 1) return "fresh";
+    if (days <= 7) return "stale";
+    return "critical";
+  };
+
+  const cbrStatus = staleStatus(cbrFxDays);
+  const moexStatus = staleStatus(moexDays);
+  const okxStatus = staleStatus(okxDays);
+
+  // Determine which sources need fixing
+  const hasStaleFeeds =
+    cbrStatus !== "fresh" || moexStatus !== "fresh" || okxStatus !== "fresh";
+
+  const handleFixStaleFeeds = () => {
+    const actions: Array<Promise<any>> = [];
+    if (cbrStatus !== "fresh") {
+      actions.push(dispatch(triggerFxBackfill()));
+    }
+    if (moexStatus !== "fresh") {
+      actions.push(dispatch(triggerMoexBackfill()));
+    }
+    if (okxStatus !== "fresh") {
+      actions.push(dispatch(triggerOkxBackfill()));
+    }
+    void Promise.all(actions);
+    void dispatch(fetchJobsStatus());
+  };
+
+  // Staleness badge rendering helper
+  const renderStaleChip = (
+    sourceLabel: string,
+    status: "fresh" | "stale" | "critical",
+    days: number,
+  ) => {
+    const colorMap = {
+      fresh: "success" as const,
+      stale: "warning" as const,
+      critical: "error" as const,
+    };
+    const dotColorMap = {
+      fresh: "#4caf50",
+      stale: "#ff9800",
+      critical: "#f44336",
+    };
+    const textMap = {
+      fresh: `Updated today`,
+      stale: `Updated ${days}d ago`,
+      critical: `Critical: ${days}d ago`,
+    };
+    return (
+      <Stack direction="row" alignItems="center" spacing={0.75}>
+        <Box
+          sx={{
+            width: 8,
+            height: 8,
+            borderRadius: "50%",
+            bgcolor: dotColorMap[status],
+            boxShadow:
+              status === "fresh"
+                ? "0 0 3px rgba(76,175,80,0.6)"
+                : status === "stale"
+                  ? "0 0 3px rgba(255,152,0,0.6)"
+                  : "0 0 4px rgba(244,67,54,0.7)",
+          }}
+        />
+        <Chip
+          label={textMap[status]}
+          size="small"
+          color={colorMap[status]}
+          variant="outlined"
+          sx={{ fontSize: "0.7rem", fontWeight: 600 }}
+        />
+        <Typography
+          variant="caption"
+          color="text.secondary"
+          sx={{ minWidth: 48 }}
+        >
+          {sourceLabel}
+        </Typography>
+      </Stack>
+    );
+  };
+
   const handleOpenCreatePrice = () => {
     setEditingPrice(null);
     setPriceForm({ ticker: "", date: asOf, price: "" });
@@ -614,27 +760,112 @@ export const PricesFxPage = () => {
     void dispatch(fetchJobsStatus());
   };
 
+  // ── Toast helpers ────────────────────────────────────────────────
+  const [toastCloseTimer, setToastCloseTimer] = useState<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  const showToast = useCallback(
+    (message: string, severity: "success" | "error" | "info" = "success") => {
+      setToastMessage(message);
+      setToastSeverity(severity);
+      setToastOpen(true);
+      if (toastCloseTimer) {
+        clearTimeout(toastCloseTimer);
+      }
+      const timer = setTimeout(() => setToastOpen(false), 4000);
+      setToastCloseTimer(timer);
+    },
+    [toastCloseTimer],
+  );
+
+  const handleToastClose = useCallback(
+    (_event: React.SyntheticEvent | Event, reason?: string) => {
+      if (reason === "clickaway") return;
+      setToastOpen(false);
+    },
+    [],
+  );
+
+  // ── Safe action dispatcher with busy tracking ────────────────────
+  const dispatchAction = useCallback(
+    async (actionType: string, actionPromise: Promise<any>) => {
+      if (busyActionsRef.current.has(actionType)) return;
+      busyActionsRef.current.add(actionType);
+      try {
+        const result = await actionPromise;
+        if (result.meta.requestStatus === "fulfilled") {
+          showToast("Job started successfully");
+        } else {
+          showToast(result.error?.message ?? "Failed to start job", "error");
+        }
+      } catch {
+        showToast("Failed to start job", "error");
+      } finally {
+        busyActionsRef.current.delete(actionType);
+      }
+    },
+    [showToast],
+  );
+
+  // ── Confirmation dialog for heavy actions ────────────────────────
+  const openConfirmDialog = useCallback((actionType: string) => {
+    setPendingActionType(actionType);
+    setConfirmDialogOpen(true);
+  }, []);
+
+  const handleSyncMenuClose = () => setSyncMenuAnchor(null);
+
+  const handleConfirmAction = useCallback(async () => {
+    setConfirmDialogOpen(false);
+    if (!pendingActionType) return;
+
+    switch (pendingActionType) {
+      case "fx_backfill":
+        await dispatchAction("fx_backfill", dispatch(triggerFxBackfill()));
+        break;
+      case "moex_backfill":
+        await dispatchAction("moex_backfill", dispatch(triggerMoexBackfill()));
+        break;
+      case "okx_backfill":
+        await dispatchAction("okx_backfill", dispatch(triggerOkxBackfill()));
+        break;
+      case "instrument_details":
+        await dispatchAction("instrument_details", dispatch(triggerInstrumentDetails()));
+        break;
+      case "full_backfill":
+        await Promise.all([
+          dispatchAction("fx_backfill", dispatch(triggerFxBackfill())),
+          dispatchAction("moex_backfill", dispatch(triggerMoexBackfill())),
+          dispatchAction("okx_backfill", dispatch(triggerOkxBackfill())),
+          dispatchAction("instrument_details", dispatch(triggerInstrumentDetails())),
+        ]);
+        break;
+    }
+
+    void dispatch(fetchJobsStatus());
+    handleSyncMenuClose();
+    setPendingActionType(null);
+  }, [pendingActionType, dispatch, dispatchAction, handleSyncMenuClose]);
+
+  const handleCancelAction = useCallback(() => {
+    setConfirmDialogOpen(false);
+    setPendingActionType(null);
+    handleSyncMenuClose();
+  }, [handleSyncMenuClose]);
+
+  // ── Busy state checker ───────────────────────────────────────────
+  const isActionBusy = useCallback((actionType: string) => busyActionsRef.current.has(actionType), []);
+
   // Sync dropdown menu state
   const [syncMenuAnchor, setSyncMenuAnchor] = useState<null | HTMLElement>(null);
   const openSyncMenu = Boolean(syncMenuAnchor);
   const handleSyncMenuOpen = (event: React.MouseEvent<HTMLElement>) => setSyncMenuAnchor(event.currentTarget);
-  const handleSyncMenuClose = () => setSyncMenuAnchor(null);
 
-  const handleSyncAll = async () => {
-    await Promise.all([
-      dispatch(triggerFxBackfill()),
-      dispatch(triggerMoexBackfill()),
-      dispatch(triggerOkxBackfill()),
-      dispatch(triggerInstrumentDetails()),
-    ]);
-    void dispatch(fetchJobsStatus());
-    handleSyncMenuClose();
+  const handleSyncAll = () => {
+    openConfirmDialog("full_backfill");
   };
 
-  const handleSyncSingle = async (action: ReturnType<typeof triggerFxBackfill> | ReturnType<typeof triggerMoexBackfill> | ReturnType<typeof triggerOkxBackfill> | ReturnType<typeof triggerInstrumentDetails>) => {
-    await dispatch(action);
-    void dispatch(fetchJobsStatus());
-    handleSyncMenuClose();
+  const handleSyncSingle = (actionType: string) => {
+    openConfirmDialog(actionType);
   };
 
   return (
@@ -682,9 +913,9 @@ export const PricesFxPage = () => {
           </Button>
           <Button
             variant="contained"
-            endIcon={<ArrowDropDownIcon />}
+            endIcon={isActionBusy("full_backfill") ? <CircularProgress size={18} /> : <ArrowDropDownIcon />}
             onClick={handleSyncMenuOpen}
-            disabled={fullRunning || fxRunning || moexRunning || okxRunning || instrumentsRunning}
+            disabled={!anyRunning && isActionBusy("full_backfill")}
             data-test-id="btn-sync-all-dropdown"
           >
             Sync all markets
@@ -697,22 +928,52 @@ export const PricesFxPage = () => {
             sx={{ "& .MuiPaper-root": { minWidth: 200 } }}
           >
             <ListSubheader sx={{ fontSize: "0.75rem", fontWeight: 600 }}>Market Sync</ListSubheader>
-            <MenuItem onClick={() => void handleSyncSingle(triggerFxBackfill())} disabled={fxRunning} data-test-id="menu-sync-fx">
+            <MenuItem
+              onClick={() => void handleSyncSingle("fx_backfill")}
+              disabled={fxRunning || isActionBusy("fx_backfill")}
+              data-test-id="menu-sync-fx"
+              sx={{ justifyContent: "space-between" }}
+            >
               Backfill FX from oldest op
+              {isActionBusy("fx_backfill") && <CircularProgress size={18} />}
             </MenuItem>
-            <MenuItem onClick={() => void handleSyncSingle(triggerMoexBackfill())} disabled={moexRunning} data-test-id="menu-sync-moex">
+            <MenuItem
+              onClick={() => void handleSyncSingle("moex_backfill")}
+              disabled={moexRunning || isActionBusy("moex_backfill")}
+              data-test-id="menu-sync-moex"
+              sx={{ justifyContent: "space-between" }}
+            >
               Backfill MOEX history
+              {isActionBusy("moex_backfill") && <CircularProgress size={18} />}
             </MenuItem>
-            <MenuItem onClick={() => void handleSyncSingle(triggerOkxBackfill())} disabled={okxRunning} data-test-id="menu-sync-okx">
+            <MenuItem
+              onClick={() => void handleSyncSingle("okx_backfill")}
+              disabled={okxRunning || isActionBusy("okx_backfill")}
+              data-test-id="menu-sync-okx"
+              sx={{ justifyContent: "space-between" }}
+            >
               Backfill OKX crypto
+              {isActionBusy("okx_backfill") && <CircularProgress size={18} />}
             </MenuItem>
             <Divider />
-            <MenuItem onClick={() => void handleSyncSingle(triggerInstrumentDetails())} disabled={instrumentsRunning} data-test-id="menu-sync-instruments">
+            <MenuItem
+              onClick={() => void handleSyncSingle("instrument_details")}
+              disabled={instrumentsRunning || isActionBusy("instrument_details")}
+              data-test-id="menu-sync-instruments"
+              sx={{ justifyContent: "space-between" }}
+            >
               Sync instrument details
+              {isActionBusy("instrument_details") && <CircularProgress size={18} />}
             </MenuItem>
             <Divider />
-            <MenuItem onClick={handleSyncAll} disabled={fullRunning || fxRunning || moexRunning || okxRunning || instrumentsRunning} data-test-id="menu-sync-all">
+            <MenuItem
+              onClick={handleSyncAll}
+              disabled={fullRunning || fxRunning || moexRunning || okxRunning || instrumentsRunning || isActionBusy("full_backfill")}
+              data-test-id="menu-sync-all"
+              sx={{ justifyContent: "space-between" }}
+            >
               Backfill all (CBR + MOEX + OKX)
+              {isActionBusy("full_backfill") && <CircularProgress size={18} />}
             </MenuItem>
           </Menu>
         </Stack>
@@ -723,6 +984,46 @@ export const PricesFxPage = () => {
           Add FX (manual)
         </Button>
       </Stack>
+
+      {/* Data freshness indicators */}
+      {priceSummaries.length > 0 || asOfRateDate ? (
+        <Paper
+          sx={{
+            p: 1.5,
+            bgcolor: hasStaleFeeds ? "warning.light" : "success.light",
+            opacity: hasStaleFeeds ? 0.7 : 0.8,
+          }}
+          elevation={0}
+        >
+          <Stack direction="row" spacing={2} alignItems="center">
+            {renderStaleChip("CBR FX", cbrStatus, cbrFxDays)}
+            {moexSummaries.length > 0 && renderStaleChip("MOEX", moexStatus, moexDays)}
+            {okxSummaries.length > 0 && renderStaleChip("OKX", okxStatus, okxDays)}
+            <Box sx={{ ml: "auto" }}>
+              {hasStaleFeeds ? (
+                <Button
+                  variant="contained"
+                  color="warning"
+                  size="small"
+                  onClick={() => void handleFixStaleFeeds()}
+                  disabled={anyRunning || !hasStaleFeeds}
+                  startIcon={<RefreshIcon />}
+                  data-test-id="btn-fix-stale-feeds"
+                >
+                  Fix stale feeds
+                </Button>
+              ) : (
+                <Chip
+                  label="All sources fresh"
+                  size="small"
+                  color="success"
+                  icon={<AddCircleOutlineIcon fontSize="small" />}
+                />
+              )}
+            </Box>
+          </Stack>
+        </Paper>
+      ) : null}
 
       <Paper sx={{ p: CHART_PAPER_PADDING, overflow: "hidden", maxWidth: "100%", bgcolor: "var(--bg-elevated)" }} elevation={0}>
       <TableColumnsHeader
@@ -1546,6 +1847,118 @@ export const PricesFxPage = () => {
           </Button>
         </DialogActions>
       </ResponsiveDialog>
+
+      {/* Confirmation dialog for heavy sync actions */}
+      <Dialog
+        open={confirmDialogOpen}
+        onClose={handleCancelAction}
+        maxWidth="sm"
+        fullWidth
+        data-test-id="dialog-confirm-sync"
+      >
+        <DialogTitle sx={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          Confirm sync
+          <IconButton
+            size="small"
+            aria-label="close"
+            onClick={handleCancelAction}
+            sx={{ color: "text.secondary" }}
+          >
+            <CloseIcon />
+          </IconButton>
+        </DialogTitle>
+        <DialogContent>
+          <DialogContentText>
+            {pendingActionType === "full_backfill" && (
+              <>
+                <Typography variant="body2" sx={{ mb: 1 }}>
+                  This will start a full data backfill across all sources (CBR FX, MOEX prices, OKX crypto).
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  Re-fetch full history? This may take ~30s.
+                </Typography>
+              </>
+            )}
+            {pendingActionType === "fx_backfill" && (
+              <>
+                <Typography variant="body2" sx={{ mb: 1 }}>
+                  Backfill FX rates from the oldest available operation date.
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  This may take ~15s.
+                </Typography>
+              </>
+            )}
+            {pendingActionType === "moex_backfill" && (
+              <>
+                <Typography variant="body2" sx={{ mb: 1 }}>
+                  Backfill MOEX price history from the oldest available date.
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  This may take ~20s.
+                </Typography>
+              </>
+            )}
+            {pendingActionType === "okx_backfill" && (
+              <>
+                <Typography variant="body2" sx={{ mb: 1 }}>
+                  Backfill OKX crypto data from the oldest available date.
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  This may take ~20s.
+                </Typography>
+              </>
+            )}
+            {pendingActionType === "instrument_details" && (
+              <>
+                <Typography variant="body2" sx={{ mb: 1 }}>
+                  Sync instrument details (name, sector, ISIN, MIC) for all instruments.
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  This may take ~5s.
+                </Typography>
+              </>
+            )}
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 1 }}>
+          <Button onClick={handleCancelAction} data-test-id="btn-cancel-sync">
+            Cancel
+          </Button>
+          <Button
+            variant="contained"
+            onClick={() => void handleConfirmAction()}
+            startIcon={<RefreshIcon />}
+            disableElevation
+            data-test-id="btn-confirm-sync"
+          >
+            Confirm
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Toast notifications for sync actions */}
+      <Snackbar
+        open={toastOpen}
+        autoHideDuration={4000}
+        onClose={handleToastClose}
+        anchorOrigin={{ vertical: "top", horizontal: "center" }}
+        data-test-id="toast-sync"
+      >
+        <Alert
+          severity={toastSeverity}
+          variant="filled"
+          onClose={handleToastClose}
+          sx={{ maxWidth: 480 }}
+          action={
+            <IconButton size="small" aria-label="close" onClick={handleToastClose}>
+              <CloseIcon fontSize="inherit" />
+            </IconButton>
+          }
+        >
+          {toastMessage}
+        </Alert>
+      </Snackbar>
     </Stack>
   );
 };

@@ -16,6 +16,7 @@ import {
 import { BarChart } from "@mui/x-charts";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
+import { useNavigate } from "react-router-dom";
 
 import { IncomeItem, RealizedTrade } from "../api/client";
 import { ScrollableTable } from "../components/ScrollableTable";
@@ -92,6 +93,7 @@ const REALIZED_COLUMNS: Array<ColumnOption> = [
 
 export const IncomePage = () => {
   const dispatch = useDispatch<AppDispatch>();
+  const navigate = useNavigate();
   const asOf = useSelector((state: RootState) => state.ui.asOf);
   const displayCurrency = useSelector((state: RootState) => state.ui.displayCurrency);
   const brokerId = useBrokerId();
@@ -478,8 +480,19 @@ export const IncomePage = () => {
                 <TableRow key={row.key}>
                   {isIncomeColVisible("key") ? (
                     <TableCell
-                      sx={{ color: realizedColor, fontWeight: realizedColor ? 700 : undefined }}
+                      sx={{
+                        color: realizedColor,
+                        fontWeight: realizedColor ? 700 : undefined,
+                        cursor: group === "ticker" ? "pointer" : "default",
+                        textDecoration: group === "ticker" ? "underline" : "none",
+                        "&:hover": group === "ticker" ? { opacity: 0.8 } : undefined,
+                      }}
                       data-test-id={`income-key-${row.key}`}
+                      onClick={() => {
+                        if (group === "ticker") {
+                          navigate(`/operations?ticker=${encodeURIComponent(row.key)}`);
+                        }
+                      }}
                     >
                       {row.key}
                     </TableCell>
@@ -564,7 +577,18 @@ export const IncomePage = () => {
                   {isRealizedColVisible("date") ? <TableCell>{trade.op_date}</TableCell> : null}
                   {isRealizedColVisible("ticker") ? (
                     <TableCell
-                      sx={{ color: realizedColor, fontWeight: realizedColor ? 700 : undefined }}
+                      sx={{
+                        color: realizedColor,
+                        fontWeight: realizedColor ? 700 : undefined,
+                        cursor: "pointer",
+                        textDecoration: "underline",
+                        "&:hover": { opacity: 0.8 },
+                      }}
+                      data-test-id={`realized-ticker-${trade.ticker}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        navigate(`/operations?ticker=${encodeURIComponent(trade.ticker)}`);
+                      }}
                     >
                       {trade.ticker}
                     </TableCell>

@@ -32,7 +32,7 @@ import {
 } from "@mui/material";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { ImportBatch, Operation, OperationType } from "../api/client";
 import { ScrollableTable } from "../components/ScrollableTable";
@@ -103,6 +103,7 @@ const OPERATIONS_COLUMNS: Array<ColumnOption> = [
 export const OperationsPage = () => {
   const dispatch = useDispatch<AppDispatch>();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const brokerId = useBrokerId();
   const displayCurrency = useSelector((state: RootState) => state.ui.displayCurrency);
   const accounts = useSelector((state: RootState) => state.accounts.items);
@@ -131,6 +132,7 @@ export const OperationsPage = () => {
   const [dateTo, setDateTo] = useState("");
   const [importBatchId, setImportBatchId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [urlTickerFilter, setUrlTickerFilter] = useState<string | null>(null);
   const [drawerOp, setDrawerOp] = useState<Operation | null>(null);
   const [datePreset] = useState<string>("");
 
@@ -206,6 +208,15 @@ export const OperationsPage = () => {
     }
     void dispatch(fetchImports(brokerId));
   }, [brokerId, dispatch, lastImport]);
+
+  // ── URL ticker filter: read ?ticker= on mount ────────────────
+  useEffect(() => {
+    const tickerParam = searchParams.get("ticker");
+    if (tickerParam) {
+      setUrlTickerFilter(tickerParam);
+      setSearchQuery(tickerParam);
+    }
+  }, [searchParams]);
 
   const acceptCsvFile = (next: File | null) => {
     if (!next) {
@@ -386,6 +397,7 @@ export const OperationsPage = () => {
     ? undefined
     : formatDateValidationError(dateRangeValidation.error);
   const dateFilterActive = Boolean(dateFrom || dateTo);
+  const tickerFilterActive = Boolean(urlTickerFilter);
   const operationsForTable = useMemo(() => {
     if (dateRangeInvalid) {
       return [];
@@ -480,6 +492,7 @@ export const OperationsPage = () => {
 
   const handleClearAllFilters = () => {
     setSearchQuery("");
+    setUrlTickerFilter(null);
     setTypeFilter("");
     setDateFrom("");
     setDateTo("");
@@ -809,6 +822,16 @@ export const OperationsPage = () => {
           />
           {dateFilterActive ? (
             <ClearFilterButton onClick={handleClearDateFilter} testId="btn-clear-operation-dates" />
+          ) : null}
+          {tickerFilterActive && urlTickerFilter ? (
+            <FilterPill
+              label={`Ticker: ${urlTickerFilter}`}
+              onClear={() => {
+                setUrlTickerFilter(null);
+                setSearchQuery("");
+              }}
+              testId="ticker-filter-chip"
+            />
           ) : null}
           {importBatch ? (
             <FilterPill

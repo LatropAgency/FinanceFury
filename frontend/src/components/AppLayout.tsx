@@ -17,11 +17,12 @@ import {
   useMediaQuery,
 } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 
 import { AsOfDateInput } from "./AsOfDateInput";
+import { CommandPalette } from "./ui/CommandPalette";
 import { HeaderLoadingBar } from "./HeaderLoadingBar";
 import { AppDispatch, RootState } from "../store";
 import { selectHeaderLoadingActive } from "../store/selectors/loadingSelectors";
@@ -63,6 +64,19 @@ export const AppLayout = () => {
   const selectedBrokerId = useSelector((state: RootState) => state.ui.selectedBrokerId);
   const displayCurrency = useSelector((state: RootState) => state.ui.displayCurrency);
   const themeMode = useSelector((state: RootState) => state.ui.themeMode);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+
+  // Global Cmd+K / Ctrl+K shortcut to toggle the command palette
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
+        e.preventDefault();
+        setCommandPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, []);
 
   // ── URL ↔ Redux bidirectional sync refs ──────────────────────────────
   // Prevents infinite dispatch↔URL loops by tracking who initiated the change.
@@ -112,6 +126,7 @@ export const AppLayout = () => {
   const accounts = useSelector((state: RootState) => state.accounts.items);
   const accountsStatus = useSelector((state: RootState) => state.accounts.status);
   const headerLoadingActive = useSelector(selectHeaderLoadingActive);
+  const instruments = useSelector((state: RootState) => state.prices.instruments);
   const leafBrokers = useMemo(
     () =>
       accounts
@@ -454,6 +469,15 @@ export const AppLayout = () => {
           <Outlet />
         </Box>
       </Box>
+
+      <CommandPalette
+        open={commandPaletteOpen}
+        onClose={() => setCommandPaletteOpen(false)}
+        tickers={instruments.map((inst) => ({
+          ticker: inst.ticker,
+          name: inst.name ?? undefined,
+        }))}
+      />
     </Box>
   );
 };

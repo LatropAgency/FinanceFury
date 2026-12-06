@@ -8,3 +8,4 @@ export { PositionInspectorDrawer } from "./PositionInspectorDrawer";
 export { ClickToCopyCell } from "./ClickToCopyCell";
 export { SectionHeading } from "./SectionHeading";
 export { HideBalancesToggle } from "./HideBalancesToggle";
+export { CommandPalette } from "./CommandPalette";
