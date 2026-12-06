@@ -12,6 +12,8 @@ import {
   TableHead,
   TableRow,
   Typography,
+  ToggleButton,
+  ToggleButtonGroup,
 } from "@mui/material";
 import { BarChart } from "@mui/x-charts";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -43,7 +45,7 @@ import { formatAmount } from "../utils/currency";
 import { axisBarChartTooltip } from "../utils/chartTooltip";
 import { CHART_PAPER_PADDING, PAGE_STACK_SPACING } from "../theme/layoutTokens";
 
-import { SectionHeading } from "../components/ui";
+import { CopyCell, SearchInput, SectionHeading } from "../components/ui";
 
 /** Positive → emerald-400; negative → rose-400 (zinc palette). */
 const pnlColor = (value: number | null): string | undefined => {
@@ -52,6 +54,8 @@ const pnlColor = (value: number | null): string | undefined => {
   }
   return value > 0 ? "#34D399" : "#FB7185";
 };
+
+type MergedRow = { key: string; dividends: string; fees: string; realized: string };
 
 type IncomeGroup = "ticker" | "month" | "year";
 
@@ -103,6 +107,89 @@ export const IncomePage = () => {
   const detailStatus = useSelector((state: RootState) => state.portfolio.detailStatus);
   const portfolioError = useSelector((state: RootState) => state.portfolio.error);
   const [group, setGroup] = useState<IncomeGroup>("ticker");
+  const [viewMode, setViewMode] = useState<"instrument" | "chronological">("instrument");
+
+  // ── Keyboard table navigation ────────────────────────────────
+  const [focusedIncomeRowIndex, setFocusedIncomeRowIndex] = useState<number | null>(null);
+
+  /** Parse YYYY-MM from a key string. Returns null if not parseable. */
+  const parseMonthKey = (key: string): string | null => {
+    const match = key.match(/^(\d{4}-\d{2})/);
+    return match ? match[1] : null;
+  };
+
+  /** Chronologically sort merged rows by period (descending). */
+  const sortChronological = (a: MergedRow, b: MergedRow): number => {
+    const aKey = parseMonthKey(a.key) ?? a.key;
+    const bKey = parseMonthKey(b.key) ?? b.key;
+    return bKey.localeCompare(aKey);
+  };
+
+  /** Aggregate income by month key (YYYY-MM). */
+  const aggregateByMonth = useMemo(() => {
+    const map = new Map<string, MergedRow>();
+    for (const row of income) {
+      const m = parseMonthKey(row.key);
+      if (!m) continue;
+      const existing = map.get(m);
+      if (existing) {
+        existing.dividends = String(Number(existing.dividends) + Number(row.dividends));
+        existing.fees = String(Number(existing.fees) + Number(row.fees));
+        existing.realized = String(Number(existing.realized) + Number(row.realized));
+      } else {
+        map.set(m, { key: m, dividends: row.dividends, fees: row.fees, realized: row.realized });
+      }
+    }
+    return Array.from(map.values());
+  }, [income]);
+
+  /** Aggregate realized trades by month from op_date. */
+  const aggregateRealizedByMonth = useMemo(() => {
+    const map = new Map<string, MergedRow>();
+    for (const trade of realized) {
+      const m = parseMonthKey(trade.op_date);
+      if (!m) continue;
+      const existing = map.get(m);
+      if (existing) {
+        existing.realized = String(Number(existing.realized) + Number(trade.realized));
+      } else {
+        map.set(m, { key: m, dividends: "0", fees: "0", realized: trade.realized });
+      }
+    }
+    return Array.from(map.values());
+  }, [realized]);
+
+  /** Merge income and realized data by month for chronological view. */
+  const mergedChronological = useMemo(() => {
+    const map = new Map<string, MergedRow>();
+    for (const row of aggregateByMonth) {
+      map.set(row.key, { ...row });
+    }
+    for (const row of aggregateRealizedByMonth) {
+      const existing = map.get(row.key);
+      if (existing) {
+        existing.realized = String(Number(existing.realized) + Number(row.realized));
+      } else {
+        map.set(row.key, { ...row });
+      }
+    }
+    return Array.from(map.values());
+  }, [aggregateByMonth, aggregateRealizedByMonth]);
+
+  /** Sort merged chronological data descending by period. */
+  const sortedChronological = useMemo(
+    () => [...mergedChronological].sort(sortChronological),
+    [mergedChronological],
+  );
+
+  /** Display key for table rows in chronological mode. */
+  const getChronoKey = (key: string): string => {
+    const m = parseMonthKey(key);
+    return m ? m : key;
+  };
+
+  const [incomeSearchQuery, setIncomeSearchQuery] = useState("");
+  const [realizedSearchQuery, setRealizedSearchQuery] = useState("");
 
   const showIncomeLoading = useDelayedLoading(detailStatus === "loading", {
     hasData: income.length > 0 || realized.length > 0,
@@ -130,11 +217,12 @@ export const IncomePage = () => {
     }
     void dispatch(fetchBrokerSummary({ accountId: brokerId, asOf, currency: displayCurrency }));
     void dispatch(fetchOperationYears({ accountId: brokerId, asOf }));
+    const apiGroup = viewMode === "chronological" ? "month" : group;
     void dispatch(
       fetchIncome({
         accountId: brokerId,
         asOf,
-        group,
+        group: apiGroup,
         year: year === "" ? null : year,
         currency: displayCurrency,
       }),
@@ -147,7 +235,7 @@ export const IncomePage = () => {
         currency: displayCurrency,
       }),
     );
-  }, [asOf, brokerId, dispatch, displayCurrency, group, year]);
+  }, [asOf, brokerId, dispatch, displayCurrency, viewMode, group, year]);
 
   useEffect(() => {
     if (year !== "" && !operationYears.includes(year)) {
@@ -156,18 +244,30 @@ export const IncomePage = () => {
   }, [operationYears, year]);
 
   const dividendChartRows = useMemo(
-    () =>
-      income
+    () => {
+      if (viewMode === "chronological") {
+        return sortedChronological
+          .filter((row) => Number(row.dividends) !== 0)
+          .map((row) => ({ key: getChronoKey(row.key), dividends: Number(row.dividends) }));
+      }
+      return income
         .filter((row) => row.key !== "_fees" && Number(row.dividends) !== 0)
-        .map((row) => ({ key: row.key, dividends: Number(row.dividends) })),
-    [income],
+        .map((row) => ({ key: row.key, dividends: Number(row.dividends) }));
+    },
+    [viewMode, sortedChronological, income],
   );
   const realizedChartRows = useMemo(
-    () =>
-      income
+    () => {
+      if (viewMode === "chronological") {
+        return sortedChronological
+          .filter((row) => Number(row.realized) !== 0)
+          .map((row) => ({ key: getChronoKey(row.key), realized: Number(row.realized) }));
+      }
+      return income
         .filter((row) => row.key !== "_fees" && Number(row.realized) !== 0)
-        .map((row) => ({ key: row.key, realized: Number(row.realized) })),
-    [income],
+        .map((row) => ({ key: row.key, realized: Number(row.realized) }));
+    },
+    [viewMode, sortedChronological, income],
   );
 
   const getIncomeValue = useCallback((row: IncomeItem, key: string) => {
@@ -216,6 +316,60 @@ export const IncomePage = () => {
     handleSort: handleRealizedSort,
   } = useTableSort(realized, getRealizedValue, { key: "date", direction: "desc" });
 
+  // ── Income table search filter ───────────────────────────────
+  const filteredIncomeRows = useMemo(() => {
+    let result = sortedIncome;
+    if (incomeSearchQuery.trim()) {
+      const q = incomeSearchQuery.toLowerCase().trim();
+      result = result.filter(
+        (row) =>
+          row.key.toLowerCase().includes(q) ||
+          (Number(row.dividends) && String(row.dividends).toLowerCase().includes(q)) ||
+          (Number(row.fees) && String(row.fees).toLowerCase().includes(q)) ||
+          (Number(row.realized) && String(row.realized).toLowerCase().includes(q)),
+      );
+    }
+    return result;
+  }, [sortedIncome, incomeSearchQuery]);
+
+  // ── Realized trades table search filter ──────────────────────
+  const filteredRealizedRows = useMemo(() => {
+    let result = sortedRealized;
+    if (realizedSearchQuery.trim()) {
+      const q = realizedSearchQuery.toLowerCase().trim();
+      result = result.filter(
+        (trade) =>
+          trade.op_date.toLowerCase().includes(q) ||
+          trade.ticker.toLowerCase().includes(q) ||
+          String(trade.quantity).toLowerCase().includes(q) ||
+          String(trade.price).toLowerCase().includes(q) ||
+          String(trade.avg_cost).toLowerCase().includes(q) ||
+          String(trade.realized).toLowerCase().includes(q),
+      );
+    }
+    return result;
+  }, [sortedRealized, realizedSearchQuery]);
+
+  // ── Keyboard nav for income table ────────────────────────────
+  const handleIncomeKeyDown = useCallback(
+    (event: React.KeyboardEvent, rowIndex: number) => {
+      const rows = viewMode === "chronological" ? sortedChronological : filteredIncomeRows;
+      if (!rows.length) return;
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        setFocusedIncomeRowIndex((prev) =>
+          prev !== null ? Math.min(prev + 1, rows.length - 1) : rowIndex,
+        );
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        setFocusedIncomeRowIndex((prev) =>
+          prev !== null ? Math.max(prev - 1, 0) : rowIndex,
+        );
+      }
+    },
+    [filteredIncomeRows, sortedChronological, viewMode],
+  );
+
   const {
     page: realizedPage,
     pageSize: realizedPageSize,
@@ -223,8 +377,8 @@ export const IncomePage = () => {
     handlePageChange: handleRealizedPageChange,
     handlePageSizeChange: handleRealizedPageSizeChange,
   } = useClientPagination(
-    sortedRealized,
-    `${brokerId ?? ""}:${asOf}:${year}:${realizedSort?.key ?? ""}:${realizedSort?.direction ?? ""}`,
+    filteredRealizedRows,
+    `${brokerId ?? ""}:${asOf}:${year}:${realizedSort?.key ?? ""}:${realizedSort?.direction ?? ""}:${realizedSearchQuery}`,
   );
 
   const {
@@ -253,11 +407,12 @@ export const IncomePage = () => {
     }
     void dispatch(fetchBrokerSummary({ accountId: brokerId, asOf, currency: displayCurrency }));
     void dispatch(fetchOperationYears({ accountId: brokerId, asOf }));
+    const apiGroup = viewMode === "chronological" ? "month" : group;
     void dispatch(
       fetchIncome({
         accountId: brokerId,
         asOf,
-        group,
+        group: apiGroup,
         year: year === "" ? null : year,
         currency: displayCurrency,
       }),
@@ -286,6 +441,19 @@ export const IncomePage = () => {
         Income
       </Typography>
       <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap alignItems={{ xs: "stretch", sm: "center" }}>
+        <ToggleButtonGroup
+          value={viewMode}
+          exclusive
+          size="small"
+          onChange={(_, next) => {
+            if (next !== null) setViewMode(next);
+          }}
+          sx={{ mb: 1, alignSelf: "stretch" }}
+          data-test-id="income-view-toggle"
+        >
+          <ToggleButton value="instrument">By Instrument</ToggleButton>
+          <ToggleButton value="chronological">Chronological</ToggleButton>
+        </ToggleButtonGroup>
         <FormControl size="small" sx={{ width: { xs: "100%", sm: 220 } }}>
           <InputLabel id="income-year-label" shrink>
             Year
@@ -336,7 +504,7 @@ export const IncomePage = () => {
       >
         <Paper sx={{ p: CHART_PAPER_PADDING, minHeight: { xs: 280, sm: 360 }, overflow: "hidden", maxWidth: "100%", bgcolor: "var(--bg-elevated)" }} elevation={0} data-test-id="chart-income-dividends">
           <SectionHeading gutterBottom>
-            Dividends by {group}
+            Dividends by {viewMode === "chronological" ? "month" : incomeGroupLabel(group)}
           </SectionHeading>
           {showIncomeLoading ? (
             <SkeletonCard variant="chart" height={280} data-test-id="income-dividends-chart-loading" />
@@ -369,7 +537,7 @@ export const IncomePage = () => {
         </Paper>
         <Paper sx={{ p: CHART_PAPER_PADDING, minHeight: { xs: 280, sm: 360 }, overflow: "hidden", maxWidth: "100%", bgcolor: "var(--bg-elevated)" }} elevation={0} data-test-id="chart-income-realized">
           <SectionHeading gutterBottom>
-            Realized P&amp;L by {group}
+            Realized P&amp;L by {viewMode === "chronological" ? "month" : incomeGroupLabel(group)}
           </SectionHeading>
           {showIncomeLoading ? (
             <SkeletonCard variant="chart" height={280} data-test-id="income-realized-chart-loading" />
@@ -416,24 +584,41 @@ export const IncomePage = () => {
       </Box>
 
       <Paper sx={{ p: CHART_PAPER_PADDING, overflow: "hidden", maxWidth: "100%", bgcolor: "var(--bg-elevated)" }} elevation={0}>
-        <TableColumnsHeader
-          title="Income table"
-          columns={INCOME_COLUMNS}
-          visible={incomeCols}
-          onToggle={handleToggleIncomeCol}
-          onReset={handleResetIncomeCols}
-          onShowAll={handleShowAllIncomeCols}
-          testId="income-columns"
-        />
+        <Stack spacing={1.5} sx={{ mb: 2 }}>
+          <TableColumnsHeader
+            title="Income table"
+            columns={INCOME_COLUMNS}
+            visible={incomeCols}
+            onToggle={handleToggleIncomeCol}
+            onReset={handleResetIncomeCols}
+            onShowAll={handleShowAllIncomeCols}
+            testId="income-columns"
+          />
+          <SearchInput
+            value={incomeSearchQuery}
+            onChange={setIncomeSearchQuery}
+            placeholder="Filter by ticker or name..."
+            testId="income-search"
+          />
+        </Stack>
         {showIncomeLoading ? (
           <SkeletonCard variant="table" height={240} data-test-id="income-table-loading" />
         ) : (
         <ScrollableTable minWidth={520} data-test-id="income-table">
-          <TableHead>
+          {/* Keyboard grid container */}
+          <Box
+            role="grid"
+            aria-label="Income summary table"
+            sx={{
+              display: "contents",
+              "& tr:focus-within": { bgcolor: "action.hover" },
+            }}
+          >
+            <TableHead>
             <TableRow>
               {isIncomeColVisible("key") ? (
                 <SortableHeaderCell
-                  label={incomeGroupLabel(group)}
+                  label={viewMode === "chronological" ? "Period" : incomeGroupLabel(group)}
                   sortKey="key"
                   sort={incomeSort}
                   onSort={handleIncomeSort}
@@ -469,7 +654,7 @@ export const IncomePage = () => {
             </TableRow>
           </TableHead>
           <TableBody>
-            {sortedIncome.map((row) => {
+            {(viewMode === "chronological" ? sortedChronological : filteredIncomeRows).map((row, index) => {
               const realizedValue = Number(row.realized);
               const dividendsValue = Number(row.dividends);
               const feesValue = Number(row.fees);
@@ -477,24 +662,26 @@ export const IncomePage = () => {
               const dividendsColor = pnlColor(Number.isFinite(dividendsValue) ? dividendsValue : null);
               const feesColor = pnlColor(Number.isFinite(feesValue) ? feesValue : null);
               return (
-                <TableRow key={row.key}>
+                <TableRow key={row.key} tabIndex={0} role="row" aria-selected={index === focusedIncomeRowIndex} sx={{ transition: "background-color 150ms", ...(index === focusedIncomeRowIndex ? { bgcolor: "action.hover" } : {}) }} onKeyDown={(e) => handleIncomeKeyDown(e, index)}>
                   {isIncomeColVisible("key") ? (
                     <TableCell
                       sx={{
                         color: realizedColor,
                         fontWeight: realizedColor ? 700 : undefined,
-                        cursor: group === "ticker" ? "pointer" : "default",
-                        textDecoration: group === "ticker" ? "underline" : "none",
-                        "&:hover": group === "ticker" ? { opacity: 0.8 } : undefined,
+                        cursor: viewMode === "chronological" || group === "ticker" ? "pointer" : "default",
+                        textDecoration: viewMode === "chronological" || group === "ticker" ? "underline" : "none",
+                        "&:hover": viewMode === "chronological" || group === "ticker" ? { opacity: 0.8 } : undefined,
                       }}
                       data-test-id={`income-key-${row.key}`}
                       onClick={() => {
-                        if (group === "ticker") {
+                        if (viewMode === "chronological") {
+                          navigate(`/operations?month=${encodeURIComponent(row.key)}`);
+                        } else if (group === "ticker") {
                           navigate(`/operations?ticker=${encodeURIComponent(row.key)}`);
                         }
                       }}
                     >
-                      {row.key}
+                      {viewMode === "chronological" ? getChronoKey(row.key) : row.key}
                     </TableCell>
                   ) : null}
                   {isIncomeColVisible("dividends") ? (
@@ -503,7 +690,9 @@ export const IncomePage = () => {
                       sx={{ color: dividendsColor, fontWeight: dividendsColor ? 600 : undefined, fontVariantNumeric: "tabular-nums" }}
                       data-test-id={`income-dividends-${row.key}`}
                     >
-                      {formatDisplay(row.dividends)}
+                      <CopyCell rawValue={Number(row.dividends)} label={`Copy dividends for ${row.key}`}>
+                        {formatDisplay(row.dividends)}
+                      </CopyCell>
                     </TableCell>
                   ) : null}
                   {isIncomeColVisible("fees") ? (
@@ -512,7 +701,9 @@ export const IncomePage = () => {
                       sx={{ color: feesColor, fontWeight: feesColor ? 600 : undefined, fontVariantNumeric: "tabular-nums" }}
                       data-test-id={`income-fees-${row.key}`}
                     >
-                      {formatDisplay(row.fees)}
+                      <CopyCell rawValue={Number(row.fees)} label={`Copy fees for ${row.key}`}>
+                        {formatDisplay(row.fees)}
+                      </CopyCell>
                     </TableCell>
                   ) : null}
                   {isIncomeColVisible("realized") ? (
@@ -521,32 +712,52 @@ export const IncomePage = () => {
                       sx={{ color: realizedColor, fontWeight: realizedColor ? 600 : undefined, fontVariantNumeric: "tabular-nums" }}
                       data-test-id={`income-realized-${row.key}`}
                     >
-                      {formatDisplay(row.realized)}
+                      <CopyCell rawValue={Number(row.realized)} label={`Copy realized for ${row.key}`}>
+                        {formatDisplay(row.realized)}
+                      </CopyCell>
                     </TableCell>
                   ) : null}
                 </TableRow>
               );
             })}
           </TableBody>
+          </Box>
         </ScrollableTable>
         )}
       </Paper>
 
       <Paper sx={{ p: CHART_PAPER_PADDING, overflow: "hidden", maxWidth: "100%", bgcolor: "var(--bg-elevated)" }} elevation={0}>
-        <TableColumnsHeader
-          title="Realized trades"
-          columns={REALIZED_COLUMNS}
-          visible={realizedCols}
-          onToggle={handleToggleRealizedCol}
-          onReset={handleResetRealizedCols}
-          onShowAll={handleShowAllRealizedCols}
-          testId="realized-columns"
-        />
+        <Stack spacing={1.5} sx={{ mb: 2 }}>
+          <TableColumnsHeader
+            title="Realized trades"
+            columns={REALIZED_COLUMNS}
+            visible={realizedCols}
+            onToggle={handleToggleRealizedCol}
+            onReset={handleResetRealizedCols}
+            onShowAll={handleShowAllRealizedCols}
+            testId="realized-columns"
+          />
+          <SearchInput
+            value={realizedSearchQuery}
+            onChange={setRealizedSearchQuery}
+            placeholder="Filter by ticker or date..."
+            testId="realized-search"
+          />
+        </Stack>
         {showIncomeLoading ? (
           <SkeletonCard variant="table" height={240} data-test-id="realized-table-loading" />
         ) : (
         <ScrollableTable minWidth={640} data-test-id="realized-table">
-          <TableHead>
+          {/* Keyboard grid container */}
+          <Box
+            role="grid"
+            aria-label="Realized trades table"
+            sx={{
+              display: "contents",
+              "& tr:focus-within": { bgcolor: "action.hover" },
+            }}
+          >
+            <TableHead>
             <TableRow>
               {isRealizedColVisible("date") ? (
                 <SortableHeaderCell label="Date" sortKey="date" sort={realizedSort} onSort={handleRealizedSort} />
@@ -573,7 +784,7 @@ export const IncomePage = () => {
               const realizedValue = Number(trade.realized);
               const realizedColor = pnlColor(Number.isFinite(realizedValue) ? realizedValue : null);
               return (
-                <TableRow key={`${trade.op_date}-${trade.ticker}-${index}`}>
+                <TableRow key={`${trade.op_date}-${trade.ticker}-${index}`} tabIndex={0} role="row" sx={{ transition: "background-color 150ms" }}>
                   {isRealizedColVisible("date") ? <TableCell>{trade.op_date}</TableCell> : null}
                   {isRealizedColVisible("ticker") ? (
                     <TableCell
@@ -594,13 +805,25 @@ export const IncomePage = () => {
                     </TableCell>
                   ) : null}
                   {isRealizedColVisible("quantity") ? (
-                    <TableCell align="right" sx={{ fontVariantNumeric: "tabular-nums" }}>{trade.quantity}</TableCell>
+                    <TableCell align="right" sx={{ fontVariantNumeric: "tabular-nums" }}>
+                      <CopyCell rawValue={trade.quantity} label={`Copy quantity for ${trade.ticker}`}>
+                        {trade.quantity}
+                      </CopyCell>
+                    </TableCell>
                   ) : null}
                   {isRealizedColVisible("price") ? (
-                    <TableCell align="right" sx={{ fontVariantNumeric: "tabular-nums" }}>{formatDisplay(trade.price)}</TableCell>
+                    <TableCell align="right" sx={{ fontVariantNumeric: "tabular-nums" }}>
+                      <CopyCell rawValue={trade.price} label={`Copy price for ${trade.ticker}`}>
+                        {formatDisplay(trade.price)}
+                      </CopyCell>
+                    </TableCell>
                   ) : null}
                   {isRealizedColVisible("avg_cost") ? (
-                    <TableCell align="right" sx={{ fontVariantNumeric: "tabular-nums" }}>{formatDisplay(trade.avg_cost)}</TableCell>
+                    <TableCell align="right" sx={{ fontVariantNumeric: "tabular-nums" }}>
+                      <CopyCell rawValue={trade.avg_cost} label={`Copy avg cost for ${trade.ticker}`}>
+                        {formatDisplay(trade.avg_cost)}
+                      </CopyCell>
+                    </TableCell>
                   ) : null}
                   {isRealizedColVisible("realized") ? (
                     <TableCell
@@ -608,17 +831,20 @@ export const IncomePage = () => {
                       sx={{ color: realizedColor, fontWeight: realizedColor ? 600 : undefined, fontVariantNumeric: "tabular-nums" }}
                       data-test-id={`realized-trade-${trade.ticker}-${index}`}
                     >
-                      {formatDisplay(trade.realized)}
+                      <CopyCell rawValue={trade.realized} label={`Copy realized for ${trade.ticker}`}>
+                        {formatDisplay(trade.realized)}
+                      </CopyCell>
                     </TableCell>
                   ) : null}
                 </TableRow>
               );
             })}
           </TableBody>
+          </Box>
         </ScrollableTable>
         )}
         <TablePaginationBar
-          count={sortedRealized.length}
+          count={filteredRealizedRows.length}
           page={realizedPage}
           pageSize={realizedPageSize}
           onPageChange={handleRealizedPageChange}

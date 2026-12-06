@@ -59,6 +59,7 @@ import {
   WeightProgressBar,
   PositionInspectorDrawer,
   HideBalancesToggle,
+  CopyCell,
 } from "../components/ui";
 
 // ── Column definitions ─────────────────────────────────────────
@@ -124,6 +125,9 @@ export const PortfolioPage = () => {
   const [chartFilterTicker, setChartFilterTicker] = useState<string | null>(null);
   const [selectedPosition, setSelectedPosition] = useState<Record<string, unknown> | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+
+  // ── Keyboard table navigation ────────────────────────────────
+  const [focusedRowIndex, setFocusedRowIndex] = useState<number | null>(null);
 
   // ── Loading states ───────────────────────────────────────────
   const showSummaryLoading = useDelayedLoading(portfolioStatus === "loading", {
@@ -378,6 +382,29 @@ export const PortfolioPage = () => {
     setDrawerOpen(false);
     setTimeout(() => setSelectedPosition(null), 300);
   }, []);
+
+  // ── Keyboard nav for positions table ─────────────────────────
+  const handlePositionsKeyDown = useCallback(
+    (event: React.KeyboardEvent, rowIndex: number) => {
+      if (!filteredPositions.length) return;
+      const rowCount = filteredPositions.length;
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        setFocusedRowIndex((prev) =>
+          prev !== null ? Math.min(prev + 1, rowCount - 1) : rowIndex,
+        );
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        setFocusedRowIndex((prev) =>
+          prev !== null ? Math.max(prev - 1, 0) : rowIndex,
+        );
+      } else if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        handlePositionClick(filteredPositions[rowIndex]);
+      }
+    },
+    [filteredPositions, handlePositionClick],
+  );
 
   // ── Chart slice click → table filter ─────────────────────────
   const handleChartSliceClick = useCallback((id: string | number) => {
@@ -792,7 +819,16 @@ export const PortfolioPage = () => {
           />
         ) : (
           <ScrollableTable minWidth={960} data-test-id="positions-table">
-            <TableHead>
+            {/* Keyboard grid container */}
+            <Box
+              role="grid"
+              aria-label="Portfolio positions table"
+              sx={{
+                display: "contents",
+                "& tr:focus-within": { bgcolor: "action.hover" },
+              }}
+            >
+              <TableHead>
               <TableRow>
                 {isPositionColVisible("name") && (
                   <SortableHeaderCell label="Name" sortKey="name" sort={positionsSort} onSort={handlePositionsSort} />
@@ -836,7 +872,7 @@ export const PortfolioPage = () => {
               </TableRow>
             </TableHead>
             <TableBody>
-              {filteredPositions.map((position) => {
+              {filteredPositions.map((position, index) => {
                 const pnl = totalPnl(position);
                 const color = pnlColor(pnl);
                 const realizedValue = Number(position.realized);
@@ -845,13 +881,18 @@ export const PortfolioPage = () => {
                 return (
                   <TableRow
                     key={position.ticker}
+                    tabIndex={0}
+                    role="row"
+                    aria-selected={index === focusedRowIndex}
                     sx={{
                       bgcolor: position.missing_price ? "warning.light" : undefined,
                       cursor: "pointer",
                       transition: "background-color 150ms",
                       "&:hover": { bgcolor: "rgba(61, 220, 151, 0.08)" },
+                      ...(index === focusedRowIndex ? { bgcolor: "action.hover" } : {}),
                     }}
                     onClick={() => handlePositionClick(position)}
+                    onKeyDown={(e) => handlePositionsKeyDown(e, index)}
                   >
                     {isPositionColVisible("name") && (
                       <TableCell>{position.name ?? position.lat_name ?? "—"}</TableCell>
@@ -881,16 +922,32 @@ export const PortfolioPage = () => {
                       <TableCell>{position.type_name ?? "—"}</TableCell>
                     )}
                     {isPositionColVisible("quantity") && (
-                      <TableCell align="right">{position.quantity}</TableCell>
+                      <TableCell align="right">
+                        <CopyCell rawValue={position.quantity} label={`Copy quantity for ${position.ticker}`}>
+                          {position.quantity}
+                        </CopyCell>
+                      </TableCell>
                     )}
                     {isPositionColVisible("avg") && (
-                      <TableCell align="right">{formatDisplay(position.average_price)}</TableCell>
+                      <TableCell align="right">
+                        <CopyCell rawValue={position.average_price} label={`Copy avg price for ${position.ticker}`}>
+                          {formatDisplay(position.average_price)}
+                        </CopyCell>
+                      </TableCell>
                     )}
                     {isPositionColVisible("price") && (
-                      <TableCell align="right">{formatDisplay(position.price)}</TableCell>
+                      <TableCell align="right">
+                        <CopyCell rawValue={position.price} label={`Copy price for ${position.ticker}`}>
+                          {formatDisplay(position.price)}
+                        </CopyCell>
+                      </TableCell>
                     )}
                     {isPositionColVisible("mv") && (
-                      <TableCell align="right">{formatDisplay(position.market_value)}</TableCell>
+                      <TableCell align="right">
+                        <CopyCell rawValue={position.market_value} label={`Copy market value for ${position.ticker}`}>
+                          {formatDisplay(position.market_value)}
+                        </CopyCell>
+                      </TableCell>
                     )}
                     {isPositionColVisible("pnl") && (
                       <TableCell
@@ -898,7 +955,9 @@ export const PortfolioPage = () => {
                         sx={{ color, fontWeight: color ? 600 : undefined }}
                         data-test-id={`position-pnl-${position.ticker}`}
                       >
-                        {formatDisplay(pnl)}
+                        <CopyCell rawValue={pnl} label={`Copy P&L for ${position.ticker}`}>
+                          {formatDisplay(pnl)}
+                        </CopyCell>
                       </TableCell>
                     )}
                     {isPositionColVisible("pnlPct") && (
@@ -926,16 +985,23 @@ export const PortfolioPage = () => {
                         sx={{ color: realizedColor, fontWeight: realizedColor ? 600 : undefined }}
                         data-test-id={`position-realized-${position.ticker}`}
                       >
-                        {formatDisplay(position.realized)}
+                        <CopyCell rawValue={position.realized} label={`Copy realized P&L for ${position.ticker}`}>
+                          {formatDisplay(position.realized)}
+                        </CopyCell>
                       </TableCell>
                     )}
                     {isPositionColVisible("dividends") && (
-                      <TableCell align="right">{formatDisplay(position.dividends)}</TableCell>
+                      <TableCell align="right">
+                        <CopyCell rawValue={position.dividends} label={`Copy dividends for ${position.ticker}`}>
+                          {formatDisplay(position.dividends)}
+                        </CopyCell>
+                      </TableCell>
                     )}
                   </TableRow>
                 );
               })}
             </TableBody>
+            </Box>
           </ScrollableTable>
         )}
       </Paper>

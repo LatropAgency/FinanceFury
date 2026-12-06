@@ -62,6 +62,7 @@ import {
 import { EmptyState } from "../components/EmptyState";
 import { PageErrorBanner } from "../components/PageErrorBanner";
 import { SectionHeading } from "../components/ui";
+import { CopyCell } from "../components/ui";
 import { formatDateValidationError, validateDateRange } from "../utils/dateValidation";
 import { formatAmount } from "../utils/currency";
 import { FilterPill, ClearFilterButton } from "../components/ui";
@@ -136,6 +137,9 @@ export const OperationsPage = () => {
   const [drawerOp, setDrawerOp] = useState<Operation | null>(null);
   const [datePreset] = useState<string>("");
 
+  // ── Keyboard table navigation ────────────────────────────────
+  const [focusedOperationsRowIndex, setFocusedOperationsRowIndex] = useState<number | null>(null);
+
   // CSV Export handler
   const handleExportCsv = useCallback(() => {
     const headers = ["Date", "Type", "Ticker", "Quantity", "Price", "Amount", "FX Rate", "Source", "Import", "Comment"];
@@ -172,6 +176,32 @@ export const OperationsPage = () => {
     const link = document.createElement("a");
     link.href = url;
     link.download = `operations_${new Date().toISOString().split("T")[0]}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }, [items, importBatchId, dateFrom, dateTo, searchQuery]);
+
+  const handleExportJson = useCallback(() => {
+    let filtered = items.filter((operation) => {
+      if (importBatchId && operation.import_batch_id !== importBatchId) return false;
+      if (dateFrom && operation.op_date < dateFrom) return false;
+      if (dateTo && operation.op_date > dateTo) return false;
+      return true;
+    });
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      filtered = filtered.filter(
+        (op) =>
+          op.ticker?.toLowerCase().includes(q) ||
+          op.comment?.toLowerCase().includes(q) ||
+          op.id.toLowerCase().includes(q),
+      );
+    }
+    const jsonContent = JSON.stringify(filtered, null, 2);
+    const blob = new Blob([jsonContent], { type: "application/json;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `operations_${new Date().toISOString().split("T")[0]}.json`;
     link.click();
     URL.revokeObjectURL(url);
   }, [items, importBatchId, dateFrom, dateTo, searchQuery]);
@@ -509,6 +539,28 @@ export const OperationsPage = () => {
     event.preventDefault();
     handleToggleImportFilter(batch);
   };
+
+  // ── Keyboard nav for operations table ────────────────────────
+  const handleOperationsKeyDown = useCallback(
+    (event: React.KeyboardEvent, rowIndex: number) => {
+      if (!pagedOperations.length) return;
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        setFocusedOperationsRowIndex((prev) =>
+          prev !== null ? Math.min(prev + 1, pagedOperations.length - 1) : rowIndex,
+        );
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        setFocusedOperationsRowIndex((prev) =>
+          prev !== null ? Math.max(prev - 1, 0) : rowIndex,
+        );
+      } else if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        setDrawerOp(pagedOperations[rowIndex]);
+      }
+    },
+    [pagedOperations],
+  );
 
   const operationCountLabel = (() => {
     if (showOperationsLoading) {
@@ -874,6 +926,15 @@ export const OperationsPage = () => {
             >
               Export CSV
             </Button>
+            <Button
+              size="small"
+              variant="outlined"
+              onClick={handleExportJson}
+              sx={{ bgcolor: "white/[0.04]", "&:hover": { bgcolor: "white/[0.08]" } }}
+              data-test-id="btn-export-json"
+            >
+              Export JSON
+            </Button>
             <ColumnVisibilityMenu
               columns={OPERATIONS_COLUMNS}
               visible={operationCols}
@@ -905,16 +966,25 @@ export const OperationsPage = () => {
         <Stack spacing={2} sx={{ p: 2, overflow: "auto" }}>
           {drawerOp && (
             <>
-              {/* UUID */}
+              {/* UUID with 1-click copy */}
               <Stack direction="row" alignItems="center" justifyContent="space-between">
                 <Typography variant="subtitle2" color="text.secondary">ID</Typography>
                 <Stack direction="row" alignItems="center" spacing={0.5}>
-                  <Typography variant="body2" fontFamily="monospace" sx={{ fontSize: "0.85rem" }}>
-                    {drawerOp.id}
-                  </Typography>
-                  <IconButton size="small" onClick={() => navigator.clipboard.writeText(drawerOp.id)}>
-                    <ContentCopyIcon fontSize="small" />
-                  </IconButton>
+                  <Tooltip title="Copy to clipboard">
+                    <Typography
+                      variant="body2"
+                      fontFamily="monospace"
+                      sx={{ fontSize: "0.85rem", cursor: "pointer", "&:hover": { color: "primary.main" } }}
+                      onClick={() => navigator.clipboard.writeText(drawerOp.id)}
+                    >
+                      {drawerOp.id}
+                    </Typography>
+                  </Tooltip>
+                  <Tooltip title="Copy">
+                    <IconButton size="small" onClick={() => navigator.clipboard.writeText(drawerOp.id)}>
+                      <ContentCopyIcon fontSize="small" />
+                    </IconButton>
+                  </Tooltip>
                 </Stack>
               </Stack>
 
@@ -948,35 +1018,135 @@ export const OperationsPage = () => {
                 </Stack>
               )}
 
-              {/* Amount + FX */}
+              {/* Amount + Currency */}
               <Stack direction="row" alignItems="center" justifyContent="space-between">
                 <Typography variant="subtitle2" color="text.secondary">Amount</Typography>
                 <Typography variant="body2" align="right" className="tabular-nums" sx={{ fontWeight: 600 }}>
                   {formatDisplay(drawerOp.amount)}
                 </Typography>
               </Stack>
-              {drawerOp.fx_rate && (
+              {drawerOp.currency && (
                 <Stack direction="row" alignItems="center" justifyContent="space-between">
-                  <Typography variant="subtitle2" color="text.secondary">FX Rate</Typography>
-                  <Typography variant="body2" className="tabular-nums">{drawerOp.fx_rate}</Typography>
+                  <Typography variant="subtitle2" color="text.secondary">Currency</Typography>
+                  <Chip size="small" label={drawerOp.currency} />
                 </Stack>
               )}
 
-              {/* Comment */}
+              {/* Raw FX conversion math */}
+              {drawerOp.fx_rate && drawerOp.amount && (
+                <Stack direction="row" alignItems="center" justifyContent="space-between">
+                  <Typography variant="subtitle2" color="text.secondary">FX Conversion</Typography>
+                  <Typography variant="body2" className="tabular-nums" sx={{ fontSize: "0.85rem", color: "text.secondary" }}>
+                    {(() => {
+                      const isRub = drawerOp.currency === "RUB";
+                      if (isRub) {
+                        const rubAmount = Number(drawerOp.amount);
+                        const rate = Number(drawerOp.fx_rate);
+                        if (!Number.isNaN(rubAmount) && !Number.isNaN(rate) && rate > 0) {
+                          const usd = rubAmount / rate;
+                          return `${formatAmount(rubAmount)} ₽ → ${formatAmount(usd)} $ (rate: ${rate})`;
+                        }
+                      } else if (drawerOp.currency === "USD") {
+                        const usdAmount = Number(drawerOp.amount);
+                        const rate = Number(drawerOp.fx_rate);
+                        if (!Number.isNaN(usdAmount) && !Number.isNaN(rate) && rate > 0) {
+                          const rub = usdAmount * rate;
+                          return `${formatAmount(usdAmount)} $ → ${formatAmount(rub)} ₽ (rate: ${rate})`;
+                        }
+                      }
+                      return null;
+                    })()}
+                  </Typography>
+                </Stack>
+              )}
+
+              {/* Comment — full un-truncated text, scrollable if long */}
               {drawerOp.comment && (
                 <Stack>
                   <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>Comment</Typography>
-                  <Typography variant="body2" sx={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+                  <Typography
+                    variant="body2"
+                    sx={{
+                      whiteSpace: "pre-wrap",
+                      wordBreak: "break-word",
+                      maxHeight: 200,
+                      overflowY: "auto",
+                      pr: 1,
+                    }}
+                  >
                     {drawerOp.comment}
                   </Typography>
                 </Stack>
               )}
 
-              {/* Import Metadata */}
-              {drawerOp.import_filename && (
+              {/* Import batch metadata */}
+              {drawerOp.import_batch_id && (
                 <Stack>
-                  <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>Import</Typography>
-                  <Typography variant="body2">{drawerOp.import_filename}</Typography>
+                  <Divider sx={{ my: 0.5 }} />
+                  <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>Import Batch</Typography>
+                  <Stack spacing={0.75}>
+                    {drawerOp.import_filename && (
+                      <Stack direction="row" alignItems="center" justifyContent="space-between">
+                        <Typography variant="body2" color="text.secondary" sx={{ fontSize: "0.8rem" }}>File</Typography>
+                        <Tooltip title="Copy filename" arrow>
+                          <Typography
+                            variant="body2"
+                            fontFamily="monospace"
+                            sx={{ fontSize: "0.8rem", cursor: "pointer", "&:hover": { color: "primary.main" } }}
+                            onClick={() => navigator.clipboard.writeText(drawerOp.import_filename!)}
+                          >
+                            {drawerOp.import_filename}
+                          </Typography>
+                        </Tooltip>
+                      </Stack>
+                    )}
+                    {/* Look up the full batch from imports list for metadata */}
+                    {(() => {
+                      const batch = drawerOp.import_batch_id
+                        ? imports.find((b) => b.id === drawerOp.import_batch_id) ?? null
+                        : null;
+                      if (!batch) return null;
+                      return (
+                        <>
+                          <Stack direction="row" alignItems="center" justifyContent="space-between">
+                            <Typography variant="body2" color="text.secondary" sx={{ fontSize: "0.8rem" }}>Imported</Typography>
+                            <Typography variant="body2" className="tabular-nums" sx={{ fontSize: "0.85rem" }}>
+                              {new Date(batch.created_at).toLocaleString()}
+                            </Typography>
+                          </Stack>
+                          <Stack direction="row" alignItems="center" justifyContent="space-between">
+                            <Typography variant="body2" color="text.secondary" sx={{ fontSize: "0.8rem" }}>Status</Typography>
+                            {batch.reverted_at ? (
+                              <Chip label="Reverted" size="small" color="default" />
+                            ) : batch.rows_failed ? (
+                              <Chip label={`Completed (${batch.rows_failed} failed)`} size="small" color="warning" />
+                            ) : (
+                              <Chip label="Active" size="small" color="success" />
+                            )}
+                          </Stack>
+                          <Stack direction="row" alignItems="center" justifyContent="space-between">
+                            <Typography variant="body2" color="text.secondary" sx={{ fontSize: "0.8rem" }}>Linked operations</Typography>
+                            <Chip label={`${batch.linked_operations}`} size="small" />
+                          </Stack>
+                          <Divider sx={{ my: 0.5 }} />
+                          <Stack direction="row" alignItems="center" justifyContent="space-between">
+                            <Typography variant="body2" color="text.secondary" sx={{ fontSize: "0.8rem" }}>Rows inserted</Typography>
+                            <Chip label={batch.rows_inserted} size="small" color="success" />
+                          </Stack>
+                          <Stack direction="row" alignItems="center" justifyContent="space-between">
+                            <Typography variant="body2" color="text.secondary" sx={{ fontSize: "0.8rem" }}>Rows skipped</Typography>
+                            <Chip label={batch.rows_skipped} size="small" />
+                          </Stack>
+                          {batch.rows_failed ? (
+                            <Stack direction="row" alignItems="center" justifyContent="space-between">
+                              <Typography variant="body2" color="text.secondary" sx={{ fontSize: "0.8rem" }}>Rows failed</Typography>
+                              <Chip label={batch.rows_failed} size="small" color="error" />
+                            </Stack>
+                          ) : null}
+                        </>
+                      );
+                    })()}
+                  </Stack>
                 </Stack>
               )}
 
@@ -1010,7 +1180,16 @@ export const OperationsPage = () => {
       ) : (
       <Paper sx={{ p: CHART_PAPER_PADDING, overflow: "hidden", maxWidth: "100%", bgcolor: "var(--bg-elevated)" }} elevation={0}>
       <ScrollableTable minWidth={900} data-test-id="operations-table">
-        <TableHead>
+        {/* Keyboard grid container */}
+        <Box
+          role="grid"
+          aria-label="Operations table"
+          sx={{
+            display: "contents",
+            "& tr:focus-within": { bgcolor: "action.hover" },
+          }}
+        >
+          <TableHead>
           <TableRow>
             {isOpColVisible("date") ? (
               <SortableHeaderCell label="Date" sortKey="date" sort={operationsSort} onSort={handleOperationsSort} />
@@ -1070,11 +1249,15 @@ export const OperationsPage = () => {
               </TableCell>
             </TableRow>
           ) : null}
-          {pagedOperations.map((op) => (
+          {pagedOperations.map((op, index) => (
             <TableRow
               key={op.id}
+              tabIndex={0}
+              role="row"
+              aria-selected={index === focusedOperationsRowIndex}
               onClick={() => setDrawerOp(op)}
-              sx={{ cursor: "pointer", "&:hover": { bgcolor: "action.hover" } }}
+              onKeyDown={(e) => handleOperationsKeyDown(e, index)}
+              sx={{ cursor: "pointer", "&:hover": { bgcolor: "action.hover" }, ...(index === focusedOperationsRowIndex ? { bgcolor: "action.hover" } : {}) }}
             >
               {isOpColVisible("date") ? <TableCell>{op.op_date}</TableCell> : null}
               {isOpColVisible("type") ? (
@@ -1103,9 +1286,27 @@ export const OperationsPage = () => {
                   {op.ticker ?? ""}
                 </TableCell>
               ) : null}
-              {isOpColVisible("quantity") ? <TableCell align="right" sx={{ fontVariantNumeric: "tabular-nums" }}>{op.quantity ?? ""}</TableCell> : null}
-              {isOpColVisible("price") ? <TableCell align="right" sx={{ fontVariantNumeric: "tabular-nums" }}>{formatDisplay(op.price)}</TableCell> : null}
-              {isOpColVisible("amount") ? <TableCell align="right" sx={{ fontVariantNumeric: "tabular-nums" }}>{formatDisplay(op.amount)}</TableCell> : null}
+              {isOpColVisible("quantity") ? (
+                <TableCell align="right" sx={{ fontVariantNumeric: "tabular-nums" }}>
+                  <CopyCell rawValue={String(op.quantity ?? "")} label={`Copy quantity for ${op.ticker}`}>
+                    {op.quantity ?? ""}
+                  </CopyCell>
+                </TableCell>
+              ) : null}
+              {isOpColVisible("price") ? (
+                <TableCell align="right" sx={{ fontVariantNumeric: "tabular-nums" }}>
+                  <CopyCell rawValue={String(op.price)} label={`Copy price for ${op.ticker}`}>
+                    {formatDisplay(op.price)}
+                  </CopyCell>
+                </TableCell>
+              ) : null}
+              {isOpColVisible("amount") ? (
+                <TableCell align="right" sx={{ fontVariantNumeric: "tabular-nums" }}>
+                  <CopyCell rawValue={String(op.amount)} label={`Copy amount for ${op.ticker}`}>
+                    {formatDisplay(op.amount)}
+                  </CopyCell>
+                </TableCell>
+              ) : null}
               {isOpColVisible("source") ? <TableCell>{op.source}</TableCell> : null}
               {isOpColVisible("import") ? (
                 <TableCell>
@@ -1167,6 +1368,7 @@ export const OperationsPage = () => {
             </TableRow>
           ))}
         </TableBody>
+      </Box>
       </ScrollableTable>
       </Paper>
       )}

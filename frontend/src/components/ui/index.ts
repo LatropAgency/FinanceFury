@@ -6,6 +6,7 @@ export { AssetTypePill } from "./AssetTypePills";
 export { WeightProgressBar } from "./WeightProgressBar";
 export { PositionInspectorDrawer } from "./PositionInspectorDrawer";
 export { ClickToCopyCell } from "./ClickToCopyCell";
+export { CopyCell } from "./CopyCell";
 export { SectionHeading } from "./SectionHeading";
 export { HideBalancesToggle } from "./HideBalancesToggle";
 export { CommandPalette } from "./CommandPalette";
