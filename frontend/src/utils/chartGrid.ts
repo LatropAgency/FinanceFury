@@ -1,7 +1,7 @@
 import type { LineChartProps } from "@mui/x-charts/LineChart";
 
-/** Minimal grid — subtle vertical lines only, no horizontal clutter. */
+/** Subtle horizontal gridlines; vertical lines disabled. */
 export const lineChartHorizontalGrid: LineChartProps["grid"] = {
-  horizontal: false,
-  vertical: true,
+  horizontal: true,
+  vertical: false,
 };

@@ -450,7 +450,7 @@ export const AppLayout = () => {
         }}
       >
         <Box sx={{ height: headerBottomOffset }} aria-hidden />
-        <Box sx={{ width: "100%", minWidth: 0, maxWidth: "100%" }}>
+        <Box sx={{ width: "100%", mx: "auto", minWidth: 0, maxWidth: { lg: 1280 } }}>
           <Outlet />
         </Box>
       </Box>

@@ -61,6 +61,10 @@ const createSharedComponents = (mode: PaletteMode) => ({
         background: ${mode === "light" ? "rgba(15, 110, 86, 0.2)" : "rgba(255, 255, 255, 0.15)"};
         color: var(--text-primary);
       }
+      /* Subtle horizontal gridlines on line charts */
+      .MuiChartsGrid-horizontalLine line {
+        stroke: rgba(255, 255, 255, 0.04);
+      }
     `,
   },
 });

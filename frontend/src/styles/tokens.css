@@ -73,3 +73,8 @@
   --radius-pill: 9999px;
   --transition-fast: 150ms cubic-bezier(0.2, 0, 0, 1);
 }
+
+/* ── Utility classes ────────────────────────────────────── */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
