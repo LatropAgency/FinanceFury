@@ -1,5 +1,9 @@
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
+import SearchIcon from "@mui/icons-material/Search";
+import FileDownloadIcon from "@mui/icons-material/FileDownload";
+import CloseIcon from "@mui/icons-material/Close";
+import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import {
   Alert,
   Box,
@@ -8,8 +12,11 @@ import {
   DialogContent,
   Chip,
   DialogTitle,
+  Drawer,
+  Divider,
   FormControl,
   IconButton,
+  InputAdornment,
   InputLabel,
   MenuItem,
   Select,
@@ -21,8 +28,8 @@ import {
   TextField,
   Tooltip,
   Typography,
+  useTheme,
 } from "@mui/material";
-import { useTheme } from "@mui/material/styles";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useNavigate } from "react-router-dom";
@@ -124,6 +131,49 @@ export const OperationsPage = () => {
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [importBatchId, setImportBatchId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [drawerOp, setDrawerOp] = useState<Operation | null>(null);
+  const [datePreset] = useState<string>("");
+
+  // CSV Export handler
+  const handleExportCsv = useCallback(() => {
+    const headers = ["Date", "Type", "Ticker", "Quantity", "Price", "Amount", "FX Rate", "Source", "Import", "Comment"];
+    let filtered = items.filter((operation) => {
+      if (importBatchId && operation.import_batch_id !== importBatchId) return false;
+      if (dateFrom && operation.op_date < dateFrom) return false;
+      if (dateTo && operation.op_date > dateTo) return false;
+      return true;
+    });
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      filtered = filtered.filter(
+        (op) =>
+          op.ticker?.toLowerCase().includes(q) ||
+          op.comment?.toLowerCase().includes(q) ||
+          op.id.toLowerCase().includes(q),
+      );
+    }
+    const rows = filtered.map((op) => [
+      op.op_date,
+      op.type,
+      op.ticker ?? "",
+      op.quantity ?? "",
+      op.price ?? "",
+      op.amount ?? "",
+      op.fx_rate ?? "",
+      op.source ?? "",
+      op.import_filename ?? "",
+      (op.comment ?? "").replace(/"/g, '""'), // escape quotes for CSV
+    ]);
+    const csvContent = [headers.join(","), ...rows.map((r) => r.map((c) => `"${c}"`).join(","))].join("\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `operations_${new Date().toISOString().split("T")[0]}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }, [items, importBatchId, dateFrom, dateTo, searchQuery]);
   const operationsAnchorRef = useRef<HTMLDivElement>(null);
   const [form, setForm] = useState({
     type: "buy" as OperationType,
@@ -341,7 +391,7 @@ export const OperationsPage = () => {
     if (dateRangeInvalid) {
       return [];
     }
-    return items.filter((operation) => {
+    let filtered = items.filter((operation) => {
       if (importBatchId && operation.import_batch_id !== importBatchId) {
         return false;
       }
@@ -353,7 +403,26 @@ export const OperationsPage = () => {
       }
       return true;
     });
-  }, [dateFrom, dateRangeInvalid, dateTo, importBatchId, items]);
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      filtered = filtered.filter(
+        (op) =>
+          op.ticker?.toLowerCase().includes(q) ||
+          op.comment?.toLowerCase().includes(q) ||
+          op.id.toLowerCase().includes(q),
+      );
+    }
+    return filtered;
+  }, [dateFrom, dateRangeInvalid, dateTo, importBatchId, items, searchQuery]);
+
+  const summaryData = useMemo(() => {
+    const count = operationsForTable.length;
+    const netCashflow = operationsForTable.reduce(
+      (sum, op) => sum + Number(op.type === "deposit" || op.type === "dividend" ? op.amount : -op.amount),
+      0,
+    );
+    return { count, netCashflow };
+  }, [operationsForTable]);
 
   const {
     sortedRows: sortedOperations,
@@ -597,80 +666,304 @@ export const OperationsPage = () => {
 
       <Stack
         ref={operationsAnchorRef}
-        direction="row"
-        spacing={1}
+        direction="column"
+        spacing={1.5}
         alignItems={{ xs: "stretch", sm: "center" }}
         flexWrap="wrap"
         useFlexGap
+        sx={{ mb: 2 }}
       >
-        <FormControl size="small" sx={{ width: { xs: "100%", sm: 220 } }}>
-          <InputLabel id="type-filter-label">Type</InputLabel>
-          <Select
-            labelId="type-filter-label"
-            label="Type"
-            value={typeFilter}
-            onChange={(event) => {
-              setTypeFilter(event.target.value as OperationType | "");
+        {/* Search + Type Pills Row */}
+        <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
+          <TextField
+            placeholder="Search tickers, comments, or IDs…"
+            size="small"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            InputProps={{
+              startAdornment: (
+                <InputAdornment position="start">
+                  <SearchIcon fontSize="small" sx={{ color: "text.secondary" }} />
+                </InputAdornment>
+              ),
+              endAdornment: searchQuery ? (
+                <InputAdornment position="end">
+                  <IconButton size="small" onClick={() => setSearchQuery("")} edge="end">
+                    <CloseIcon fontSize="small" />
+                  </IconButton>
+                </InputAdornment>
+              ) : undefined,
             }}
-          >
-            <MenuItem value="">All</MenuItem>
-            {operationTypes.map((type) => (
-              <MenuItem key={type} value={type}>
-                {type}
-              </MenuItem>
-            ))}
-          </Select>
-        </FormControl>
-        <TextField
-          label="From"
-          type="date"
-          size="small"
-          value={dateFrom}
-          onChange={handleDateFromChange}
-          InputLabelProps={{ shrink: true }}
-          error={dateRangeInvalid}
-          sx={{ width: { xs: "100%", sm: "auto" } }}
-          data-test-id="operations-filter-from"
-        />
-        <TextField
-          label="To"
-          type="date"
-          size="small"
-          value={dateTo}
-          onChange={handleDateToChange}
-          InputLabelProps={{ shrink: true }}
-          error={dateRangeInvalid}
-          helperText={dateRangeError}
-          sx={{ width: { xs: "100%", sm: "auto" } }}
-          data-test-id="operations-filter-to"
-        />
-        {dateFilterActive ? (
-          <Button size="small" onClick={handleClearDateFilter} data-test-id="btn-clear-operation-dates">
-            Clear dates
-          </Button>
-        ) : null}
-        {importBatch ? (
-          <Chip
-            label={`Import: ${importBatch.filename}`}
-            onDelete={handleClearImportFilter}
-            data-test-id="import-filter-chip"
+            sx={{ minWidth: { xs: "100%", sm: 280 } }}
+            data-test-id="operations-search"
           />
-        ) : null}
+          <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap">
+            {["All", "buy", "sell", "deposit", "withdrawal", "dividend", "fee", "tax"].map((t) => (
+              <Chip
+                key={t}
+                label={t === "All" ? "All" : t.charAt(0).toUpperCase() + t.slice(1)}
+                size="small"
+                onClick={() => setTypeFilter(t === "All" ? "" : t as OperationType)}
+                sx={{
+                  cursor: "pointer",
+                  border: "1px solid",
+                  borderColor: typeFilter === (t === "All" ? "" : t) ? "primary.main" : "transparent",
+                  bgcolor: typeFilter === (t === "All" ? "" : t) ? "primary.light" : "transparent",
+                  color: typeFilter === (t === "All" ? "" : t) ? "primary.contrastText" : "text.secondary",
+                  "&:hover": {
+                    bgcolor: typeFilter === (t === "All" ? "" : t) ? "primary.main" : "action.hover",
+                    borderColor: typeFilter === (t === "All" ? "" : t) ? "primary.main" : "divider",
+                  },
+                }}
+                data-test-id={`type-pill-${t.toLowerCase()}`}
+              />
+            ))}
+          </Stack>
+        </Stack>
+
+        {/* Date Presets + Manual Dates Row */}
+        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+          <Typography variant="caption" sx={{ color: "text.secondary", fontWeight: 500 }}>Date:</Typography>
+          {[
+            { label: "7D", days: 7 },
+            { label: "30D", days: 30 },
+            { label: "YTD", isYtd: true },
+            { label: "All", clear: true },
+          ].map((preset) => (
+            <Button
+              key={preset.label}
+              size="small"
+              variant={datePreset === preset.label ? "contained" : "outlined"}
+              onClick={() => {
+                if (preset.clear) {
+                  setDateFrom("");
+                  setDateTo("");
+                } else if (preset.isYtd) {
+                  const now = new Date();
+                  const ytdStart = new Date(now.getFullYear(), 0, 1);
+                  setDateFrom(ytdStart.toISOString().split("T")[0]);
+                  setDateTo(now.toISOString().split("T")[0]);
+                } else {
+                  const now = new Date();
+                  const from = new Date(now.getTime() - (preset.days ?? 0) * 86400000);
+                  setDateFrom(from.toISOString().split("T")[0]);
+                  setDateTo(now.toISOString().split("T")[0]);
+                }
+              }}
+              sx={{ minWidth: 48 }}
+              data-test-id={`date-preset-${preset.label.toLowerCase()}`}
+            >
+              {preset.label}
+            </Button>
+          ))}
+          <TextField
+            label="From"
+            type="date"
+            size="small"
+            value={dateFrom}
+            onChange={handleDateFromChange}
+            InputLabelProps={{ shrink: true }}
+            error={dateRangeInvalid}
+            sx={{ width: { xs: "100%", sm: 140 } }}
+            data-test-id="operations-filter-from"
+          />
+          <TextField
+            label="To"
+            type="date"
+            size="small"
+            value={dateTo}
+            onChange={handleDateToChange}
+            InputLabelProps={{ shrink: true }}
+            error={dateRangeInvalid}
+            helperText={dateRangeError}
+            sx={{ width: { xs: "100%", sm: 140 } }}
+            data-test-id="operations-filter-to"
+          />
+          {dateFilterActive ? (
+            <Button size="small" onClick={handleClearDateFilter} data-test-id="btn-clear-operation-dates">
+              Clear dates
+            </Button>
+          ) : null}
+          {importBatch ? (
+            <Chip
+              label={`Import: ${importBatch.filename}`}
+              onDelete={handleClearImportFilter}
+              data-test-id="import-filter-chip"
+            />
+          ) : null}
+        </Stack>
+
+        {/* Live Summary Bar */}
+        {(searchQuery || typeFilter || dateFilterActive || importBatch) && (
+          <Stack direction="row" spacing={2} alignItems="center" sx={{ pt: 0.5 }}>
+            <Typography variant="body2" color="text.secondary" data-test-id="operations-summary">
+              Showing {summaryData.count} operations
+            </Typography>
+            <Typography variant="body2" color="text.secondary">
+              Net cashflow:{" "}
+              <span style={{ color: summaryData.netCashflow >= 0 ? "success.main" : "error.main", fontWeight: 600 }}>
+                {summaryData.netCashflow >= 0 ? "+" : ""}${formatAmount(summaryData.netCashflow)}
+              </span>
+            </Typography>
+          </Stack>
+        )}
+
+        {/* Actions Row */}
+        <Stack direction="row" alignItems="center" justifyContent="space-between">
+          <Typography variant="body2" color="text.secondary" data-test-id="operations-count">
+            {operationCountLabel}
+          </Typography>
+          <Stack direction="row" spacing={1} alignItems="center">
+            {(searchQuery || typeFilter || dateFilterActive || importBatch) && (
+              <Button
+                size="small"
+                variant="outlined"
+                onClick={() => {
+                  setSearchQuery("");
+                  setTypeFilter("");
+                  setDateFrom("");
+                  setDateTo("");
+                  handleClearImportFilter();
+                }}
+                data-test-id="btn-clear-all-filters"
+              >
+                Clear All
+              </Button>
+            )}
+            <Button
+              size="small"
+              startIcon={<FileDownloadIcon fontSize="small" />}
+              onClick={handleExportCsv}
+              data-test-id="btn-export-csv"
+            >
+              Export CSV
+            </Button>
+            <ColumnVisibilityMenu
+              columns={OPERATIONS_COLUMNS}
+              visible={operationCols}
+              onToggle={handleToggleOpCol}
+              onReset={handleResetOpCols}
+              onShowAll={handleShowAllOpCols}
+              testId="operations-columns"
+            />
+          </Stack>
+        </Stack>
       </Stack>
 
-      <Stack direction="row" alignItems="center" justifyContent="space-between">
-        <Typography variant="body2" color="text.secondary" data-test-id="operations-count">
-          {operationCountLabel}
-        </Typography>
-        <ColumnVisibilityMenu
-          columns={OPERATIONS_COLUMNS}
-          visible={operationCols}
-          onToggle={handleToggleOpCol}
-          onReset={handleResetOpCols}
-          onShowAll={handleShowAllOpCols}
-          testId="operations-columns"
-        />
-      </Stack>
+      {/* Detail Drawer */}
+      <Drawer
+        anchor="right"
+        open={!!drawerOp}
+        onClose={() => setDrawerOp(null)}
+        sx={{
+          "& .MuiDrawer-paper": { width: 400, minWidth: 320 },
+        }}
+      >
+        <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ p: 2 }}>
+          <Typography variant="h6" component="h2">Operation Details</Typography>
+          <IconButton onClick={() => setDrawerOp(null)} edge="end">
+            <CloseIcon />
+          </IconButton>
+        </Stack>
+        <Divider />
+        <Stack spacing={2} sx={{ p: 2, overflow: "auto" }}>
+          {drawerOp && (
+            <>
+              {/* UUID */}
+              <Stack direction="row" alignItems="center" justifyContent="space-between">
+                <Typography variant="subtitle2" color="text.secondary">ID</Typography>
+                <Stack direction="row" alignItems="center" spacing={0.5}>
+                  <Typography variant="body2" fontFamily="monospace" sx={{ fontSize: "0.85rem" }}>
+                    {drawerOp.id}
+                  </Typography>
+                  <IconButton size="small" onClick={() => navigator.clipboard.writeText(drawerOp.id)}>
+                    <ContentCopyIcon fontSize="small" />
+                  </IconButton>
+                </Stack>
+              </Stack>
+
+              {/* Type + Date */}
+              <Stack direction="row" alignItems="center" justifyContent="space-between">
+                <Typography variant="subtitle2" color="text.secondary">Type</Typography>
+                <Typography
+                  variant="body2"
+                  sx={{
+                    fontWeight: 600,
+                    color: operationTypeColor(drawerOp.type, theme.palette.mode),
+                    textTransform: "capitalize",
+                  }}
+                >
+                  {drawerOp.type}
+                </Typography>
+              </Stack>
+              <Stack direction="row" alignItems="center" justifyContent="space-between">
+                <Typography variant="subtitle2" color="text.secondary">Date</Typography>
+                <Typography variant="body2">{drawerOp.op_date}</Typography>
+              </Stack>
+
+              {/* Ticker */}
+              {drawerOp.ticker && (
+                <Stack direction="row" alignItems="center" justifyContent="space-between">
+                  <Typography variant="subtitle2" color="text.secondary">Ticker</Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 600, color: "primary.main" }}>
+                    {drawerOp.ticker}
+                  </Typography>
+                </Stack>
+              )}
+
+              {/* Quantity + Price */}
+              {(drawerOp.quantity || drawerOp.price) && (
+                <Stack direction="row" alignItems="center" justifyContent="space-between">
+                  <Typography variant="subtitle2" color="text.secondary">Quantity × Price</Typography>
+                  <Typography variant="body2" className="tabular-nums">
+                    {drawerOp.quantity ?? "—"} × {formatDisplay(drawerOp.price)}
+                  </Typography>
+                </Stack>
+              )}
+
+              {/* Amount + FX */}
+              <Stack direction="row" alignItems="center" justifyContent="space-between">
+                <Typography variant="subtitle2" color="text.secondary">Amount</Typography>
+                <Typography variant="body2" align="right" className="tabular-nums" sx={{ fontWeight: 600 }}>
+                  {formatDisplay(drawerOp.amount)}
+                </Typography>
+              </Stack>
+              {drawerOp.fx_rate && (
+                <Stack direction="row" alignItems="center" justifyContent="space-between">
+                  <Typography variant="subtitle2" color="text.secondary">FX Rate</Typography>
+                  <Typography variant="body2" className="tabular-nums">{drawerOp.fx_rate}</Typography>
+                </Stack>
+              )}
+
+              {/* Comment */}
+              {drawerOp.comment && (
+                <Stack>
+                  <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>Comment</Typography>
+                  <Typography variant="body2" sx={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+                    {drawerOp.comment}
+                  </Typography>
+                </Stack>
+              )}
+
+              {/* Import Metadata */}
+              {drawerOp.import_filename && (
+                <Stack>
+                  <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>Import</Typography>
+                  <Typography variant="body2">{drawerOp.import_filename}</Typography>
+                </Stack>
+              )}
+
+              {/* Source */}
+              {drawerOp.source && (
+                <Stack direction="row" alignItems="center" justifyContent="space-between">
+                  <Typography variant="subtitle2" color="text.secondary">Source</Typography>
+                  <Typography variant="body2">{drawerOp.source}</Typography>
+                </Stack>
+              )}
+            </>
+          )}
+        </Stack>
+      </Drawer>
 
       {showOperationsLoading ? (
         <SkeletonCard variant="table" height={320} data-test-id="operations-table-loading" />
@@ -750,7 +1043,11 @@ export const OperationsPage = () => {
             </TableRow>
           ) : null}
           {pagedOperations.map((op) => (
-            <TableRow key={op.id}>
+            <TableRow
+              key={op.id}
+              onClick={() => setDrawerOp(op)}
+              sx={{ cursor: "pointer", "&:hover": { bgcolor: "action.hover" } }}
+            >
               {isOpColVisible("date") ? <TableCell>{op.op_date}</TableCell> : null}
               {isOpColVisible("type") ? (
                 <TableCell
@@ -770,7 +1067,8 @@ export const OperationsPage = () => {
                     textDecoration: op.ticker ? "underline" : "none",
                     "&:hover": op.ticker ? { opacity: 0.8 } : undefined,
                   }}
-                  onClick={() => {
+                  onClick={(e) => {
+                    e.stopPropagation();
                     if (op.ticker) {
                       navigate(`?ticker=${encodeURIComponent(op.ticker)}`, { replace: true });
                     }
@@ -792,7 +1090,7 @@ export const OperationsPage = () => {
                     <IconButton
                       size="small"
                       aria-label={`Edit ${op.type} ${op.op_date}`}
-                      onClick={() => handleOpenEdit(op)}
+                      onClick={(e) => { e.stopPropagation(); handleOpenEdit(op); }}
                       data-test-id={`btn-edit-operation-${op.id}`}
                     >
                       <EditOutlinedIcon fontSize="small" />
@@ -802,7 +1100,7 @@ export const OperationsPage = () => {
                     <IconButton
                       size="small"
                       aria-label={`Delete ${op.type} ${op.op_date}`}
-                      onClick={() => setDeletingOperation(op)}
+                      onClick={(e) => { e.stopPropagation(); setDeletingOperation(op); }}
                       data-test-id={`btn-delete-operation-${op.id}`}
                     >
                       <DeleteOutlineIcon fontSize="small" />

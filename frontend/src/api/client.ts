@@ -87,6 +87,7 @@ export type Operation = {
   source: string;
   import_batch_id: string | null;
   import_filename: string | null;
+  fx_rate: string | null;
 };
 
 export type OperationList = {
