@@ -10,7 +10,6 @@ import {
   Typography,
 } from "@mui/material";
 import { BarChart, LineChart } from "@mui/x-charts";
-import { useTheme } from "@mui/material/styles";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useNavigate } from "react-router-dom";
@@ -47,6 +46,8 @@ import { HISTORY_RANGE_LABELS } from "../utils/dateRange";
 import { lineChartHorizontalGrid } from "../utils/chartGrid";
 import { axisBarChartTooltip, axisChartTooltip } from "../utils/chartTooltip";
 
+import { SectionHeading } from "../components/ui";
+
 // ── UI primitives ──────────────────────────────────────────────
 import {
   HeroMetricCard,
@@ -78,9 +79,10 @@ const POSITIONS_COLUMNS: Array<ColumnOption> = [
 ];
 
 // ── P&L helpers ────────────────────────────────────────────────
+/** Positive → emerald-400; negative → rose-400 (zinc palette). */
 const pnlColor = (value: number | null): string | undefined => {
   if (value === null || Number.isNaN(value) || value === 0) return undefined;
-  return value > 0 ? "success.main" : "error.main";
+  return value > 0 ? "#34D399" : "#FB7185";
 };
 
 const totalPnl = (position: Position): number | null => {
@@ -99,13 +101,12 @@ const totalPnlPct = (position: Position): number | null => {
 
 // ── Page component ─────────────────────────────────────────────
 export const PortfolioPage = () => {
-  const theme = useTheme();
   const dispatch = useDispatch<AppDispatch>();
   const navigate = useNavigate();
   const asOf = useSelector((state: RootState) => state.ui.asOf);
   const displayCurrency = useSelector((state: RootState) => state.ui.displayCurrency);
-  const unrealizedProfitColor = theme.palette.success.main;
-  const unrealizedLossColor = theme.palette.error.main;
+  const unrealizedProfitColor = "#34D399";
+  const unrealizedLossColor = "#FB7185";
   const brokerId = useBrokerId();
   const summary = useSelector((state: RootState) => state.portfolio.summary);
   const positions = useSelector((state: RootState) => state.portfolio.positions);
@@ -522,10 +523,10 @@ export const PortfolioPage = () => {
       ) : null}
 
       {/* ── Cost over time chart ───────────────────────────────── */}
-      <Paper sx={{ p: CHART_PAPER_PADDING, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-cost-over-time">
+      <Paper sx={{ p: CHART_PAPER_PADDING, overflow: "hidden", maxWidth: "100%", bgcolor: "var(--bg-elevated)" }} elevation={0} data-test-id="chart-cost-over-time">
         <Stack spacing={2} sx={{ mb: 2 }}>
           <Box>
-            <Typography variant="h6">Cost over time ({displayCurrency})</Typography>
+            <SectionHeading>Cost over time ({displayCurrency})</SectionHeading>
             <Typography variant="body2" color="text.secondary">
               Daily remaining cost and net deposits (deposits − withdrawals) ({rangeLabel}
               {history.length ? `, ${history.length} days` : ""})
@@ -610,11 +611,11 @@ export const PortfolioPage = () => {
         }}
       >
         <Paper
-          sx={{ p: CHART_PAPER_PADDING, minHeight: { xs: 280, sm: 340 }, overflow: "hidden", maxWidth: "100%" }}
+          sx={{ p: CHART_PAPER_PADDING, minHeight: { xs: 280, sm: 340 }, overflow: "hidden", maxWidth: "100%", bgcolor: "var(--bg-elevated)" }}
           elevation={0}
           data-test-id="chart-ticker-allocation"
         >
-          <Typography variant="h6" gutterBottom>Allocation by ticker</Typography>
+          <SectionHeading gutterBottom>Allocation by ticker</SectionHeading>
           <ToggleablePieChart
             data={tickerPieData}
             height={280}
@@ -626,11 +627,11 @@ export const PortfolioPage = () => {
           />
         </Paper>
         <Paper
-          sx={{ p: CHART_PAPER_PADDING, minHeight: { xs: 280, sm: 340 }, overflow: "hidden", maxWidth: "100%" }}
+          sx={{ p: CHART_PAPER_PADDING, minHeight: { xs: 280, sm: 340 }, overflow: "hidden", maxWidth: "100%", bgcolor: "var(--bg-elevated)" }}
           elevation={0}
           data-test-id="chart-sector-allocation"
         >
-          <Typography variant="h6" gutterBottom>Allocation by sector</Typography>
+          <SectionHeading gutterBottom>Allocation by sector</SectionHeading>
           <ToggleablePieChart
             data={sectorData}
             height={280}
@@ -650,8 +651,8 @@ export const PortfolioPage = () => {
           gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" },
         }}
       >
-        <Paper sx={{ p: CHART_PAPER_PADDING, minHeight: { xs: 280, sm: 360 }, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-unrealized-by-ticker">
-          <Typography variant="h6" gutterBottom>Unrealized P&amp;L by ticker</Typography>
+        <Paper sx={{ p: CHART_PAPER_PADDING, minHeight: { xs: 280, sm: 360 }, overflow: "hidden", maxWidth: "100%", bgcolor: "var(--bg-elevated)" }} elevation={0} data-test-id="chart-unrealized-by-ticker">
+          <SectionHeading gutterBottom>Unrealized P&amp;L by ticker</SectionHeading>
           {unrealizedByTicker.length ? (
             <BarChart
               layout="horizontal"
@@ -679,8 +680,8 @@ export const PortfolioPage = () => {
             <Typography color="text.secondary">No unrealized P&amp;L yet.</Typography>
           )}
         </Paper>
-        <Paper sx={{ p: CHART_PAPER_PADDING, minHeight: { xs: 280, sm: 360 }, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-dividends-by-ticker">
-          <Typography variant="h6" gutterBottom>Dividends by ticker</Typography>
+        <Paper sx={{ p: CHART_PAPER_PADDING, minHeight: { xs: 280, sm: 360 }, overflow: "hidden", maxWidth: "100%", bgcolor: "var(--bg-elevated)" }} elevation={0} data-test-id="chart-dividends-by-ticker">
+          <SectionHeading gutterBottom>Dividends by ticker</SectionHeading>
           {dividendsByTicker.length ? (
             <BarChart
               layout="horizontal"
@@ -703,7 +704,7 @@ export const PortfolioPage = () => {
       </Box>
 
       {/* ── Positions table with controls ──────────────────────── */}
-      <Paper sx={{ p: CHART_PAPER_PADDING, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="positions-panel">
+      <Paper sx={{ p: CHART_PAPER_PADDING, overflow: "hidden", maxWidth: "100%", bgcolor: "var(--bg-elevated)" }} elevation={0} data-test-id="positions-panel">
         {/* Table header + filters row */}
         <Stack spacing={1.5} sx={{ mb: 2 }}>
           <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 1 }}>

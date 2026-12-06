@@ -1,11 +1,13 @@
 import { Box, Paper, Stack, Typography } from "@mui/material";
+
+import { SectionHeading } from "../components/ui";
 import { LineChart } from "@mui/x-charts";
 import { useCallback, useEffect, useMemo } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useNavigate } from "react-router-dom";
 
 import { HistoryRangeControls } from "../components/HistoryRangeControls";
-import { KpiCard } from "../components/KpiCard";
+import { HeroMetricCard } from "../components/ui";
 import { SkeletonCard } from "../components/SkeletonCard";
 import { useDelayedLoading } from "../hooks/useDelayedLoading";
 import { sliceSeriesWindow, useChartZoom } from "../hooks/useChartZoom";
@@ -144,18 +146,16 @@ export const DashboardPage = () => {
       <Typography variant="h4" sx={{ typography: { xs: "h5", sm: "h4" } }}>
         Dashboard
       </Typography>
-      <Box sx={{ maxWidth: { md: 360 } }}>
-        {showSummaryLoading ? (
-          <SkeletonCard variant="kpi" data-test-id="kpi-total-capital-loading" />
-        ) : (
-          <KpiCard
-            title="Total capital"
-            value={formatDisplay(capital?.total)}
-            hint="Sum of every leaf account in the selected currency, after haircuts. A broker account contributes its equity: open positions plus cash."
-            testId="kpi-total-capital"
-          />
-        )}
-      </Box>
+      {showSummaryLoading ? (
+        <SkeletonCard variant="kpi" data-test-id="kpi-total-capital-loading" />
+      ) : (
+        <HeroMetricCard
+          title="Total capital"
+          value={formatDisplay(capital?.total)}
+          hint="Sum of every leaf account in the selected currency, after haircuts. A broker account contributes its equity: open positions plus cash."
+          testId="kpi-total-capital"
+        />
+      )}
 
       <Box
         sx={{
@@ -164,15 +164,15 @@ export const DashboardPage = () => {
           gridTemplateColumns: { xs: "1fr", md: "1fr 1.4fr" },
         }}
       >
-        <Paper sx={{ p: CHART_PAPER_PADDING, minHeight: { xs: 280, sm: 360 }, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-capital-composition">
-          <Typography variant="h6" gutterBottom sx={{ display: "inline-flex", alignItems: "center" }}>
-            Capital composition
+        <Paper sx={{ p: CHART_PAPER_PADDING, minHeight: { xs: 280, sm: 360 }, overflow: "hidden", maxWidth: "100%", bgcolor: "var(--bg-elevated)" }} elevation={0} data-test-id="chart-capital-composition">
+          <Stack direction="row" spacing={1} sx={{ display: "inline-flex", alignItems: "center" }}>
+            <SectionHeading gutterBottom>Capital composition</SectionHeading>
             <HelpTooltip
               text="Grouped capital by account or account group."
               details="Each slice is a parent account; leaf broker, cash, and other accounts roll up into total capital."
               data-test-id="help-capital-composition"
             />
-          </Typography>
+          </Stack>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
             Grouped by account. A group includes its leaf accounts.
           </Typography>
@@ -195,10 +195,10 @@ export const DashboardPage = () => {
             />
           )}
         </Paper>
-        <Paper sx={{ p: CHART_PAPER_PADDING, minHeight: { xs: 320, sm: 420 }, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-capital-history">
+        <Paper sx={{ p: CHART_PAPER_PADDING, minHeight: { xs: 320, sm: 420 }, overflow: "hidden", maxWidth: "100%", bgcolor: "var(--bg-elevated)" }} elevation={0} data-test-id="chart-capital-history">
           <Stack spacing={2} sx={{ mb: 1 }}>
             <Box>
-              <Typography variant="h6">Capital history ({displayCurrency})</Typography>
+              <SectionHeading>Capital history ({displayCurrency})</SectionHeading>
               <Typography variant="body2" color="text.secondary">
                 Total across accounts ({rangeLabel})
               </Typography>
@@ -261,16 +261,16 @@ export const DashboardPage = () => {
         </Paper>
       </Box>
 
-      <Paper sx={{ p: CHART_PAPER_PADDING, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-capital-by-kind-history">
+      <Paper sx={{ p: CHART_PAPER_PADDING, overflow: "hidden", maxWidth: "100%", bgcolor: "var(--bg-elevated)" }} elevation={0} data-test-id="chart-capital-by-kind-history">
         <Stack spacing={1} sx={{ mb: 1 }}>
-          <Typography variant="h6" sx={{ display: "inline-flex", alignItems: "center" }}>
-            Capital by kind over time ({displayCurrency})
+          <Stack direction="row" spacing={1} sx={{ display: "inline-flex", alignItems: "center" }}>
+            <SectionHeading>Capital by kind over time ({displayCurrency})</SectionHeading>
             <HelpTooltip
               text="Account type classification over time."
               details="Kinds (broker, cash, crypto, etc.) are stacked to show how capital mix changes across the selected range."
               data-test-id="help-capital-by-kind"
             />
-          </Typography>
+          </Stack>
           <Typography variant="body2" color="text.secondary">
             Stacked by account type for {rangeLabel}. Click a kind to exclude or include it.
           </Typography>

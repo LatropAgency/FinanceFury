@@ -7,6 +7,7 @@ export type ThemeMode = "light" | "dark";
 
 const THEME_STORAGE_KEY = "capital.themeMode";
 const DISPLAY_CURRENCY_KEY = "capital.displayCurrency";
+const HIDE_BALANCES_KEY = "capital.hideBalances";
 
 retainGlobalPrefs();
 
@@ -15,6 +16,7 @@ type UiState = {
   selectedBrokerId: string | null;
   themeMode: ThemeMode;
   displayCurrency: DisplayCurrency;
+  hideBalances: boolean;
 };
 
 const todayLocal = (): string => {
@@ -43,11 +45,17 @@ const readStoredDisplayCurrency = (): DisplayCurrency => {
   return "USD";
 };
 
+const readStoredHideBalances = (): boolean => {
+  const stored = readLocalString(HIDE_BALANCES_KEY);
+  return stored === "true";
+};
+
 const initialState: UiState = {
   asOf: todayLocal(),
   selectedBrokerId: null,
   themeMode: readStoredThemeMode(),
   displayCurrency: readStoredDisplayCurrency(),
+  hideBalances: readStoredHideBalances(),
 };
 
 const uiSlice = createSlice({
@@ -73,6 +81,10 @@ const uiSlice = createSlice({
       state.displayCurrency = action.payload;
       writeLocalString(DISPLAY_CURRENCY_KEY, action.payload);
     },
+    toggleHideBalances: (state) => {
+      state.hideBalances = !state.hideBalances;
+      writeLocalString(HIDE_BALANCES_KEY, String(state.hideBalances));
+    },
   },
 });
 
@@ -82,5 +94,6 @@ export const {
   setThemeMode,
   toggleThemeMode,
   setDisplayCurrency,
+  toggleHideBalances,
 } = uiSlice.actions;
 export default uiSlice.reducer;

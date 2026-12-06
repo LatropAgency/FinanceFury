@@ -1,5 +1,6 @@
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
+import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
 import {
   Alert,
   Box,
@@ -7,9 +8,14 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  Divider,
   IconButton,
   LinearProgress,
   Link,
+  ListSubheader,
+  Menu,
+  MenuItem,
+  Paper,
   Stack,
   TableBody,
   TableCell,
@@ -21,6 +27,8 @@ import {
 } from "@mui/material";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
+
+import { CHART_PAPER_PADDING, PAGE_STACK_SPACING } from "../theme/layoutTokens";
 
 import {
   formatMoney,
@@ -59,7 +67,6 @@ import {
   restartJob,
   stopJob,
   syncOkx,
-  triggerFullBackfill,
   triggerFxBackfill,
   triggerInstrumentDetails,
   triggerMoexBackfill,
@@ -597,36 +604,6 @@ export const PricesFxPage = () => {
     }
   };
 
-  const handleBackfillFx = async () => {
-    dispatch(clearSyncMessage());
-    await dispatch(triggerFxBackfill());
-    void dispatch(fetchJobsStatus());
-  };
-
-  const handleBackfillMoex = async () => {
-    dispatch(clearSyncMessage());
-    await dispatch(triggerMoexBackfill());
-    void dispatch(fetchJobsStatus());
-  };
-
-  const handleBackfillOkx = async () => {
-    dispatch(clearSyncMessage());
-    await dispatch(triggerOkxBackfill());
-    void dispatch(fetchJobsStatus());
-  };
-
-  const handleBackfillInstruments = async () => {
-    dispatch(clearSyncMessage());
-    await dispatch(triggerInstrumentDetails());
-    void dispatch(fetchJobsStatus());
-  };
-
-  const handleBackfillAll = async () => {
-    dispatch(clearSyncMessage());
-    await dispatch(triggerFullBackfill());
-    void dispatch(fetchJobsStatus());
-  };
-
   const handleStopJob = async (name: string) => {
     await dispatch(stopJob(name));
     void dispatch(fetchJobsStatus());
@@ -637,8 +614,31 @@ export const PricesFxPage = () => {
     void dispatch(fetchJobsStatus());
   };
 
+  // Sync dropdown menu state
+  const [syncMenuAnchor, setSyncMenuAnchor] = useState<null | HTMLElement>(null);
+  const openSyncMenu = Boolean(syncMenuAnchor);
+  const handleSyncMenuOpen = (event: React.MouseEvent<HTMLElement>) => setSyncMenuAnchor(event.currentTarget);
+  const handleSyncMenuClose = () => setSyncMenuAnchor(null);
+
+  const handleSyncAll = async () => {
+    await Promise.all([
+      dispatch(triggerFxBackfill()),
+      dispatch(triggerMoexBackfill()),
+      dispatch(triggerOkxBackfill()),
+      dispatch(triggerInstrumentDetails()),
+    ]);
+    void dispatch(fetchJobsStatus());
+    handleSyncMenuClose();
+  };
+
+  const handleSyncSingle = async (action: ReturnType<typeof triggerFxBackfill> | ReturnType<typeof triggerMoexBackfill> | ReturnType<typeof triggerOkxBackfill> | ReturnType<typeof triggerInstrumentDetails>) => {
+    await dispatch(action);
+    void dispatch(fetchJobsStatus());
+    handleSyncMenuClose();
+  };
+
   return (
-    <Stack spacing={3} data-test-id="page-prices">
+    <Stack spacing={PAGE_STACK_SPACING} data-test-id="page-prices">
       <Typography variant="h4" sx={{ typography: { xs: "h5", sm: "h4" } }}>
         Prices & FX
       </Typography>
@@ -673,57 +673,49 @@ export const PricesFxPage = () => {
           InputLabelProps={{ shrink: true }}
           sx={{ width: { xs: "100%", sm: "auto" } }}
         />
-        <Button variant="contained" onClick={() => void handleSync()} data-test-id="btn-sync-cbr">
-          Sync CBR range
-        </Button>
-        <Button
-          variant="contained"
-          onClick={() => void handleSyncOkx()}
-          data-test-id="btn-sync-okx"
-        >
-          Sync OKX range
-        </Button>
-        <Button
-          variant="contained"
-          color="secondary"
-          onClick={() => void handleBackfillAll()}
-          disabled={fullRunning || fxRunning || moexRunning || okxRunning}
-          data-test-id="btn-backfill-all"
-        >
-          Backfill all (CBR + MOEX + OKX)
-        </Button>
-        <Button
-          variant="outlined"
-          onClick={() => void handleBackfillFx()}
-          disabled={fxRunning}
-          data-test-id="btn-backfill-fx"
-        >
-          Backfill FX from oldest op
-        </Button>
-        <Button
-          variant="outlined"
-          onClick={() => void handleBackfillMoex()}
-          disabled={moexRunning}
-          data-test-id="btn-backfill-moex"
-        >
-          Backfill MOEX history
-        </Button>
-        <Button
-          variant="outlined"
-          onClick={() => void handleBackfillOkx()}
-          disabled={okxRunning}
-          data-test-id="btn-backfill-okx"
-        >
-          Backfill OKX crypto
-        </Button>
-        <Button
-          variant="outlined"
-          onClick={() => void handleBackfillInstruments()}
-          disabled={instrumentsRunning}
-          data-test-id="btn-backfill-instruments"
-        >
-          Sync instrument details
-        </Button>
+        <Stack direction="row" spacing={1}>
+          <Button variant="contained" onClick={() => void handleSync()} data-test-id="btn-sync-cbr">
+            Sync CBR range
+          </Button>
+          <Button variant="contained" onClick={() => void handleSyncOkx()} data-test-id="btn-sync-okx">
+            Sync OKX range
+          </Button>
+          <Button
+            variant="contained"
+            endIcon={<ArrowDropDownIcon />}
+            onClick={handleSyncMenuOpen}
+            disabled={fullRunning || fxRunning || moexRunning || okxRunning || instrumentsRunning}
+            data-test-id="btn-sync-all-dropdown"
+          >
+            Sync all markets
+          </Button>
+          <Menu
+            anchorEl={syncMenuAnchor}
+            open={openSyncMenu}
+            onClose={handleSyncMenuClose}
+            onClick={(e) => e.stopPropagation()}
+            sx={{ "& .MuiPaper-root": { minWidth: 200 } }}
+          >
+            <ListSubheader sx={{ fontSize: "0.75rem", fontWeight: 600 }}>Market Sync</ListSubheader>
+            <MenuItem onClick={() => void handleSyncSingle(triggerFxBackfill())} disabled={fxRunning} data-test-id="menu-sync-fx">
+              Backfill FX from oldest op
+            </MenuItem>
+            <MenuItem onClick={() => void handleSyncSingle(triggerMoexBackfill())} disabled={moexRunning} data-test-id="menu-sync-moex">
+              Backfill MOEX history
+            </MenuItem>
+            <MenuItem onClick={() => void handleSyncSingle(triggerOkxBackfill())} disabled={okxRunning} data-test-id="menu-sync-okx">
+              Backfill OKX crypto
+            </MenuItem>
+            <Divider />
+            <MenuItem onClick={() => void handleSyncSingle(triggerInstrumentDetails())} disabled={instrumentsRunning} data-test-id="menu-sync-instruments">
+              Sync instrument details
+            </MenuItem>
+            <Divider />
+            <MenuItem onClick={handleSyncAll} disabled={fullRunning || fxRunning || moexRunning || okxRunning || instrumentsRunning} data-test-id="menu-sync-all">
+              Backfill all (CBR + MOEX + OKX)
+            </MenuItem>
+          </Menu>
+        </Stack>
         <Button variant="outlined" onClick={handleOpenCreatePrice} data-test-id="btn-add-price">
           Add price
         </Button>
@@ -732,6 +724,7 @@ export const PricesFxPage = () => {
         </Button>
       </Stack>
 
+      <Paper sx={{ p: CHART_PAPER_PADDING, overflow: "hidden", maxWidth: "100%", bgcolor: "var(--bg-elevated)" }} elevation={0}>
       <TableColumnsHeader
         title="Background jobs"
         columns={JOBS_COLUMNS}
@@ -781,7 +774,41 @@ export const PricesFxPage = () => {
                 data-test-id={`job-row-${job.name}`}
               >
                 {isJobsColVisible("name") ? <TableCell>{job.name}</TableCell> : null}
-                {isJobsColVisible("status") ? <TableCell>{job.status}</TableCell> : null}
+                {isJobsColVisible("status") ? (
+                  <TableCell>
+                    <Stack direction="row" alignItems="center" spacing={0.75}>
+                      <Box
+                        sx={{
+                          width: 8,
+                          height: 8,
+                          borderRadius: "50%",
+                          bgcolor:
+                            job.status === "running" || job.status === "stopping"
+                              ? "success.main"
+                              : job.status === "failed"
+                                ? "error.main"
+                                : job.status === "stopped"
+                                  ? "warning.main"
+                                  : "text.secondary",
+                          boxShadow:
+                            job.status === "running" || job.status === "stopping"
+                              ? "0 0 4px var(--success-main, rgba(52,199,119,0.6))"
+                              : "none",
+                        }}
+                      />
+                      <Typography
+                        variant="body2"
+                        sx={{
+                          color: job.status === "failed" ? "error.main" : "text.secondary",
+                          fontWeight: job.status === "running" || job.status === "stopping" ? 600 : 400,
+                          textTransform: "capitalize",
+                        }}
+                      >
+                        {job.status}
+                      </Typography>
+                    </Stack>
+                  </TableCell>
+                ) : null}
                 {isJobsColVisible("progress") ? (
                   <TableCell sx={{ minWidth: 140 }}>
                     {job.status === "idle" && pct == null ? (
@@ -853,6 +880,7 @@ export const PricesFxPage = () => {
           })}
         </TableBody>
       </ScrollableTable>
+      </Paper>
       {jobs ? (
         <Typography variant="body2" color="text.secondary">
           Scheduler {jobs.scheduler_enabled ? "on" : "off"}; interval {jobs.backfill_interval_hours}h;
@@ -860,6 +888,7 @@ export const PricesFxPage = () => {
         </Typography>
       ) : null}
 
+      <Paper sx={{ p: CHART_PAPER_PADDING, overflow: "hidden", maxWidth: "100%", bgcolor: "var(--bg-elevated)" }} elevation={0}>
       <TableColumnsHeader
         title="Instruments"
         columns={INSTRUMENTS_COLUMNS}
@@ -913,7 +942,9 @@ export const PricesFxPage = () => {
           ))}
         </TableBody>
       </ScrollableTable>
+      </Paper>
 
+      <Paper sx={{ p: CHART_PAPER_PADDING, overflow: "hidden", maxWidth: "100%", bgcolor: "var(--bg-elevated)" }} elevation={0}>
       <TableColumnsHeader
         title="Prices by ticker"
         columns={PRICE_SUMMARY_COLUMNS}
@@ -1004,7 +1035,7 @@ export const PricesFxPage = () => {
                     component="button"
                     type="button"
                     underline="hover"
-                    onClick={(event) => {
+                    onClick={(event: React.MouseEvent<HTMLElement>) => {
                       event.stopPropagation();
                       handleOpenTicker(row.ticker);
                     }}
@@ -1016,19 +1047,21 @@ export const PricesFxPage = () => {
               ) : null}
               {isPricesColVisible("name") ? <TableCell>{row.name ?? "—"}</TableCell> : null}
               {isPricesColVisible("points") ? (
-                <TableCell align="right">{row.points}</TableCell>
+                <TableCell align="right" sx={{ fontVariantNumeric: "tabular-nums" }}>{row.points}</TableCell>
               ) : null}
               {isPricesColVisible("from") ? <TableCell>{row.first_date}</TableCell> : null}
               {isPricesColVisible("to") ? <TableCell>{row.last_date}</TableCell> : null}
               {isPricesColVisible("latest") ? (
-                <TableCell align="right">{formatMoney(row.last_price)}</TableCell>
+                <TableCell align="right" sx={{ fontVariantNumeric: "tabular-nums" }}>{formatMoney(row.last_price)}</TableCell>
               ) : null}
               {isPricesColVisible("source") ? <TableCell>{row.last_source}</TableCell> : null}
             </TableRow>
           ))}
         </TableBody>
       </ScrollableTable>
+      </Paper>
 
+      <Paper sx={{ p: CHART_PAPER_PADDING, overflow: "hidden", maxWidth: "100%", bgcolor: "var(--bg-elevated)" }} elevation={0}>
       <TableColumnsHeader
         title="FX by currency (RUB per unit)"
         columns={FX_SUMMARY_COLUMNS}
@@ -1111,7 +1144,7 @@ export const PricesFxPage = () => {
                     component="button"
                     type="button"
                     underline="hover"
-                    onClick={(event) => {
+                    onClick={(event: React.MouseEvent<HTMLElement>) => {
                       event.stopPropagation();
                       handleOpenCurrency(row.currency);
                     }}
@@ -1122,18 +1155,19 @@ export const PricesFxPage = () => {
                 </TableCell>
               ) : null}
               {isFxColVisible("points") ? (
-                <TableCell align="right">{row.points}</TableCell>
+                <TableCell align="right" sx={{ fontVariantNumeric: "tabular-nums" }}>{row.points}</TableCell>
               ) : null}
               {isFxColVisible("from") ? <TableCell>{row.first_date}</TableCell> : null}
               {isFxColVisible("to") ? <TableCell>{row.last_date}</TableCell> : null}
               {isFxColVisible("latest") ? (
-                <TableCell align="right">{formatMoney(row.last_rate, 4)}</TableCell>
+                <TableCell align="right" sx={{ fontVariantNumeric: "tabular-nums" }}>{formatMoney(row.last_rate, 4)}</TableCell>
               ) : null}
               {isFxColVisible("source") ? <TableCell>{row.last_source}</TableCell> : null}
             </TableRow>
           ))}
         </TableBody>
       </ScrollableTable>
+      </Paper>
 
       <JobStatusDialog
         open={Boolean(selectedJobName)}
@@ -1216,7 +1250,7 @@ export const PricesFxPage = () => {
                 <TableRow key={row.id}>
                   {isSeriesPriceColVisible("date") ? <TableCell>{row.date}</TableCell> : null}
                   {isSeriesPriceColVisible("price") ? (
-                    <TableCell align="right">{formatMoney(row.price)}</TableCell>
+                    <TableCell align="right" sx={{ fontVariantNumeric: "tabular-nums" }}>{formatMoney(row.price)}</TableCell>
                   ) : null}
                   {isSeriesPriceColVisible("source") ? <TableCell>{row.source}</TableCell> : null}
                   {isSeriesPriceColVisible("actions") ? (
@@ -1337,7 +1371,7 @@ export const PricesFxPage = () => {
                 <TableRow key={row.id}>
                   {isSeriesFxColVisible("date") ? <TableCell>{row.date}</TableCell> : null}
                   {isSeriesFxColVisible("rate") ? (
-                    <TableCell align="right">{formatMoney(row.rub_per_unit, 4)}</TableCell>
+                    <TableCell align="right" sx={{ fontVariantNumeric: "tabular-nums" }}>{formatMoney(row.rub_per_unit, 4)}</TableCell>
                   ) : null}
                   {isSeriesFxColVisible("source") ? <TableCell>{row.source}</TableCell> : null}
                   {isSeriesFxColVisible("actions") ? (

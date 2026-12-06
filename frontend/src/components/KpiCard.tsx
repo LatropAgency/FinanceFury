@@ -17,11 +17,16 @@ export const KpiCard = ({ title, value, subtitle, hint, testId }: KpiCardProps) 
       sx={{
         height: "100%",
         minWidth: 0,
-        border: "1px solid",
-        borderColor: "divider",
+        bgcolor: "var(--bg-surface)",
+        border: "1px solid var(--border-subtle)",
+        borderRadius: "var(--radius-md)",
+        transition: "border-color var(--transition-fast)",
+        "&:hover": {
+          borderColor: "rgba(255, 255, 255, 0.12)",
+        },
       }}
     >
-      <CardContent sx={{ py: 1.5, "&:last-child": { pb: 1.5 } }}>
+      <CardContent sx={{ py: 1.5, px: 2.5, "&:last-child": { pb: 1.5 } }}>
         <Stack direction="row" alignItems="center" spacing={0.5} sx={{ mb: 0.75, minWidth: 0 }}>
           <Typography variant="body2" color="text.secondary" noWrap sx={{ minWidth: 0 }}>
             {title}

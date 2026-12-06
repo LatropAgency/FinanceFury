@@ -17,6 +17,10 @@ const createSharedComponents = (mode: PaletteMode) => ({
         textTransform: "none" as const,
         fontWeight: 600,
         borderRadius: "var(--radius-md)",
+        transition: "background-color var(--transition-fast), border-color var(--transition-fast)",
+        "&:hover": {
+          backgroundColor: mode === "light" ? "rgba(9, 9, 11, 0.06)" : "rgba(255, 255, 255, 0.08)",
+        },
       },
     },
   },

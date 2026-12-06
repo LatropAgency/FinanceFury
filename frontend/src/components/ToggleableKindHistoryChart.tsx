@@ -10,7 +10,7 @@ import {
   formatConvertedMoney,
   formatMoneyWithSymbol,
 } from "../utils/currency";
-import { getKindColor } from "../utils/chartColors";
+import { getKindColor, CHART_COLORS_SOLID } from "../utils/chartColors";
 import { ChartLegend } from "./ChartLegend";
 import { lineChartHorizontalGrid } from "../utils/chartGrid";
 import { axisChartTooltip } from "../utils/chartTooltip";
@@ -35,6 +35,14 @@ const convertKindValue = (
 ): number => {
   const converted = convertAmount(Number(raw ?? 0), baseCurrency, displayCurrency, rates);
   return converted ?? Number(raw ?? 0);
+};
+
+/** Hex → rgba helper for semi-transparent area fills. */
+const hexToRgba = (hex: string, alpha: number): string => {
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 };
 
 export const ToggleableKindHistoryChart = ({
@@ -64,6 +72,7 @@ export const ToggleableKindHistoryChart = ({
       kinds.map((kind, index) => ({
         kind,
         color: getKindColor(kind, index),
+        solidColor: CHART_COLORS_SOLID[index % CHART_COLORS_SOLID.length],
       })),
     [kinds],
   );
@@ -91,6 +100,12 @@ export const ToggleableKindHistoryChart = ({
         curve: "stepAfter" as const,
         stack: "capital-by-kind",
         area: true,
+        // Semi-transparent fill for layered gradient effect
+        areaStyle: {
+          fill: hexToRgba(item.solidColor, 0.25),
+          stroke: item.color,
+          strokeWidth: 1.5,
+        },
         valueFormatter: (value: number | null) =>
           formatConvertedMoney(value, displayCurrency, displayCurrency, rates),
       })),

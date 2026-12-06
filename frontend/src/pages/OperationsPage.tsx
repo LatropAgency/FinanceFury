@@ -8,17 +8,18 @@ import {
   Alert,
   Box,
   Button,
+  Chip,
   DialogActions,
   DialogContent,
-  Chip,
   DialogTitle,
-  Drawer,
   Divider,
+  Drawer,
   FormControl,
   IconButton,
   InputAdornment,
   InputLabel,
   MenuItem,
+  Paper,
   Select,
   Stack,
   TableBody,
@@ -28,7 +29,6 @@ import {
   TextField,
   Tooltip,
   Typography,
-  useTheme,
 } from "@mui/material";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
@@ -61,8 +61,11 @@ import {
 } from "../store/operationsSlice";
 import { EmptyState } from "../components/EmptyState";
 import { PageErrorBanner } from "../components/PageErrorBanner";
+import { SectionHeading } from "../components/ui";
 import { formatDateValidationError, validateDateRange } from "../utils/dateValidation";
 import { formatAmount } from "../utils/currency";
+import { FilterPill, ClearFilterButton } from "../components/ui";
+import { CHART_PAPER_PADDING, PAGE_STACK_SPACING } from "../theme/layoutTokens";
 
 const operationTypes: Array<OperationType> = [
   "buy",
@@ -74,17 +77,14 @@ const operationTypes: Array<OperationType> = [
   "tax",
 ];
 
-const operationTypeColor = (type: OperationType, mode: "light" | "dark"): string => {
-  if (type === "buy" || type === "dividend" || type === "deposit") {
-    return "success.main";
-  }
-  if (type === "sell" || type === "withdrawal") {
-    return "error.main";
-  }
-  if (type === "fee" || type === "tax") {
-    return mode === "dark" ? "#CE93D8" : "#6A1B9A";
-  }
-  return "text.primary";
+const operationTypeChipProps = (type: OperationType): React.ComponentProps<typeof Chip> => {
+  const green = ["buy", "dividend", "deposit"];
+  const red = ["sell", "withdrawal"];
+  const purple = ["fee", "tax"];
+  if (green.includes(type)) return { label: type, color: "success", variant: "outlined" } as const;
+  if (red.includes(type)) return { label: type, color: "error", variant: "outlined" } as const;
+  if (purple.includes(type)) return { label: type, color: "warning", variant: "outlined" } as const;
+  return { label: type, color: "default", variant: "outlined" } as const;
 };
 
 const OPERATIONS_COLUMNS: Array<ColumnOption> = [
@@ -103,7 +103,6 @@ const OPERATIONS_COLUMNS: Array<ColumnOption> = [
 export const OperationsPage = () => {
   const dispatch = useDispatch<AppDispatch>();
   const navigate = useNavigate();
-  const theme = useTheme();
   const brokerId = useBrokerId();
   const displayCurrency = useSelector((state: RootState) => state.ui.displayCurrency);
   const accounts = useSelector((state: RootState) => state.accounts.items);
@@ -479,6 +478,14 @@ export const OperationsPage = () => {
     setDateTo("");
   };
 
+  const handleClearAllFilters = () => {
+    setSearchQuery("");
+    setTypeFilter("");
+    setDateFrom("");
+    setDateTo("");
+    setImportBatchId(null);
+  };
+
   const handleImportRowKeyDown = (event: React.KeyboardEvent<HTMLTableRowElement>, batch: ImportBatch) => {
     if (event.target !== event.currentTarget) {
       return;
@@ -517,7 +524,7 @@ export const OperationsPage = () => {
   };
 
   return (
-    <Stack spacing={2} data-test-id="page-operations">
+    <Stack spacing={PAGE_STACK_SPACING} data-test-id="page-operations">
       <PageErrorBanner
         error={error}
         context="Failed to load operations"
@@ -566,11 +573,12 @@ export const OperationsPage = () => {
         </Alert>
       ) : null}
 
-      <Typography variant="h6">Import history</Typography>
-      <Typography variant="body2" color="text.secondary">
-        Click a row, or Show rows, to list only the operations added by that import.
-      </Typography>
-      <ScrollableTable minWidth={720} data-test-id="import-history-table">
+      <Paper sx={{ p: CHART_PAPER_PADDING, overflow: "hidden", maxWidth: "100%", bgcolor: "var(--bg-elevated)" }} elevation={0}>
+        <SectionHeading>Import history</SectionHeading>
+        <Typography variant="body2" color="text.secondary">
+          Click a row, or Show rows, to list only the operations added by that import.
+        </Typography>
+        <ScrollableTable minWidth={720} data-test-id="import-history-table">
         <TableHead>
           <TableRow>
             <TableCell>File</TableCell>
@@ -607,7 +615,26 @@ export const OperationsPage = () => {
                 data-test-id={`import-batch-${batch.id}`}
                 sx={{ cursor: canShow ? "pointer" : "default" }}
               >
-                <TableCell>{batch.filename}</TableCell>
+                <TableCell>
+                  <Tooltip title="Copy filename" arrow>
+                    <Typography
+                      variant="body2"
+                      sx={{
+                        cursor: "pointer",
+                        fontFamily: "monospace",
+                        fontSize: "0.8rem",
+                        color: "text.secondary",
+                        "&:hover": { color: "text.primary" },
+                      }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        navigator.clipboard.writeText(batch.filename);
+                      }}
+                    >
+                      {batch.filename}
+                    </Typography>
+                  </Tooltip>
+                </TableCell>
                 <TableCell>{new Date(batch.created_at).toLocaleString()}</TableCell>
                 <TableCell align="right">{batch.rows_inserted}</TableCell>
                 <TableCell align="right">{batch.rows_skipped}</TableCell>
@@ -659,6 +686,7 @@ export const OperationsPage = () => {
           )}
         </TableBody>
       </ScrollableTable>
+      </Paper>
 
       {!accounts.length ? (
         <Alert severity="info">Create a broker account first, then import your Finam CSV.</Alert>
@@ -780,15 +808,13 @@ export const OperationsPage = () => {
             data-test-id="operations-filter-to"
           />
           {dateFilterActive ? (
-            <Button size="small" onClick={handleClearDateFilter} data-test-id="btn-clear-operation-dates">
-              Clear dates
-            </Button>
+            <ClearFilterButton onClick={handleClearDateFilter} testId="btn-clear-operation-dates" />
           ) : null}
           {importBatch ? (
-            <Chip
+            <FilterPill
               label={`Import: ${importBatch.filename}`}
-              onDelete={handleClearImportFilter}
-              data-test-id="import-filter-chip"
+              onClear={handleClearImportFilter}
+              testId="import-filter-chip"
             />
           ) : null}
         </Stack>
@@ -815,20 +841,7 @@ export const OperationsPage = () => {
           </Typography>
           <Stack direction="row" spacing={1} alignItems="center">
             {(searchQuery || typeFilter || dateFilterActive || importBatch) && (
-              <Button
-                size="small"
-                variant="outlined"
-                onClick={() => {
-                  setSearchQuery("");
-                  setTypeFilter("");
-                  setDateFrom("");
-                  setDateTo("");
-                  handleClearImportFilter();
-                }}
-                data-test-id="btn-clear-all-filters"
-              >
-                Clear All
-              </Button>
+              <ClearFilterButton onClick={handleClearAllFilters} testId="btn-clear-all-filters" />
             )}
             <Button
               size="small"
@@ -885,16 +898,7 @@ export const OperationsPage = () => {
               {/* Type + Date */}
               <Stack direction="row" alignItems="center" justifyContent="space-between">
                 <Typography variant="subtitle2" color="text.secondary">Type</Typography>
-                <Typography
-                  variant="body2"
-                  sx={{
-                    fontWeight: 600,
-                    color: operationTypeColor(drawerOp.type, theme.palette.mode),
-                    textTransform: "capitalize",
-                  }}
-                >
-                  {drawerOp.type}
-                </Typography>
+                <Chip {...operationTypeChipProps(drawerOp.type)} />
               </Stack>
               <Stack direction="row" alignItems="center" justifyContent="space-between">
                 <Typography variant="subtitle2" color="text.secondary">Date</Typography>
@@ -981,6 +985,7 @@ export const OperationsPage = () => {
           data-test-id="operations-empty-state"
         />
       ) : (
+      <Paper sx={{ p: CHART_PAPER_PADDING, overflow: "hidden", maxWidth: "100%", bgcolor: "var(--bg-elevated)" }} elevation={0}>
       <ScrollableTable minWidth={900} data-test-id="operations-table">
         <TableHead>
           <TableRow>
@@ -1050,11 +1055,8 @@ export const OperationsPage = () => {
             >
               {isOpColVisible("date") ? <TableCell>{op.op_date}</TableCell> : null}
               {isOpColVisible("type") ? (
-                <TableCell
-                  sx={{ color: operationTypeColor(op.type, theme.palette.mode), fontWeight: 600 }}
-                  data-test-id={`operation-type-${op.id}`}
-                >
-                  {op.type}
+                <TableCell data-test-id={`operation-type-${op.id}`}>
+                  <Chip {...operationTypeChipProps(op.type)} />
                 </TableCell>
               ) : null}
               {isOpColVisible("ticker") ? (
@@ -1078,12 +1080,43 @@ export const OperationsPage = () => {
                   {op.ticker ?? ""}
                 </TableCell>
               ) : null}
-              {isOpColVisible("quantity") ? <TableCell align="right">{op.quantity ?? ""}</TableCell> : null}
-              {isOpColVisible("price") ? <TableCell align="right">{formatDisplay(op.price)}</TableCell> : null}
-              {isOpColVisible("amount") ? <TableCell align="right">{formatDisplay(op.amount)}</TableCell> : null}
+              {isOpColVisible("quantity") ? <TableCell align="right" sx={{ fontVariantNumeric: "tabular-nums" }}>{op.quantity ?? ""}</TableCell> : null}
+              {isOpColVisible("price") ? <TableCell align="right" sx={{ fontVariantNumeric: "tabular-nums" }}>{formatDisplay(op.price)}</TableCell> : null}
+              {isOpColVisible("amount") ? <TableCell align="right" sx={{ fontVariantNumeric: "tabular-nums" }}>{formatDisplay(op.amount)}</TableCell> : null}
               {isOpColVisible("source") ? <TableCell>{op.source}</TableCell> : null}
-              {isOpColVisible("import") ? <TableCell>{op.import_filename ?? "—"}</TableCell> : null}
-              {isOpColVisible("comment") ? <TableCell>{op.comment ?? ""}</TableCell> : null}
+              {isOpColVisible("import") ? (
+                <TableCell>
+                  {op.import_filename ? (
+                    <Tooltip title="Copy filename" arrow>
+                      <Typography
+                        variant="body2"
+                        sx={{
+                          cursor: "pointer",
+                          fontFamily: "monospace",
+                          fontSize: "0.8rem",
+                          color: "text.secondary",
+                          "&:hover": { color: "text.primary" },
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          navigator.clipboard.writeText(op.import_filename!);
+                        }}
+                      >
+                        {op.import_filename}
+                      </Typography>
+                    </Tooltip>
+                  ) : (
+                    <span>—</span>
+                  )}
+                </TableCell>
+              ) : null}
+              {isOpColVisible("comment") ? (
+                <TableCell sx={{ maxWidth: 120, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  <Tooltip title={op.comment ?? ""} placement="top">
+                    <span>{op.comment ?? ""}</span>
+                  </Tooltip>
+                </TableCell>
+              ) : null}
               {isOpColVisible("actions") ? (
                 <TableCell align="right">
                   <Tooltip title="Edit">
@@ -1112,6 +1145,7 @@ export const OperationsPage = () => {
           ))}
         </TableBody>
       </ScrollableTable>
+      </Paper>
       )}
       <TablePaginationBar
         count={sortedOperations.length}

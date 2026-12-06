@@ -13,7 +13,6 @@ import {
   TableRow,
   Typography,
 } from "@mui/material";
-import { useTheme } from "@mui/material/styles";
 import { BarChart } from "@mui/x-charts";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
@@ -41,13 +40,16 @@ import {
 import { PageErrorBanner } from "../components/PageErrorBanner";
 import { formatAmount } from "../utils/currency";
 import { axisBarChartTooltip } from "../utils/chartTooltip";
+import { CHART_PAPER_PADDING, PAGE_STACK_SPACING } from "../theme/layoutTokens";
 
-/** Positive → green; negative → red. */
+import { SectionHeading } from "../components/ui";
+
+/** Positive → emerald-400; negative → rose-400 (zinc palette). */
 const pnlColor = (value: number | null): string | undefined => {
   if (value === null || Number.isNaN(value) || value === 0) {
     return undefined;
   }
-  return value > 0 ? "success.main" : "error.main";
+  return value > 0 ? "#34D399" : "#FB7185";
 };
 
 type IncomeGroup = "ticker" | "month" | "year";
@@ -90,7 +92,6 @@ const REALIZED_COLUMNS: Array<ColumnOption> = [
 
 export const IncomePage = () => {
   const dispatch = useDispatch<AppDispatch>();
-  const theme = useTheme();
   const asOf = useSelector((state: RootState) => state.ui.asOf);
   const displayCurrency = useSelector((state: RootState) => state.ui.displayCurrency);
   const brokerId = useBrokerId();
@@ -118,8 +119,8 @@ export const IncomePage = () => {
     setYear("");
   }
 
-  const realizedProfitColor = theme.palette.success.main;
-  const realizedLossColor = theme.palette.error.main;
+  const realizedProfitColor = "#34D399";
+  const realizedLossColor = "#FB7185";
 
   useEffect(() => {
     if (!brokerId) {
@@ -270,7 +271,7 @@ export const IncomePage = () => {
   };
 
   return (
-    <Stack spacing={3} data-test-id="page-income">
+    <Stack spacing={PAGE_STACK_SPACING} data-test-id="page-income">
       <PageErrorBanner
         error={portfolioError}
         context="Failed to load income data"
@@ -331,10 +332,10 @@ export const IncomePage = () => {
           gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" },
         }}
       >
-        <Paper sx={{ p: { xs: 1.5, sm: 2 }, minHeight: { xs: 280, sm: 360 }, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-income-dividends">
-          <Typography variant="h6" gutterBottom>
+        <Paper sx={{ p: CHART_PAPER_PADDING, minHeight: { xs: 280, sm: 360 }, overflow: "hidden", maxWidth: "100%", bgcolor: "var(--bg-elevated)" }} elevation={0} data-test-id="chart-income-dividends">
+          <SectionHeading gutterBottom>
             Dividends by {group}
-          </Typography>
+          </SectionHeading>
           {showIncomeLoading ? (
             <SkeletonCard variant="chart" height={280} data-test-id="income-dividends-chart-loading" />
           ) : dividendChartRows.length ? (
@@ -364,10 +365,10 @@ export const IncomePage = () => {
             <Typography color="text.secondary">No dividend data.</Typography>
           )}
         </Paper>
-        <Paper sx={{ p: { xs: 1.5, sm: 2 }, minHeight: { xs: 280, sm: 360 }, overflow: "hidden", maxWidth: "100%" }} elevation={0} data-test-id="chart-income-realized">
-          <Typography variant="h6" gutterBottom>
+        <Paper sx={{ p: CHART_PAPER_PADDING, minHeight: { xs: 280, sm: 360 }, overflow: "hidden", maxWidth: "100%", bgcolor: "var(--bg-elevated)" }} elevation={0} data-test-id="chart-income-realized">
+          <SectionHeading gutterBottom>
             Realized P&amp;L by {group}
-          </Typography>
+          </SectionHeading>
           {showIncomeLoading ? (
             <SkeletonCard variant="chart" height={280} data-test-id="income-realized-chart-loading" />
           ) : realizedChartRows.length ? (
@@ -412,7 +413,7 @@ export const IncomePage = () => {
         </Paper>
       </Box>
 
-      <Paper sx={{ p: { xs: 1.5, sm: 2 }, overflow: "hidden", maxWidth: "100%" }} elevation={0}>
+      <Paper sx={{ p: CHART_PAPER_PADDING, overflow: "hidden", maxWidth: "100%", bgcolor: "var(--bg-elevated)" }} elevation={0}>
         <TableColumnsHeader
           title="Income table"
           columns={INCOME_COLUMNS}
@@ -486,7 +487,7 @@ export const IncomePage = () => {
                   {isIncomeColVisible("dividends") ? (
                     <TableCell
                       align="right"
-                      sx={{ color: dividendsColor, fontWeight: dividendsColor ? 600 : undefined }}
+                      sx={{ color: dividendsColor, fontWeight: dividendsColor ? 600 : undefined, fontVariantNumeric: "tabular-nums" }}
                       data-test-id={`income-dividends-${row.key}`}
                     >
                       {formatDisplay(row.dividends)}
@@ -495,7 +496,7 @@ export const IncomePage = () => {
                   {isIncomeColVisible("fees") ? (
                     <TableCell
                       align="right"
-                      sx={{ color: feesColor, fontWeight: feesColor ? 600 : undefined }}
+                      sx={{ color: feesColor, fontWeight: feesColor ? 600 : undefined, fontVariantNumeric: "tabular-nums" }}
                       data-test-id={`income-fees-${row.key}`}
                     >
                       {formatDisplay(row.fees)}
@@ -504,7 +505,7 @@ export const IncomePage = () => {
                   {isIncomeColVisible("realized") ? (
                     <TableCell
                       align="right"
-                      sx={{ color: realizedColor, fontWeight: realizedColor ? 600 : undefined }}
+                      sx={{ color: realizedColor, fontWeight: realizedColor ? 600 : undefined, fontVariantNumeric: "tabular-nums" }}
                       data-test-id={`income-realized-${row.key}`}
                     >
                       {formatDisplay(row.realized)}
@@ -518,7 +519,7 @@ export const IncomePage = () => {
         )}
       </Paper>
 
-      <Paper sx={{ p: { xs: 1.5, sm: 2 }, overflow: "hidden", maxWidth: "100%" }} elevation={0}>
+      <Paper sx={{ p: CHART_PAPER_PADDING, overflow: "hidden", maxWidth: "100%", bgcolor: "var(--bg-elevated)" }} elevation={0}>
         <TableColumnsHeader
           title="Realized trades"
           columns={REALIZED_COLUMNS}
@@ -569,18 +570,18 @@ export const IncomePage = () => {
                     </TableCell>
                   ) : null}
                   {isRealizedColVisible("quantity") ? (
-                    <TableCell align="right">{trade.quantity}</TableCell>
+                    <TableCell align="right" sx={{ fontVariantNumeric: "tabular-nums" }}>{trade.quantity}</TableCell>
                   ) : null}
                   {isRealizedColVisible("price") ? (
-                    <TableCell align="right">{formatDisplay(trade.price)}</TableCell>
+                    <TableCell align="right" sx={{ fontVariantNumeric: "tabular-nums" }}>{formatDisplay(trade.price)}</TableCell>
                   ) : null}
                   {isRealizedColVisible("avg_cost") ? (
-                    <TableCell align="right">{formatDisplay(trade.avg_cost)}</TableCell>
+                    <TableCell align="right" sx={{ fontVariantNumeric: "tabular-nums" }}>{formatDisplay(trade.avg_cost)}</TableCell>
                   ) : null}
                   {isRealizedColVisible("realized") ? (
                     <TableCell
                       align="right"
-                      sx={{ color: realizedColor, fontWeight: realizedColor ? 600 : undefined }}
+                      sx={{ color: realizedColor, fontWeight: realizedColor ? 600 : undefined, fontVariantNumeric: "tabular-nums" }}
                       data-test-id={`realized-trade-${trade.ticker}-${index}`}
                     >
                       {formatDisplay(trade.realized)}

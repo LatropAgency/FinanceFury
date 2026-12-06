@@ -18,6 +18,16 @@
   /* Accent */
   --accent: #F4F4F5;
   --accent-text: #09090B;
+
+  /* Chart palette — Soft Sky / Muted Emerald / Soft Rose */
+  --chart-1: #7DD3FC;   /* soft sky blue     */
+  --chart-2: #6EE7B7;   /* muted emerald     */
+  --chart-3: #FCA5A5;   /* soft rose         */
+  --chart-4: #FCD34D;   /* warm gold         */
+  --chart-5: #C4B5FD;   /* soft lavender     */
+  --chart-6: #93C5FD;   /* sky light         */
+  --chart-7: #86EFAC;   /* mint green        */
+  --chart-8: #FDBBB0;   /* peach rose        */
 }
 
 /* ── Light mode ─────────────────────────────────────────── */
@@ -38,6 +48,16 @@
 
   --accent: #09090B;
   --accent-text: #ffffff;
+
+  /* Chart palette — slightly deeper for light mode contrast */
+  --chart-1: #0284C7;
+  --chart-2: #059669;
+  --chart-3: #DC2626;
+  --chart-4: #D97706;
+  --chart-5: #7C3BEE;
+  --chart-6: #2563EB;
+  --chart-7: #16A34A;
+  --chart-8: #DB1F6B;
 }
 
 /* ── Shared (both modes) ────────────────────────────────── */

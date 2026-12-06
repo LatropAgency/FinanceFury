@@ -45,7 +45,7 @@ export const HelpPage = () => {
       </Typography>
       <Stack spacing={1.5}>
         {TERMS.map((item) => (
-          <Paper key={item.term} sx={{ p: CHART_PAPER_PADDING }} elevation={0}>
+          <Paper key={item.term} sx={{ p: CHART_PAPER_PADDING, bgcolor: "var(--bg-elevated)" }} elevation={0}>
             <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
               {item.term}
             </Typography>
