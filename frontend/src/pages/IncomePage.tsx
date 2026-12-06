@@ -284,12 +284,13 @@ export const IncomePage = () => {
       </Typography>
       <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap alignItems={{ xs: "stretch", sm: "center" }}>
         <FormControl size="small" sx={{ width: { xs: "100%", sm: 220 } }}>
-          <InputLabel id="income-year-label">Year</InputLabel>
+          <InputLabel id="income-year-label" shrink>
+            Year
+          </InputLabel>
           <Select
             labelId="income-year-label"
             label="Year"
             displayEmpty
-            slotProps={{ inputLabel: { shrink: true } }}
             value={year === "" ? "" : String(year)}
             onChange={(event) => {
               const next = event.target.value;
