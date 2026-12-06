@@ -12,4 +12,8 @@ export default defineConfig({
       "/redoc": "http://localhost:8000",
     },
   },
+  build: {
+    cssMinify: true,
+    chunkSizeWarningLimit: 2000,
+  },
 });

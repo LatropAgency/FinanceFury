@@ -22,6 +22,8 @@ type ToggleablePieChartProps = {
   emptyText?: string;
   isLoading?: boolean;
   testId?: string;
+  /** Called when a pie slice is clicked, with the clicked item's id. */
+  onSliceClick?: (id: string | number) => void;
 };
 
 export const ToggleablePieChart = ({
@@ -32,6 +34,7 @@ export const ToggleablePieChart = ({
   emptyText = "No data.",
   isLoading = false,
   testId,
+  onSliceClick,
 }: ToggleablePieChartProps) => {
   const [excludedIds, setExcludedIds] = useState<Array<string | number>>([]);
 
@@ -101,6 +104,7 @@ export const ToggleablePieChart = ({
             const clicked = visibleData[itemIdentifier.dataIndex];
             if (clicked) {
               handleToggle(clicked.id);
+              onSliceClick?.(clicked.id);
             }
           }}
           sx={{
