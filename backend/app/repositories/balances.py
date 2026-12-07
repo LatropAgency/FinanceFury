@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from typing import Any
 from uuid import uuid4
 
 from sqlalchemy import select
@@ -83,3 +84,26 @@ class BalanceRepository(BaseRepository):
     def delete(self, balance: BalanceSnapshot) -> None:
         self.db.delete(balance)
         self.commit()
+
+    def list_with_account_kind(
+        self, account_id: str | None = None
+    ) -> list[tuple[BalanceSnapshot, str | None, str | None, Any, str | None]]:
+        """Return (balance_snapshot, name, parent_name, currency, kind, note)."""
+        from app.models.entities import Account as Acc
+
+        query = (
+            select(
+                BalanceSnapshot,
+                Acc.name.label("name"),
+                Acc.parent.name.label("parent_name"),
+                Acc.currency,
+                Acc.kind,
+                Acc.note,
+            )
+            .join(Acc, BalanceSnapshot.account_id == Acc.id)
+            .outer(Acc.parent)
+            .order_by(BalanceSnapshot.date.desc())
+        )
+        if account_id:
+            query = query.where(BalanceSnapshot.account_id == account_id)
+        return list(self.db.execute(query).all())

@@ -92,6 +92,41 @@ export const deleteBalance = createAsyncThunk("capital/deleteBalance", async (ba
   return balanceId;
 });
 
+export const importBalances = createAsyncThunk(
+  "capital/importBalances",
+  async (payload: { accountId: string; file: File }) => {
+    const form = new FormData();
+    form.append("account_id", payload.accountId);
+    form.append("file", payload.file);
+    const { data } = await api.post(`/imports/balances`, form, {
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+    return data;
+  },
+);
+
+export const exportBalances = createAsyncThunk(
+  "capital/exportBalances",
+  async (accountId?: string) => {
+    const params = accountId ? { account_id: accountId } : undefined;
+    const response = await api.get(`/balances/export`, {
+      params,
+      responseType: "blob",
+    });
+    return { blob: response.data, accountId };
+  },
+);
+
+export const downloadExportBalances = (blob: Blob, accountId?: string) => {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = accountId ? "balances.csv" : "all_balances.csv";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+};
+
 const capitalSlice = createSlice({
   name: "capital",
   initialState,
@@ -160,6 +195,15 @@ const capitalSlice = createSlice({
       })
       .addCase(deleteBalance.fulfilled, (state, action) => {
         state.balances = state.balances.filter((item) => item.id !== action.payload);
+      })
+      .addCase(importBalances.fulfilled, (state) => {
+        state.balancesStatus = "loading";
+      })
+      .addCase(importBalances.rejected, (state, action) => {
+        state.error = action.error.message ?? "Failed to import balance snapshots";
+      })
+      .addCase(exportBalances.fulfilled, () => {
+        // Export is handled by downloading blob, no state update needed
       });
   },
 });

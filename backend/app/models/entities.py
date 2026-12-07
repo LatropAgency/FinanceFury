@@ -123,6 +123,7 @@ class ImportBatch(Base):
         UUID(as_uuid=False), ForeignKey("accounts.id"), nullable=True, index=True
     )
     filename: Mapped[str] = mapped_column(String(255), nullable=False)
+
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     rows_total: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     rows_inserted: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -208,3 +209,6 @@ class BalanceSnapshot(Base):
     amount: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
 
     account: Mapped[Account] = relationship(back_populates="balances")
+
+
+

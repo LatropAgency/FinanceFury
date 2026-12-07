@@ -44,6 +44,7 @@ class ImportRepository(BaseRepository):
         )
 
     def revert_batch(self, batch: ImportBatch) -> ImportBatch:
+        # Revert operations linked to this batch
         self.db.execute(delete(Operation).where(Operation.import_batch_id == batch.id))
         batch.reverted_at = datetime.now(UTC)
         self.commit()

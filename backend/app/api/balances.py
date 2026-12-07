@@ -1,4 +1,7 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from decimal import Decimal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import StreamingResponse
 
 from app.deps import get_account_repo, get_balance_repo
 from app.models.entities import AccountKind, BalanceSnapshot
@@ -81,3 +84,37 @@ def delete_balance(
     if row is None:
         raise HTTPException(status_code=404, detail="Balance not found")
     repo.delete(row)
+
+
+@router.get("/export")
+def export_balances(
+    account_id: str | None = Query(default=None),
+    repo: BalanceRepository = Depends(get_balance_repo),
+) -> StreamingResponse:
+    """Export balance snapshots as semicolon-delimited CSV with all data."""
+    rows = repo.list_with_account_kind(account_id=account_id)
+
+    def _format_amount(d: Decimal) -> str:
+        formatted = f"{d:f}"
+        if "." in formatted and formatted != "0":
+            formatted = formatted.rstrip("0").rstrip(".")
+        return formatted or "0"
+
+    lines = ["date;amount;account_name;parent_name;currency;kind;note"]
+    for b, name, parent_name, currency, kind, note in rows:
+        kind_str = kind.value if hasattr(kind, "value") else str(kind)
+        account_name = name if name else ""
+        parent_str = parent_name if parent_name else ""
+        note_str = note if note else ""
+        lines.append(
+            f"{b.date.isoformat()};{_format_amount(b.amount)};"
+            f"{account_name};{parent_str};{currency};{kind_str};{note_str}"
+        )
+    csv_content = "\n".join(lines).encode("utf-8-sig")
+
+    filename = "balances.csv" if account_id else "all_balances.csv"
+    return StreamingResponse(
+        iter([csv_content]),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )

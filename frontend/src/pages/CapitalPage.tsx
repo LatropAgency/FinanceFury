@@ -1,8 +1,10 @@
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import DownloadIcon from "@mui/icons-material/Download";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import {
+  Alert,
   Box,
   Button,
   Checkbox,
@@ -27,7 +29,7 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
-import { type ChangeEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { Navigate, useParams } from "react-router-dom";
 
@@ -60,8 +62,11 @@ import {
   clearCapitalError,
   createBalance,
   deleteBalance,
+  downloadExportBalances,
+  exportBalances,
   fetchBalances,
   fetchCapitalSummary,
+  importBalances,
   updateBalance,
 } from "../store/capitalSlice";
 import { formatDateValidationError, validateDateRange } from "../utils/dateValidation";
@@ -308,6 +313,50 @@ export const CapitalPage = () => {
   const [balanceFrom, setBalanceFrom] = useState("");
   const [balanceTo, setBalanceTo] = useState("");
   const [balanceAccountIds, setBalanceAccountIds] = useState<Array<string>>([]);
+
+  const handleExport = async () => {
+    const result = await dispatch(exportBalances(undefined));
+    if (result.meta.requestStatus === "fulfilled") {
+      const data = result.payload as { blob: Blob; accountId?: string };
+      downloadExportBalances(data.blob, data.accountId);
+    }
+  };
+
+  // ── Balance import state ─────────────────────────────────────
+  const [importOpen, setImportOpen] = useState(false);
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importFileError, setImportFileError] = useState<string | null>(null);
+  const [importSelectedAccountId, setImportSelectedAccountId] = useState("");
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const acceptCsvFile = (next: File | null) => {
+    if (!next) return;
+    const isCsv = next.name.toLowerCase().endsWith(".csv") || next.type === "text/csv";
+    if (!isCsv) {
+      setImportFileError("Choose a .csv file");
+      return;
+    }
+    setImportFileError(null);
+    setImportFile(next);
+  };
+
+  const handleImportFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    acceptCsvFile(event.target.files?.[0] ?? null);
+    event.target.value = "";
+  };
+
+  const handleCloseImport = () => {
+    setImportOpen(false);
+    setImportFileError(null);
+    setImportFile(null);
+  };
+
+  const handleImport = async () => {
+    if (!importFile || !importSelectedAccountId) return;
+    const result = await dispatch(importBalances({ accountId: importSelectedAccountId, file: importFile }));
+    if (result.meta.requestStatus !== "fulfilled") return;
+    handleCloseImport();
+  };
 
   const handleToggleKind = (kind: AccountKind) => {
     setKindFilters((prev) => ({ ...prev, [kind]: !prev[kind] }));
@@ -796,9 +845,17 @@ export const CapitalPage = () => {
             </Button>
           ) : null}
           {section === "balances" ? (
-            <Button variant="contained" onClick={handleOpenCreate} data-test-id="btn-add-balance">
-              Add balance snapshot
-            </Button>
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
+              <Button variant="contained" onClick={handleOpenCreate} data-test-id="btn-add-balance">
+                Add balance snapshot
+              </Button>
+              <Button variant="outlined" onClick={() => void handleExport()} data-test-id="btn-export-balances">
+                Export CSV
+              </Button>
+              <Button variant="outlined" onClick={() => setImportOpen(true)} data-test-id="btn-import-balances">
+                Import CSV
+              </Button>
+            </Stack>
           ) : null}
         </Stack>
       </Stack>
@@ -1460,6 +1517,99 @@ export const CapitalPage = () => {
             data-test-id="btn-confirm-delete-account"
           >
             Delete
+          </Button>
+        </DialogActions>
+      </ResponsiveDialog>
+
+      <ResponsiveDialog open={importOpen} onClose={handleCloseImport} fullWidth maxWidth="sm">
+        <DialogTitle>Import Balance Snapshots CSV</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            <Typography variant="body2">
+              Upload a semicolon-delimited CSV with columns <strong>date;amount</strong>.
+              Existing snapshots for the same date will be updated.
+            </Typography>
+            <Button
+              size="small"
+              startIcon={<DownloadIcon />}
+              onClick={() => {
+                fetch("/api/imports/balances/template")
+                  .then((res) => res.blob())
+                  .then((blob) => {
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = "balance_import_template.csv";
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(url);
+                  });
+              }}
+            >
+              Download template CSV
+            </Button>
+            <FormControl fullWidth>
+              <InputLabel id="import-account-label">Account</InputLabel>
+              <Select
+                labelId="import-account-label"
+                label="Account"
+                value={importSelectedAccountId}
+                onChange={(event) => setImportSelectedAccountId(event.target.value)}
+                data-test-id="import-account-select"
+              >
+                {capitalAccounts.map((account) => (
+                  <MenuItem key={account.id} value={account.id}>
+                    {account.parent_name
+                      ? `${account.parent_name} / ${account.name}`
+                      : account.name}{" "}
+                    ({account.kind})
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+            <Box
+              component="label"
+              data-test-id="input-balance-import-file"
+              sx={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                minHeight: 100,
+                px: 2,
+                textAlign: "center",
+                border: "1px dashed",
+                borderRadius: 1,
+                borderColor: importFile ? "primary.main" : "divider",
+                cursor: "pointer",
+              }}
+            >
+              <input
+                ref={fileInputRef}
+                hidden
+                type="file"
+                accept=".csv,text/csv"
+                onChange={handleImportFileChange}
+              />
+              <Typography variant="body2" color={importFile ? "text.primary" : "text.secondary"}>
+                {importFile ? importFile.name : "Drop a CSV here, or click to choose a file"}
+              </Typography>
+            </Box>
+            {importFileError ? (
+              <Alert severity="warning" data-test-id="import-file-error">
+                {importFileError}
+              </Alert>
+            ) : null}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={handleCloseImport}>Cancel</Button>
+          <Button
+            variant="contained"
+            onClick={() => void handleImport()}
+            disabled={!importFile || !importSelectedAccountId}
+          >
+            Upload
           </Button>
         </DialogActions>
       </ResponsiveDialog>
