@@ -27,8 +27,8 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.Column("user_id", sa.String(length=255), nullable=True),
-        sa.Column("access_token", sa.Text(), nullable=True),
-        sa.Column("refresh_token", sa.Text(), nullable=True),
+        sa.Column("access_token_enc", sa.Text(), nullable=True),
+        sa.Column("refresh_token_enc", sa.Text(), nullable=True),
         sa.Column(
             "expires_at", sa.DateTime(timezone=True), nullable=True
         ),

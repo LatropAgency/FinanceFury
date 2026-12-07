@@ -41,12 +41,33 @@ class UserCredentials(Base):
         Enum(UserCredentialsType, name="user_credentials_type"), nullable=False, unique=True, default=UserCredentialsType.google_drive
     )
     user_id: Mapped[str | None] = mapped_column(String(255), nullable=True)  # Google user ID
-    access_token: Mapped[str | None] = mapped_column(Text, nullable=True)
-    refresh_token: Mapped[str | None] = mapped_column(Text, nullable=True)
+    access_token_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    refresh_token_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     scope: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    # Property wrappers for encrypted token access
+    @property
+    def access_token(self) -> str | None:
+        from app.services.crypto import decrypt_token
+        return decrypt_token(self.access_token_enc)
+
+    @access_token.setter
+    def access_token(self, value: str | None) -> None:
+        from app.services.crypto import encrypt_token
+        self.access_token_enc = encrypt_token(value)
+
+    @property
+    def refresh_token(self) -> str | None:
+        from app.services.crypto import decrypt_token
+        return decrypt_token(self.refresh_token_enc)
+
+    @refresh_token.setter
+    def refresh_token(self, value: str | None) -> None:
+        from app.services.crypto import encrypt_token
+        self.refresh_token_enc = encrypt_token(value)
 
 
 class AccountKind(str, enum.Enum):

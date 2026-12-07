@@ -8,7 +8,7 @@ import logging
 import secrets
 import urllib.parse
 from datetime import UTC, datetime, timedelta
-from uuid import UUID
+from uuid import UUID, uuid5
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -54,19 +54,37 @@ router = APIRouter(prefix="/sync", tags=["sync"])
 # Auth session store (in-memory for MVP; use DB in production)
 # ---------------------------------------------------------------------------
 class _AuthSession:
+    """In-memory auth session store with TTL-based garbage collection."""
+
+    MAX_AGE_SECONDS = 900  # 15 minutes
+
     def __init__(self):
         self._store: dict[str, dict] = {}
 
+    def _purge_expired(self) -> None:
+        """Remove sessions older than MAX_AGE_SECONDS."""
+        now = datetime.now(UTC)
+        expired = [
+            token
+            for token, sess in self._store.items()
+            if (now - sess["_created_at"]).total_seconds() > self.MAX_AGE_SECONDS
+        ]
+        for token in expired:
+            del self._store[token]
+
     def create(self, provider: str) -> tuple[str, dict]:
+        self._purge_expired()
         token = secrets.token_urlsafe(32)
         self._store[token] = {
             "provider": provider,
             "code_verifier": None,
             "status": "pending",
+            "_created_at": datetime.now(UTC),
         }
         return token, self._store[token]
 
     def consume(self, token: str) -> dict | None:
+        self._purge_expired()
         return self._store.pop(token, None)
 
 
@@ -113,6 +131,15 @@ def _parse_uuid(value: str) -> UUID | None:
         return UUID(value)
     except (ValueError, TypeError):
         return None
+
+
+# Namespace for deterministic UUID generation from invalid IDs
+_ID_NAMESPACE = UUID("a3b2c1d0-e9f8-7654-3210-fedcba987654")
+
+
+def _fallback_uuid(id_str: str) -> UUID:
+    """Generate a deterministic UUID from an invalid ID string (uuid5)."""
+    return uuid5(_ID_NAMESPACE, id_str)
 
 
 def _entity_to_dict(obj) -> dict:
@@ -225,7 +252,7 @@ def _import_accounts(
         if existing:
             _set_columns(existing, item)
         else:
-            uid = _parse_uuid(item["id"]) or UUID(int=0)
+            uid = _parse_uuid(item["id"]) or _fallback_uuid(item["id"])
             acc = Account(id=uid, **{k: v for k, v in item.items() if k != "id"})
             db.add(acc)
         count += 1
@@ -247,7 +274,7 @@ def _import_instruments(
         if existing:
             _set_columns(existing, item)
         else:
-            uid = _parse_uuid(item["id"]) or UUID(int=0)
+            uid = _parse_uuid(item["id"]) or _fallback_uuid(item["id"])
             inst = Instrument(id=uid, **{k: v for k, v in item.items() if k != "id"})
             db.add(inst)
         count += 1
@@ -269,7 +296,7 @@ def _import_operations(
         if existing:
             _set_columns(existing, item)
         else:
-            uid = _parse_uuid(item["id"]) or UUID(int=0)
+            uid = _parse_uuid(item["id"]) or _fallback_uuid(item["id"])
             op = Operation(id=uid, **{k: v for k, v in item.items() if k != "id"})
             db.add(op)
         count += 1
@@ -291,7 +318,7 @@ def _import_prices(
         if existing:
             _set_columns(existing, item)
         else:
-            uid = _parse_uuid(item["id"]) or UUID(int=0)
+            uid = _parse_uuid(item["id"]) or _fallback_uuid(item["id"])
             p = Price(id=uid, **{k: v for k, v in item.items() if k != "id"})
             db.add(p)
         count += 1
@@ -313,7 +340,7 @@ def _import_fx_rates(
         if existing:
             _set_columns(existing, item)
         else:
-            uid = _parse_uuid(item["id"]) or UUID(int=0)
+            uid = _parse_uuid(item["id"]) or _fallback_uuid(item["id"])
             f = FxRate(id=uid, **{k: v for k, v in item.items() if k != "id"})
             db.add(f)
         count += 1
@@ -335,7 +362,7 @@ def _import_balances(
         if existing:
             _set_columns(existing, item)
         else:
-            uid = _parse_uuid(item["id"]) or UUID(int=0)
+            uid = _parse_uuid(item["id"]) or _fallback_uuid(item["id"])
             b = BalanceSnapshot(
                 id=uid, **{k: v for k, v in item.items() if k != "id"}
             )
