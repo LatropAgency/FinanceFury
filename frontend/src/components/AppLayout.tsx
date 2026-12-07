@@ -50,6 +50,13 @@ type MainNavValue = (typeof mainNavItems)[number]["value"];
 const MOBILE_FILTER_ROW_OFFSET = 52;
 const MOBILE_FILTER_PANEL_PADDING = 16;
 
+// Right-edge fade used as a scroll affordance on the mobile nav pill strip: pills
+// dissolve into transparency while more items remain to the right (mirrors the
+// edge-fade cue in ScrollableTable, but via mask so it costs no layout space).
+const NAV_FADE_GRADIENT = "linear-gradient(to right, black calc(100% - 2rem), transparent)";
+// Sub-pixel rounding tolerance for measuring remaining content to the right.
+const NAV_SCROLL_EPSILON_PX = 1;
+
 const parseBrokerRoute = (
   pathname: string,
 ): { brokerId: string; segment: string } | null => {
@@ -267,6 +274,46 @@ export const AppLayout = () => {
       ? `USD ${usdRate.toLocaleString("ru-RU", { maximumFractionDigits: 4 })} ₽`
       : "USD rate unavailable";
 
+  // ── Mobile nav strip scroll affordance ────────────────────────────────
+  // The pill strip scrolls horizontally on narrow screens, but the scrollbar is
+  // hidden — track whether more pills remain to the right so a mask fade can cue
+  // that fact. The last pill stays fully visible once scrolled to the end (or when
+  // there's no overflow at all), since the fade is only applied while scrollable.
+  const navScrollRef = useRef<HTMLDivElement | null>(null);
+  const [navCanScrollRight, setNavCanScrollRight] = useState(false);
+
+  useEffect(() => {
+    const el = navScrollRef.current;
+    if (!el) return undefined;
+
+    // Show the fade only while content remains to the right of the viewport.
+    const updateFadeVisibility = () => {
+      const remainingRight = el.scrollWidth - el.clientWidth - el.scrollLeft;
+      setNavCanScrollRight(remainingRight > NAV_SCROLL_EPSILON_PX);
+    };
+
+    // Re-measure on scroll and container/content size changes (viewport or
+    // breakpoint changes). The inner strip is observed because its width can
+    // change without the scrolling container resizing.
+    const handleResize = () => updateFadeVisibility();
+    el.addEventListener("scroll", handleResize, { passive: true });
+
+    let resizeObserver: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== "undefined") {
+      resizeObserver = new ResizeObserver(handleResize);
+      resizeObserver.observe(el);
+      const stripRoot = el.firstElementChild;
+      if (stripRoot) resizeObserver.observe(stripRoot);
+    }
+
+    updateFadeVisibility();
+
+    return () => {
+      el.removeEventListener("scroll", handleResize);
+      resizeObserver?.disconnect();
+    };
+  }, [isMobile]);
+
   const mainNavTabs = (
     <Box
       aria-label="Main navigation"
@@ -460,6 +507,7 @@ export const AppLayout = () => {
             {/* Horizontally scrollable pill strip so long labels ("Prices & FX")
                 never wrap onto a second line at narrow widths. */}
             <Box
+              ref={navScrollRef}
               data-test-id="main-nav-scroll"
               sx={{
                 overflowX: "auto",
@@ -467,6 +515,12 @@ export const AppLayout = () => {
                 scrollbarWidth: "none",
                 "&::-webkit-scrollbar": { display: "none" },
                 "& .MuiButton-root": { whiteSpace: "nowrap" },
+                // Right-edge mask fade cue while more pills remain to the right;
+                // omitted entirely otherwise so no pill is ever dissolved away.
+                ...(navCanScrollRight && {
+                  maskImage: NAV_FADE_GRADIENT,
+                  WebkitMaskImage: NAV_FADE_GRADIENT,
+                }),
               }}
             >
               <Box sx={{ minWidth: "fit-content" }}>{mainNavTabs}</Box>

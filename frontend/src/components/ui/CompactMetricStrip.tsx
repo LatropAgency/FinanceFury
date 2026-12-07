@@ -24,8 +24,8 @@ export const CompactMetricStrip = ({
     <Box
       data-test-id={testId}
       sx={{
-        bgcolor: "rgba(17, 17, 19, 0.6)",
-        border: "1px solid rgba(255, 255, 255, 0.05)",
+        bgcolor: "var(--surface-chip)",
+        border: "1px solid var(--border-subtle)",
         borderRadius: "var(--radius-md)",
         px: { xs: 2, sm: 3 },
         py: 1.75,
@@ -39,13 +39,24 @@ export const CompactMetricStrip = ({
           <Box sx={{ width: 1, height: 1, display: { xs: "none", sm: "block" }, border: "1px solid var(--border-subtle)" }} />
         }
       >
-        {metrics.map((metric) => (
+        {metrics.map((metric, index) => (
           <Stack
             key={metric.label}
             direction="row"
             alignItems="center"
             spacing={0.75}
-            sx={{ flexShrink: 0 }}
+            sx={{
+              flexShrink: 0,
+              // In column mode (<sm) the dot divider is hidden, so separate rows
+              // with a hairline + padding instead of letting them float together.
+              ...(index < metrics.length - 1 && {
+                pb: { xs: 0.5 },
+                borderBottom: {
+                  xs: "1px solid var(--border-subtle)",
+                  sm: "none",
+                },
+              }),
+            }}
           >
             <Typography
               variant="caption"

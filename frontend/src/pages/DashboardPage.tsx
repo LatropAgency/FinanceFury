@@ -21,7 +21,7 @@ import { EmptyState } from "../components/EmptyState";
 import { FirstTimeGuide } from "../components/FirstTimeGuide";
 import { PageErrorBanner } from "../components/PageErrorBanner";
 import { clearCapitalError, fetchCapitalHistory, fetchCapitalSummary } from "../store/capitalSlice";
-import { formatDisplayDateRange } from "../utils/dateFormat";
+import { formatDisplayDate, formatDisplayDateRange } from "../utils/dateFormat";
 import { HISTORY_RANGE_LABELS } from "../utils/dateRange";
 import { lineChartHorizontalGrid } from "../utils/chartGrid";
 import { axisChartTooltip } from "../utils/chartTooltip";
@@ -154,6 +154,10 @@ export const DashboardPage = () => {
           value={formatDisplay(capital?.total)}
           hint="Sum of every leaf account in the selected currency, after haircuts. A broker account contributes its equity: open positions plus cash."
           testId="kpi-total-capital"
+          secondary={[
+            `${accounts.length} ${accounts.length === 1 ? "account" : "accounts"}`,
+            `as of ${formatDisplayDate(asOf)}`,
+          ]}
         />
       )}
 

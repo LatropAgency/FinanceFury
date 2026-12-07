@@ -32,7 +32,9 @@ import {
   TextField,
   Tooltip,
   Typography,
+  useTheme,
 } from "@mui/material";
+import { alpha } from "@mui/material/styles";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 
@@ -137,6 +139,7 @@ const SERIES_FX_COLUMNS: Array<ColumnOption> = [
 const isManualSource = (source: string) => source === "manual";
 
 export const PricesFxPage = () => {
+  const theme = useTheme();
   const dispatch = useDispatch<AppDispatch>();
   const asOf = useSelector((state: RootState) => state.ui.asOf);
   const {
@@ -507,17 +510,22 @@ export const PricesFxPage = () => {
     void dispatch(fetchJobsStatus());
   };
 
+  // Status colors for text/borders that stay readable in both themes:
+  // light variant on dark backgrounds, dark/main variant on light ones.
+  const statusColor = (status: "fresh" | "stale" | "critical"): string => {
+    const pal = theme.palette;
+    if (theme.palette.mode === "light") {
+      return status === "fresh" ? pal.success.dark : status === "stale" ? pal.warning.dark : pal.error.main;
+    }
+    return status === "fresh" ? pal.success.light : status === "stale" ? pal.warning.light : pal.error.light;
+  };
+
   // Staleness badge rendering helper
   const renderStaleChip = (
     sourceLabel: string,
     status: "fresh" | "stale" | "critical",
     days: number,
   ) => {
-    const colorMap = {
-      fresh: "success" as const,
-      stale: "warning" as const,
-      critical: "error" as const,
-    };
     const dotColorMap = {
       fresh: "#4caf50",
       stale: "#ff9800",
@@ -547,9 +555,14 @@ export const PricesFxPage = () => {
         <Chip
           label={textMap[status]}
           size="small"
-          color={colorMap[status]}
           variant="outlined"
-          sx={{ fontSize: "0.7rem", fontWeight: 600 }}
+          sx={{
+            fontSize: "0.7rem",
+            fontWeight: 600,
+            bgcolor: "transparent",
+            color: statusColor(status),
+            borderColor: statusColor(status),
+          }}
         />
         <Typography
           variant="caption"
@@ -990,8 +1003,14 @@ export const PricesFxPage = () => {
         <Paper
           sx={{
             p: 1.5,
-            bgcolor: hasStaleFeeds ? "warning.light" : "success.light",
-            opacity: hasStaleFeeds ? 0.7 : 0.8,
+            bgcolor: hasStaleFeeds
+              ? alpha(theme.palette.warning.main, 0.1)
+              : alpha(theme.palette.success.main, 0.08),
+            border: `1px solid ${
+              hasStaleFeeds
+                ? alpha(theme.palette.warning.main, 0.25)
+                : alpha(theme.palette.success.main, 0.25)
+            }`,
           }}
           elevation={0}
         >
@@ -1002,13 +1021,17 @@ export const PricesFxPage = () => {
             <Box sx={{ width: { xs: "100%", md: "auto" }, ml: { xs: 0, md: "auto" } }}>
               {hasStaleFeeds ? (
                 <Button
-                  variant="contained"
-                  color="warning"
+                  variant="outlined"
                   size="small"
                   onClick={() => void handleFixStaleFeeds()}
                   disabled={anyRunning || !hasStaleFeeds}
                   startIcon={<RefreshIcon />}
                   data-test-id="btn-fix-stale-feeds"
+                  sx={{
+                    color: statusColor("stale"),
+                    borderColor: alpha(statusColor("stale"), 0.6),
+                    "&:hover": { borderColor: statusColor("stale") },
+                  }}
                 >
                   Fix stale feeds
                 </Button>
@@ -1016,8 +1039,12 @@ export const PricesFxPage = () => {
                 <Chip
                   label="All sources fresh"
                   size="small"
-                  color="success"
+                  variant="outlined"
                   icon={<AddCircleOutlineIcon fontSize="small" />}
+                  sx={{
+                    color: statusColor("fresh"),
+                    borderColor: alpha(statusColor("fresh"), 0.6),
+                  }}
                 />
               )}
             </Box>

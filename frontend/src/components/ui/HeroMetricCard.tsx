@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { Card, CardContent, Stack, Tooltip, Typography } from "@mui/material";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 
@@ -5,6 +7,8 @@ type HeroMetricCardProps = {
   title: string;
   value: string;
   subtitle?: string;
+  /** Optional quiet supporting facts rendered as a muted caption row (e.g. "3 accounts · as of Dec 7, 2026"). */
+  secondary?: readonly string[];
   hint?: string;
   testId?: string;
   masked?: boolean;
@@ -14,6 +18,7 @@ export const HeroMetricCard = ({
   title,
   value,
   subtitle,
+  secondary,
   hint,
   testId,
   masked,
@@ -97,6 +102,46 @@ export const HeroMetricCard = ({
           >
             {subtitle}
           </Typography>
+        ) : null}
+        {secondary && secondary.length > 0 ? (
+          <Stack
+            direction="row"
+            alignItems="center"
+            flexWrap="wrap"
+            useFlexGap
+            columnGap={1}
+            rowGap={0.25}
+            sx={{ mt: subtitle ? 0.75 : 1, color: "var(--text-muted)" }}
+            data-test-id={testId ? `${testId}-secondary` : undefined}
+          >
+            {secondary.map((item) => (
+              <Typography
+                key={item}
+                component="span"
+                variant="caption"
+                sx={{ fontSize: "0.75rem", lineHeight: 1.4, whiteSpace: "nowrap" }}
+              >
+                {item}
+              </Typography>
+            )).reduce<ReactNode[]>((acc, node) => {
+              if (acc.length === 0) {
+                return [node];
+              }
+              acc.push(
+                <Typography
+                  key={`sep-${acc.length}`}
+                  component="span"
+                  variant="caption"
+                  aria-hidden="true"
+                  sx={{ fontSize: "0.75rem", lineHeight: 1.4, opacity: 0.6 }}
+                >
+                  ·
+                </Typography>,
+              );
+              acc.push(node);
+              return acc;
+            }, [])}
+          </Stack>
         ) : null}
       </CardContent>
     </Card>
