@@ -90,18 +90,21 @@ class BalanceRepository(BaseRepository):
     ) -> list[tuple[BalanceSnapshot, str | None, str | None, Any, str | None]]:
         """Return (balance_snapshot, name, parent_name, currency, kind, note)."""
         from app.models.entities import Account as Acc
+        from sqlalchemy.orm import aliased
+
+        ParentAcc = aliased(Acc)
 
         query = (
             select(
                 BalanceSnapshot,
                 Acc.name.label("name"),
-                Acc.parent.name.label("parent_name"),
+                ParentAcc.name.label("parent_name"),
                 Acc.currency,
                 Acc.kind,
                 Acc.note,
             )
             .join(Acc, BalanceSnapshot.account_id == Acc.id)
-            .outer(Acc.parent)
+            .outerjoin(ParentAcc, Acc.parent_id == ParentAcc.id)
             .order_by(BalanceSnapshot.date.desc())
         )
         if account_id:

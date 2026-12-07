@@ -27,6 +27,28 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db import Base
 
 
+class UserCredentialsType(str, enum.Enum):
+    google_drive = "google_drive"
+
+
+class UserCredentials(Base):
+    """Stores OAuth2 tokens for a user's Google account."""
+
+    __tablename__ = "user_credentials"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    provider: Mapped[UserCredentialsType] = mapped_column(
+        Enum(UserCredentialsType, name="user_credentials_type"), nullable=False, unique=True, default=UserCredentialsType.google_drive
+    )
+    user_id: Mapped[str | None] = mapped_column(String(255), nullable=True)  # Google user ID
+    access_token: Mapped[str | None] = mapped_column(Text, nullable=True)
+    refresh_token: Mapped[str | None] = mapped_column(Text, nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    scope: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class AccountKind(str, enum.Enum):
     broker = "broker"
     bank = "bank"
@@ -79,6 +101,7 @@ class Account(Base):
         UUID(as_uuid=False), ForeignKey("accounts.id", ondelete="RESTRICT"), nullable=True, index=True
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    local_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     parent: Mapped[Account | None] = relationship(
         remote_side="Account.id",
@@ -110,6 +133,7 @@ class Instrument(Base):
     aliases: Mapped[list[Any] | None] = mapped_column(JSONB, nullable=True, default=list)
     moex_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    local_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     operations: Mapped[list[Operation]] = relationship(back_populates="instrument")
     prices: Mapped[list[Price]] = relationship(back_populates="instrument")
@@ -167,6 +191,7 @@ class Operation(Base):
         UUID(as_uuid=False), ForeignKey("import_batches.id"), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    local_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     account: Mapped[Account] = relationship(back_populates="operations")
     instrument: Mapped[Instrument | None] = relationship(back_populates="operations")
@@ -184,6 +209,7 @@ class Price(Base):
     source: Mapped[PriceSource] = mapped_column(
         Enum(PriceSource, name="price_source"), nullable=False, default=PriceSource.manual
     )
+    local_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     instrument: Mapped[Instrument] = relationship(back_populates="prices")
 
@@ -197,6 +223,7 @@ class FxRate(Base):
     date: Mapped[date] = mapped_column(Date, nullable=False)
     rub_per_unit: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
     source: Mapped[FxSource] = mapped_column(Enum(FxSource, name="fx_source"), nullable=False)
+    local_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class BalanceSnapshot(Base):
@@ -207,6 +234,7 @@ class BalanceSnapshot(Base):
     account_id: Mapped[str] = mapped_column(UUID(as_uuid=False), ForeignKey("accounts.id"), nullable=False)
     date: Mapped[date] = mapped_column(Date, nullable=False)
     amount: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
+    local_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     account: Mapped[Account] = relationship(back_populates="balances")
 

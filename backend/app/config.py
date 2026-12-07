@@ -7,6 +7,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str = "postgresql+psycopg://capital:capital@localhost:5432/capital"
+    base_url: str = "http://localhost:8000"
     reporting_currency: str = "USD"
     cors_origins: str = "http://localhost:5173,http://localhost:3000"
 
@@ -33,6 +34,9 @@ class Settings(BaseSettings):
     backfill_startup_delay_seconds: float = 15.0
     backfill_interval_hours: float = 24.0
     backfill_default_currencies: str = "USD,CNY"
+
+    gdrive_client_id: str = ""
+    gdrive_client_secret: str = ""
 
     @property
     def cors_origin_list(self) -> list[str]:

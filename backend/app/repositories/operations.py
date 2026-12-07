@@ -11,6 +11,9 @@ from app.repositories.base import BaseRepository
 
 
 class OperationRepository(BaseRepository):
+    def list_all(self) -> list[Operation]:
+        return list(self.db.scalars(select(Operation).order_by(Operation.seq)).all())
+
     def get_by_id(self, operation_id: str, *, with_instrument: bool = False) -> Operation | None:
         if not with_instrument:
             return self.db.get(Operation, operation_id)
