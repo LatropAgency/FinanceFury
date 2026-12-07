@@ -20,12 +20,16 @@ class RateLimiter:
         if self._min_interval <= 0:
             return
         with self._lock:
-            now = time.monotonic()
-            delay = self._next_allowed - now
-            if delay > 0:
-                time.sleep(delay)
+            # Sleep can wake a few ms early on some platforms (e.g. Windows);
+            # recheck until the deadline has actually passed so calls are never
+            # issued sooner than the configured minimum interval.
+            while True:
                 now = time.monotonic()
-            self._next_allowed = now + self._min_interval
+                delay = self._next_allowed - now
+                if delay <= 0:
+                    break
+                time.sleep(delay)
+            self._next_allowed = time.monotonic() + self._min_interval
 
 
 def request_with_retry(

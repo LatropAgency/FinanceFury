@@ -1,8 +1,6 @@
 import ssl
-from pathlib import Path
 
 import httpx
-
 from app.services.http_tls import _RUSSIAN_PEMS, httpx_verify
 
 

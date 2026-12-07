@@ -5,7 +5,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.deps import get_account_repo, get_instrument_repo, get_operation_repo
 from app.models.entities import Operation, OperationSource, OperationType
-from app.repositories import AccountRepository, FxRepository, InstrumentRepository, OperationRepository
+from app.repositories import (
+    AccountRepository,
+    FxRepository,
+    InstrumentRepository,
+    OperationRepository,
+)
 from app.schemas.common import PaginatedMeta
 from app.schemas.domain import OperationCreate, OperationListOut, OperationOut, OperationUpdate
 from app.services.cbr import CbrClient, CbrService
@@ -28,11 +33,14 @@ def _to_out(
     def cx(value: Decimal | None) -> Decimal | None:
         if value is None:
             return None
+        return fx_or_native(value)
+
+    def fx_or_native(value: Decimal) -> Decimal:
         if not needs_fx or cbr is None:
             return value
         return convert_amount(
             cbr,
-            amount=Decimal(value),
+            amount=value,
             from_currency=native,
             to_currency=target,
             as_of=op.op_date,
@@ -49,7 +57,7 @@ def _to_out(
         ticker=op.instrument.ticker if op.instrument else None,
         quantity=op.quantity,
         price=cx(op.price),
-        amount=cx(Decimal(op.amount)) if needs_fx else op.amount,
+        amount=fx_or_native(op.amount),
         currency=target,
         dividend_gross=cx(op.dividend_gross),
         tax=cx(op.tax),
