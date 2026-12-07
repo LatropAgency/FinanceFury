@@ -50,7 +50,15 @@ export const SyncSettingsPage = () => {
 
   // Listen for auth completion from popup via postMessage
   useEffect(() => {
+    const trustedOrigins = [
+      window.location.href,
+      "http://localhost:5173",
+      "http://localhost:3000",
+    ];
+
     const handler = (event: MessageEvent) => {
+      // Only accept messages from trusted origins
+      if (!trustedOrigins.includes(event.origin)) return;
       if (!event.data || typeof event.data !== "object") return;
 
       const msg = event.data as { type?: string; success?: boolean };

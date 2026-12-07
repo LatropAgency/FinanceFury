@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid5
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -45,9 +45,26 @@ from app.repositories import (
 )
 from app.repositories import InstrumentRepository as InstrumentRepo
 
+settings = get_settings()
+
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/sync", tags=["sync"])
+
+
+def require_api_key(api_key: str = "") -> None:
+    """Raise 401 if sync_api_key is configured and key does not match."""
+    if api_key and api_key != settings.sync_api_key:
+        raise HTTPException(status_code=401, detail="Invalid API key")
+
+
+def get_sync_auth_dependency(x_api_key: str = Query(default="")) -> None:
+    """FastAPI dependency for sync endpoint API-key auth.
+
+    When `sync_api_key` is empty in config, all requests are allowed (local MVP).
+    Usage: `Depends(get_sync_auth_dependency)` in route function signature.
+    """
+    require_api_key(x_api_key)
 
 
 # ---------------------------------------------------------------------------
@@ -142,19 +159,58 @@ def _fallback_uuid(id_str: str) -> UUID:
     return uuid5(_ID_NAMESPACE, id_str)
 
 
-def _entity_to_dict(obj) -> dict:
+# Explicit field lists for sync-safe serialization (no relationships, no internal cols)
+_ACCOUNT_FIELDS = [
+    "id", "name", "kind", "currency", "include_in_capital",
+    "haircut_pct", "note", "formula", "parent_id",
+    "created_at", "local_updated_at",
+]
+
+_INSTRUMENT_FIELDS = [
+    "id", "ticker", "name", "short_name", "lat_name", "issue_name",
+    "isin", "reg_number", "type_name", "sec_type", "face_value",
+    "list_level", "mic", "sector", "currency", "aliases",
+    "moex_updated_at", "created_at", "local_updated_at",
+]
+
+_OPERATION_FIELDS = [
+    "id", "account_id", "op_date", "op_time", "seq", "type",
+    "instrument_id", "quantity", "price", "amount", "currency",
+    "dividend_gross", "tax", "comment", "source", "source_hash",
+    "import_batch_id", "created_at", "local_updated_at",
+]
+
+_PRICE_FIELDS = [
+    "id", "instrument_id", "date", "price", "source", "local_updated_at",
+]
+
+_FX_RATE_FIELDS = [
+    "id", "currency", "date", "rub_per_unit", "source", "local_updated_at",
+]
+
+_BALANCE_SNAPSHOT_FIELDS = [
+    "id", "account_id", "date", "amount", "local_updated_at",
+]
+
+
+def _serialize(obj, fields: list[str]) -> dict:
+    """Serialize an ORM object to a dict using explicit field list."""
     data = {}
-    for c in obj.__table__.columns:
-        val = getattr(obj, c.name)
+    for name in fields:
+        val = getattr(obj, name, None)
         if isinstance(val, enum.Enum):
             val = val.value
-        data[c.name] = val
-    data["id"] = str(data["id"])
-    for key in ("created_at", "local_updated_at"):
-        val = data.get(key)
-        if isinstance(val, datetime):
-            data[key] = val.isoformat() + "Z" if val.tzinfo else val.isoformat()
+        elif isinstance(val, datetime):
+            val = val.isoformat() + "Z" if val.tzinfo else val.isoformat()
+        data[name] = val
     return data
+
+
+def _update(obj, data: dict, fields: list[str]) -> None:
+    """Update an ORM object using only whitelisted fields from data."""
+    for name in fields:
+        if name in data:
+            setattr(obj, name, data[name])
 
 
 def _do_export(
@@ -164,12 +220,12 @@ def _do_export(
     now = datetime.now(UTC).isoformat() + "Z"
     return SyncExportPayload(
         updated_at=now,
-        accounts=[_entity_to_dict(a) for a in accounts.list_all()],
-        instruments=[_entity_to_dict(i) for i in instruments.list_all()],
-        operations=[_entity_to_dict(o) for o in operations.list_all()],
-        prices=[_entity_to_dict(p) for p in prices.list_all()],
-        fx_rates=[_entity_to_dict(f) for f in fx.list_all()],
-        balance_snapshots=[_entity_to_dict(b) for b in balances.list_all()],
+        accounts=[_serialize(a, _ACCOUNT_FIELDS) for a in accounts.list_all()],
+        instruments=[_serialize(i, _INSTRUMENT_FIELDS) for i in instruments.list_all()],
+        operations=[_serialize(o, _OPERATION_FIELDS) for o in operations.list_all()],
+        prices=[_serialize(p, _PRICE_FIELDS) for p in prices.list_all()],
+        fx_rates=[_serialize(f, _FX_RATE_FIELDS) for f in fx.list_all()],
+        balance_snapshots=[_serialize(b, _BALANCE_SNAPSHOT_FIELDS) for b in balances.list_all()],
     )
 
 
@@ -200,6 +256,7 @@ def _do_import(
 
 @router.get("/export", response_model=SyncExportPayload)
 def sync_export(
+    _auth: None = Depends(get_sync_auth_dependency),
     accounts: AccountRepository = Depends(get_account_repo),
     instruments: InstrumentRepo = Depends(get_instrument_repo),
     operations: OperationRepository = Depends(get_operation_repo),
@@ -214,6 +271,7 @@ def sync_export(
 @router.post("/import", response_model=SyncImportResult, status_code=201)
 def sync_import(
     payload: SyncImportPayload,
+    _auth: None = Depends(get_sync_auth_dependency),
     strategy: str = Query(default="merge", regex="^(merge|overwrite)$"),
     db: Session = Depends(get_db),
 ) -> SyncImportResult:
@@ -231,13 +289,6 @@ def _find_by_id_str(db: Session, model_cls, id_str: str):
     return db.get(model_cls, uid)
 
 
-def _set_columns(obj, data: dict) -> None:
-    """Set only actual table column attributes from a data dict."""
-    for col in obj.__table__.columns:
-        if col.name in data:
-            setattr(obj, col.name, data[col.name])
-
-
 def _import_accounts(
     db: Session, items: list[dict], strategy: str, errors: list[str]
 ) -> int:
@@ -250,7 +301,7 @@ def _import_accounts(
     for item in items:
         existing = _find_by_id_str(db, Account, item["id"])
         if existing:
-            _set_columns(existing, item)
+            _update(existing, item, _ACCOUNT_FIELDS)
         else:
             uid = _parse_uuid(item["id"]) or _fallback_uuid(item["id"])
             acc = Account(id=uid, **{k: v for k, v in item.items() if k != "id"})
@@ -272,7 +323,7 @@ def _import_instruments(
     for item in items:
         existing = _find_by_id_str(db, Instrument, item["id"])
         if existing:
-            _set_columns(existing, item)
+            _update(existing, item, _INSTRUMENT_FIELDS)
         else:
             uid = _parse_uuid(item["id"]) or _fallback_uuid(item["id"])
             inst = Instrument(id=uid, **{k: v for k, v in item.items() if k != "id"})
@@ -294,7 +345,7 @@ def _import_operations(
     for item in items:
         existing = _find_by_id_str(db, Operation, item["id"])
         if existing:
-            _set_columns(existing, item)
+            _update(existing, item, _OPERATION_FIELDS)
         else:
             uid = _parse_uuid(item["id"]) or _fallback_uuid(item["id"])
             op = Operation(id=uid, **{k: v for k, v in item.items() if k != "id"})
@@ -316,7 +367,7 @@ def _import_prices(
     for item in items:
         existing = _find_by_id_str(db, Price, item["id"])
         if existing:
-            _set_columns(existing, item)
+            _update(existing, item, _PRICE_FIELDS)
         else:
             uid = _parse_uuid(item["id"]) or _fallback_uuid(item["id"])
             p = Price(id=uid, **{k: v for k, v in item.items() if k != "id"})
@@ -338,7 +389,7 @@ def _import_fx_rates(
     for item in items:
         existing = _find_by_id_str(db, FxRate, item["id"])
         if existing:
-            _set_columns(existing, item)
+            _update(existing, item, _FX_RATE_FIELDS)
         else:
             uid = _parse_uuid(item["id"]) or _fallback_uuid(item["id"])
             f = FxRate(id=uid, **{k: v for k, v in item.items() if k != "id"})
@@ -360,7 +411,7 @@ def _import_balances(
     for item in items:
         existing = _find_by_id_str(db, BalanceSnapshot, item["id"])
         if existing:
-            _set_columns(existing, item)
+            _update(existing, item, _BALANCE_SNAPSHOT_FIELDS)
         else:
             uid = _parse_uuid(item["id"]) or _fallback_uuid(item["id"])
             b = BalanceSnapshot(
@@ -385,6 +436,7 @@ class AuthStateRequest(BaseModel):
 
     auth_url: str
     state_token: str
+    origin: str  # trusted origin for postMessage validation
 
 
 class SyncStatus(BaseModel):
@@ -414,18 +466,17 @@ async def get_auth_state(
     if not get_settings().gdrive_client_id:
         raise HTTPException(400, "Google Drive sync is not configured (missing GDRIVE_CLIENT_ID)")
 
+    # Validate client secret is configured (prevents useless auth flows)
+    if not get_settings().gdrive_client_secret:
+        raise HTTPException(400, "Google Drive sync is not configured (missing GDRIVE_CLIENT_SECRET)")
+
     # Generate PKCE challenge
     code_verifier = secrets.token_urlsafe(64)[:128]
     digest = hashlib.sha256(code_verifier.encode()).digest()
     code_challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
 
     # Create auth session with PKCE verifier embedded
-    token = secrets.token_urlsafe(32)
-    _auth_sessions._store[token] = {
-        "provider": provider,
-        "code_verifier": code_verifier,
-        "status": "pending",
-    }
+    token, session_data = _auth_sessions.create(provider)
 
     params = {
         "client_id": get_settings().gdrive_client_id,
@@ -443,11 +494,16 @@ async def get_auth_state(
         + urllib.parse.urlencode(params)
     )
 
-    return AuthStateRequest(auth_url=auth_url, state_token=token)
+    return AuthStateRequest(
+        auth_url=auth_url,
+        state_token=token,
+        origin=get_settings().base_url,
+    )
 
 
 @router.get("/auth/callback")
 async def auth_callback(
+    request: Request,
     code: str = Query(default=None),
     state: str = Query(default=None),
     error: str | None = Query(default=None),
@@ -457,9 +513,10 @@ async def auth_callback(
     Exchanges the authorization code for tokens and stores them in the DB.
     Returns HTML that closes the popup and notifies the opener window.
     """
+    origin = request.base_url.strip("/")
     if error:
         desc = error or "Authorization denied"
-        return _auth_error_response(error, desc)
+        return _auth_error_response(error, desc, origin)
 
     if not code or not state:
         raise HTTPException(400, "Missing code or state parameter")
@@ -472,6 +529,10 @@ async def auth_callback(
     code_verifier = session.get("code_verifier")
     if not code_verifier:
         raise HTTPException(500, "No code verifier in auth session")
+
+    # Validate client secret is configured before exchanging tokens
+    if not get_settings().gdrive_client_secret:
+        return _auth_error_response("config_error", "Client secret not configured", origin)
 
     # Exchange code for tokens via PKCE
     try:
@@ -490,7 +551,7 @@ async def auth_callback(
         resp.raise_for_status()
         token_data = resp.json()
     except httpx.HTTPError as e:
-        return _auth_error_response("token_exchange_failed", str(e))
+        return _auth_error_response("token_exchange_failed", str(e), origin)
 
     # Store tokens in DB
     db = next(get_db())
@@ -521,12 +582,12 @@ async def auth_callback(
         db.commit()
     except Exception as e:
         db.rollback()
-        return _auth_error_response("storage_failed", str(e))
+        return _auth_error_response("storage_failed", str(e), origin)
     finally:
         db.close()
 
     return Response(
-        content=_get_popup_close_html(),
+        content=_get_popup_close_html(origin),
         media_type="text/html",
     )
 
@@ -552,6 +613,7 @@ def get_auth_status(db: Session = Depends(get_db)) -> SyncStatus:
 
 @router.post("/sync/run", response_model=SyncRunResult, status_code=201)
 async def run_sync(
+    _auth: None = Depends(get_sync_auth_dependency),
     strategy: str = Query(default="merge", regex="^(merge|overwrite)$"),
     db: Session = Depends(get_db),
 ) -> SyncRunResult:
@@ -644,24 +706,25 @@ async def run_sync(
 # ---------------------------------------------------------------------------
 
 
-def _get_popup_close_html() -> str:
-    return """<!DOCTYPE html>
+def _get_popup_close_html(origin: str = "http://localhost:5173") -> str:
+    return f"""\
+<!DOCTYPE html>
 <html><head><title>Google Drive Connected</title></head>
 <body>
 <script>
-if (window.opener) {
-  window.opener.postMessage({type:'sync_auth_complete',success:true},'*');
-}
-setTimeout(function(){ window.close(); }, 500);
+if (window.opener) {{
+  window.opener.postMessage({{type:'sync_auth_complete',success:true}},'{origin}');
+}}
+setTimeout(function(){{ window.close(); }}, 500);
 </script>
 <p>Connected! You can close this window.</p>
 </body></html>"""
 
 
-def _auth_error_response(error_code: str, error_desc: str) -> Response:
+def _auth_error_response(error_code: str, error_desc: str, origin: str = "http://localhost:5173") -> Response:
     import json as _json
-    safe_msg = _json.dumps(error_desc.replace("\n", " "))
-    safe_code = _json.dumps(error_code)
+    safe_msg = _json.dumps(html.escape(error_desc.replace("\n", " ")))
+    safe_code = _json.dumps(html.escape(error_code))
     return Response(
         content=f"""\
 <!DOCTYPE html>
@@ -669,7 +732,7 @@ def _auth_error_response(error_code: str, error_desc: str) -> Response:
 <body>
 <script>
 if (window.opener) {{
-  window.opener.postMessage({{type:'sync_auth_error',error:{safe_code},message:{safe_msg}}},'*');
+  window.opener.postMessage({{type:'sync_auth_error',error:{safe_code},message:{safe_msg}}},'{origin}');
 }}
 setTimeout(function(){{ window.close(); }}, 2000);
 </script>

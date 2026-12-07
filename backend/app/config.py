@@ -37,6 +37,7 @@ class Settings(BaseSettings):
 
     gdrive_client_id: str = ""
     gdrive_client_secret: str = ""
+    sync_api_key: str = ""  # X-API-Key header value for sync endpoints (set to enable auth)
 
     @property
     def cors_origin_list(self) -> list[str]:
