@@ -2,6 +2,7 @@ import AccountBalanceWalletIcon from "@mui/icons-material/AccountBalanceWallet";
 import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
 import DarkModeOutlinedIcon from "@mui/icons-material/DarkModeOutlined";
 import LightModeOutlinedIcon from "@mui/icons-material/LightModeOutlined";
+import SearchOutlinedIcon from "@mui/icons-material/SearchOutlined";
 import TuneIcon from "@mui/icons-material/Tune";
 import {
   AppBar,
@@ -198,8 +199,8 @@ export const AppLayout = () => {
   const headerBottomOffset = useMemo(() => {
     let offset = isMobile ? 56 : 64;
     if (isMobile) {
-      // Nav strip row below the toolbar.
-      offset += 48;
+      // Nav strip row below the toolbar (taller pills at xs, plus padding).
+      offset += 56;
       if (showHeaderFilters && mobileFiltersOpen) {
         const filterCount = Number(showAsOf) + Number(showCurrency) + Number(showBrokerSelect);
         offset += MOBILE_FILTER_ROW_OFFSET * filterCount + MOBILE_FILTER_PANEL_PADDING;
@@ -374,7 +375,7 @@ export const AppLayout = () => {
           to={item.to}
           data-test-id={item.testId}
           sx={{
-            minHeight: 32,
+            minHeight: { xs: 44, md: 32 },
             px: 2,
             textTransform: "none",
             fontWeight: 500,
@@ -400,7 +401,7 @@ export const AppLayout = () => {
         sx={{
           minWidth: { xs: "auto", md: 200 },
           "& .MuiOutlinedInput-root": {
-            height: 30,
+            height: { xs: 40, md: 30 },
             fontSize: "0.8125rem",
             fontWeight: 400,
             bgcolor: "var(--surface-chip)",
@@ -448,7 +449,7 @@ export const AppLayout = () => {
         onClick={handleDisplayCurrencyToggle}
         endIcon={<ArrowDownwardIcon sx={{ fontSize: 14, ml: 0.5 }} />}
         sx={{
-          height: 30,
+          height: { xs: 40, md: 30 },
           px: 1.5,
           justifyContent: "flex-start",
           textTransform: "none",
@@ -538,6 +539,17 @@ export const AppLayout = () => {
               </Typography>
             </>
           ) : null}
+
+          <Tooltip title="Search (Cmd/Ctrl + K)">
+            <IconButton
+              onClick={() => setCommandPaletteOpen(true)}
+              color="inherit"
+              aria-label="Open search"
+              data-test-id="search-toggle"
+            >
+              <SearchOutlinedIcon />
+            </IconButton>
+          </Tooltip>
 
           <Tooltip title={themeMode === "light" ? "Switch to dark theme" : "Switch to light theme"}>
             <IconButton
