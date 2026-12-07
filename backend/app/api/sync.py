@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid5
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -54,15 +54,17 @@ router = APIRouter(prefix="/sync", tags=["sync"])
 
 def require_api_key(api_key: str = "") -> None:
     """Raise 401 if sync_api_key is configured and key does not match."""
-    if api_key and api_key != settings.sync_api_key:
+    expected = settings.sync_api_key
+    if expected and not secrets.compare_digest(api_key, expected):
         raise HTTPException(status_code=401, detail="Invalid API key")
 
 
-def get_sync_auth_dependency(x_api_key: str = Query(default="")) -> None:
+def get_sync_auth_dependency(x_api_key: str = Header(default="", alias="x-api-key")) -> None:
     """FastAPI dependency for sync endpoint API-key auth.
 
     When `sync_api_key` is empty in config, all requests are allowed (local MVP).
     Usage: `Depends(get_sync_auth_dependency)` in route function signature.
+    Expects `X-API-Key` HTTP header (not a query parameter).
     """
     require_api_key(x_api_key)
 
@@ -194,14 +196,23 @@ _BALANCE_SNAPSHOT_FIELDS = [
 
 
 def _serialize(obj, fields: list[str]) -> dict:
-    """Serialize an ORM object to a dict using explicit field list."""
+    """Serialize an ORM object to a dict using explicit field list.
+
+    All datetimes are normalized to UTC and formatted with trailing 'Z'.
+    """
     data = {}
     for name in fields:
         val = getattr(obj, name, None)
         if isinstance(val, enum.Enum):
             val = val.value
         elif isinstance(val, datetime):
-            val = val.isoformat() + "Z" if val.tzinfo else val.isoformat()
+            # Normalize to UTC, then format with Z suffix (always)
+            if val.tzinfo is not None:
+                val = val.astimezone(UTC)
+            else:
+                # Treat naive datetime as UTC (backend sets local_updated_at via func.now())
+                val = val.replace(tzinfo=UTC)
+            val = val.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
         data[name] = val
     return data
 
@@ -513,7 +524,11 @@ async def auth_callback(
     Exchanges the authorization code for tokens and stores them in the DB.
     Returns HTML that closes the popup and notifies the opener window.
     """
-    origin = request.base_url.strip("/")
+    # Validate origin against trusted CORS list (prevents Host header spoofing)
+    trusted_origins = get_settings().cors_origin_list + [get_settings().base_url]
+    raw_origin = request.base_url.strip("/")
+    origin = raw_origin if raw_origin in trusted_origins else trusted_origins[0] if trusted_origins else "http://localhost:5173"
+
     if error:
         desc = error or "Authorization denied"
         return _auth_error_response(error, desc, origin)
@@ -551,7 +566,8 @@ async def auth_callback(
         resp.raise_for_status()
         token_data = resp.json()
     except httpx.HTTPError as e:
-        return _auth_error_response("token_exchange_failed", str(e), origin)
+        logger.error("Token exchange failed: %s", str(e))
+        return _auth_error_response("token_exchange_failed", "Token exchange failed", origin)
 
     # Store tokens in DB
     db = next(get_db())
@@ -582,7 +598,8 @@ async def auth_callback(
         db.commit()
     except Exception as e:
         db.rollback()
-        return _auth_error_response("storage_failed", str(e), origin)
+        logger.error("Token storage failed: %s", str(e))
+        return _auth_error_response("storage_failed", "Token storage failed", origin)
     finally:
         db.close()
 
@@ -695,8 +712,9 @@ async def run_sync(
     except HTTPException:
         raise
     except Exception as e:
+        logger.error("Sync failed: %s", str(e))
         errors.append(str(e))
-        result.message = f"Sync failed: {e}"
+        result.message = "Sync failed"
 
     return result
 
