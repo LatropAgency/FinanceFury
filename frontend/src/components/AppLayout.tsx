@@ -314,6 +314,44 @@ export const AppLayout = () => {
     };
   }, [isMobile]);
 
+  // ── Mobile auto-hide header ────────────────────────────────────────────
+  // On narrow screens the fixed header costs ~108px of viewport before any
+  // content. Slide it off-screen while scrolling down and bring it back on an
+  // upward scroll (iOS Safari's address-bar pattern) so charts/tables reclaim
+  // the space. Never hides while the filter panel is open, never hides near
+  // the top of a page, and resets to visible after navigation. Transform-only
+  // (no layout reflow), so headerBottomOffset stays correct either way.
+  const [headerHidden, setHeaderHidden] = useState(false);
+
+  useEffect(() => {
+    if (!isMobile) return undefined;
+
+    let lastY = window.scrollY;
+    const handleScroll = () => {
+      const y = window.scrollY;
+      const delta = y - lastY;
+      lastY = y;
+      // Filter controls must stay reachable — force the header back.
+      if (showHeaderFilters && mobileFiltersOpen) {
+        setHeaderHidden(false);
+        return;
+      }
+      // Ignore finger micro-jitter and momentum settle frames.
+      if (Math.abs(delta) < 8) return;
+      // Keep the header anchored while at/near the top of a page.
+      const canHide = y > 96;
+      setHeaderHidden(delta > 0 && canHide);
+    };
+
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, [isMobile, showHeaderFilters, mobileFiltersOpen]);
+
+  // Reveal the header after a route change so navigation always lands with it.
+  useEffect(() => {
+    setHeaderHidden(false);
+  }, [location.pathname]);
+
   const mainNavTabs = (
     <Box
       aria-label="Main navigation"
@@ -443,6 +481,17 @@ export const AppLayout = () => {
           borderBottom: "1px solid",
           borderColor: "divider",
           bgcolor: "background.paper",
+          // Auto-hide on mobile while scrolling down; transform-only so the
+          // fixed header never reflows content underneath it.
+          ...(isMobile && {
+            transition: (theme) =>
+              theme.transitions.create("transform", { duration: 240 }),
+            willChange: "transform",
+            "@media (prefers-reduced-motion: reduce)": {
+              transition: "none",
+            },
+            transform: headerHidden ? "translateY(-100%)" : "none",
+          }),
         }}
       >
         <Toolbar
