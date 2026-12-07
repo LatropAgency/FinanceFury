@@ -995,11 +995,11 @@ export const PricesFxPage = () => {
           }}
           elevation={0}
         >
-          <Stack direction="row" spacing={2} alignItems="center">
+          <Stack direction="row" spacing={2} flexWrap="wrap" alignItems={{ xs: "flex-start", md: "center" }}>
             {renderStaleChip("CBR FX", cbrStatus, cbrFxDays)}
             {moexSummaries.length > 0 && renderStaleChip("MOEX", moexStatus, moexDays)}
             {okxSummaries.length > 0 && renderStaleChip("OKX", okxStatus, okxDays)}
-            <Box sx={{ ml: "auto" }}>
+            <Box sx={{ width: { xs: "100%", md: "auto" }, ml: { xs: 0, md: "auto" } }}>
               {hasStaleFeeds ? (
                 <Button
                   variant="contained"
