@@ -2,8 +2,10 @@ import AccountBalanceWalletIcon from "@mui/icons-material/AccountBalanceWallet";
 import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
 import DarkModeOutlinedIcon from "@mui/icons-material/DarkModeOutlined";
 import LightModeOutlinedIcon from "@mui/icons-material/LightModeOutlined";
+import TuneIcon from "@mui/icons-material/Tune";
 import {
   AppBar,
+  Badge,
   Box,
   Button,
   FormControl,
@@ -41,6 +43,13 @@ const mainNavItems = [
 
 type MainNavValue = (typeof mainNavItems)[number]["value"];
 
+// Estimated per-row height of the expanded mobile filter panel, used to keep
+// headerBottomOffset in sync while the panel is open. Sized for the tallest
+// row (the fullWidth As-of date input with its helper caption) so content can
+// never be hidden under the AppBar; over-estimation only adds a little slack.
+const MOBILE_FILTER_ROW_OFFSET = 52;
+const MOBILE_FILTER_PANEL_PADDING = 16;
+
 const parseBrokerRoute = (
   pathname: string,
 ): { brokerId: string; segment: string } | null => {
@@ -65,6 +74,9 @@ export const AppLayout = () => {
   const displayCurrency = useSelector((state: RootState) => state.ui.displayCurrency);
   const themeMode = useSelector((state: RootState) => state.ui.themeMode);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  // Collapsible filter area on mobile (F5): filters live behind a toggle so the
+  // header chrome stays compact until the user opts in.
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
   // Global Cmd+K / Ctrl+K shortcut to toggle the command palette
   useEffect(() => {
@@ -179,14 +191,15 @@ export const AppLayout = () => {
   const headerBottomOffset = useMemo(() => {
     let offset = isMobile ? 56 : 64;
     if (isMobile) {
+      // Nav strip row below the toolbar.
       offset += 48;
-    }
-    if (isMobile && showHeaderFilters) {
-      const filterCount = Number(showAsOf) + Number(showCurrency) + Number(showBrokerSelect);
-      offset += filterCount > 2 ? 120 : filterCount > 0 ? 64 : 0;
+      if (showHeaderFilters && mobileFiltersOpen) {
+        const filterCount = Number(showAsOf) + Number(showCurrency) + Number(showBrokerSelect);
+        offset += MOBILE_FILTER_ROW_OFFSET * filterCount + MOBILE_FILTER_PANEL_PADDING;
+      }
     }
     return offset;
-  }, [isMobile, showAsOf, showBrokerSelect, showCurrency, showHeaderFilters]);
+  }, [isMobile, showAsOf, showBrokerSelect, showCurrency, showHeaderFilters, mobileFiltersOpen]);
 
   useEffect(() => {
     void dispatch(fetchAccounts());
@@ -399,6 +412,22 @@ export const AppLayout = () => {
 
           {!isMobile ? mainNavTabs : <Box sx={{ flexGrow: 1 }} />}
 
+          {isMobile && showHeaderFilters ? (
+            <Tooltip title={mobileFiltersOpen ? "Hide filters" : "Show filters"}>
+              <IconButton
+                onClick={() => setMobileFiltersOpen((open) => !open)}
+                color="inherit"
+                aria-label={mobileFiltersOpen ? "Hide header filters" : "Show header filters"}
+                aria-expanded={mobileFiltersOpen}
+                data-test-id="header-filters-toggle"
+              >
+                <Badge badgeContent={Number(showAsOf) + Number(showCurrency) + Number(showBrokerSelect) || undefined} color="primary">
+                  <TuneIcon />
+                </Badge>
+              </IconButton>
+            </Tooltip>
+          ) : null}
+
           {!isMobile && showBrokerSelect ? brokerSelect : null}
           {!isMobile && showAsOf ? <AsOfDateInput value={asOf} onChange={handleAsOfChange} /> : null}
           {!isMobile && showCurrency ? (
@@ -428,21 +457,34 @@ export const AppLayout = () => {
 
         {isMobile ? (
           <Box sx={{ borderTop: "1px solid", borderColor: "divider", px: 0.5 }}>
-            {mainNavTabs}
+            {/* Horizontally scrollable pill strip so long labels ("Prices & FX")
+                never wrap onto a second line at narrow widths. */}
+            <Box
+              data-test-id="main-nav-scroll"
+              sx={{
+                overflowX: "auto",
+                WebkitOverflowScrolling: "touch",
+                scrollbarWidth: "none",
+                "&::-webkit-scrollbar": { display: "none" },
+                "& .MuiButton-root": { whiteSpace: "nowrap" },
+              }}
+            >
+              <Box sx={{ minWidth: "fit-content" }}>{mainNavTabs}</Box>
+            </Box>
           </Box>
         ) : null}
 
-        {isMobile && showHeaderFilters ? (
+        {isMobile && showHeaderFilters && mobileFiltersOpen ? (
           <Box
+            data-test-id="header-filters-panel"
             sx={{
-              display: "grid",
-              gridTemplateColumns: {
-                xs: "1fr",
-                sm: showBrokerSelect && showAsOf && showCurrency ? "1fr 1fr" : "1fr 1fr",
-              },
-              gap: 1.25,
+              display: "flex",
+              flexDirection: "column",
+              gap: 0.75,
               px: 1.5,
-              pb: 1.25,
+              py: 1,
+              borderTop: "1px solid",
+              borderColor: "divider",
             }}
           >
             {showBrokerSelect ? brokerSelect : null}
