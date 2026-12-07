@@ -249,7 +249,7 @@ export const CommandPalette = ({
                         bgcolor: "action.selected",
                       }),
                       "&:hover": {
-                        bgcolor: "rgba(255,255,255,0.04)",
+                        bgcolor: "var(--surface-chip)",
                       },
                     }}
                   >

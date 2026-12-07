@@ -260,7 +260,7 @@ export const AppLayout = () => {
       data-test-id="main-nav-tabs"
       sx={{
         display: "inline-flex",
-        bgcolor: "rgba(255,255,255,0.04)",
+        bgcolor: "var(--surface-chip)",
         borderRadius: 1.5,
         p: 0.5,
         gap: 0.5,
@@ -281,11 +281,11 @@ export const AppLayout = () => {
             textTransform: "none",
             fontWeight: 500,
             fontSize: "0.8125rem",
-            color: activeMainNav === item.value ? "white" : "text.secondary",
-            bgcolor: activeMainNav === item.value ? "rgba(255,255,255,0.12)" : "transparent",
+            color: activeMainNav === item.value ? "var(--surface-active-text)" : "text.secondary",
+            bgcolor: activeMainNav === item.value ? "var(--surface-active-bg)" : "transparent",
             borderRadius: 1,
             "&:hover": {
-              bgcolor: activeMainNav === item.value ? "rgba(255,255,255,0.16)" : "rgba(255,255,255,0.08)",
+              bgcolor: activeMainNav === item.value ? "var(--surface-active-bg-hover)" : "var(--surface-chip-hover)",
             },
           }}
         >
@@ -305,10 +305,10 @@ export const AppLayout = () => {
             height: 30,
             fontSize: "0.8125rem",
             fontWeight: 400,
-            bgcolor: "rgba(255,255,255,0.04)",
+            bgcolor: "var(--surface-chip)",
             borderRadius: 1.5,
             "&:hover": {
-              bgcolor: "rgba(255,255,255,0.08)",
+              bgcolor: "var(--surface-chip-hover)",
             },
           },
           "& .MuiOutlinedInput-notchedOutline": {
@@ -357,11 +357,11 @@ export const AppLayout = () => {
           fontSize: "0.8125rem",
           fontWeight: 400,
           color: "text.secondary",
-          bgcolor: "rgba(255,255,255,0.04)",
+          bgcolor: "var(--surface-chip)",
           border: "none",
           borderRadius: 1.5,
           "&:hover": {
-            bgcolor: "rgba(255,255,255,0.08)",
+            bgcolor: "var(--surface-chip-hover)",
           },
         }}
         data-test-id="display-currency-select"

@@ -28,6 +28,13 @@
   --chart-6: #93C5FD;   /* sky light         */
   --chart-7: #86EFAC;   /* mint green        */
   --chart-8: #FDBBB0;   /* peach rose        */
+
+  /* Surface chips & active states — theme-aware header surfaces */
+  --surface-chip: rgba(255, 255, 255, 0.04);
+  --surface-chip-hover: rgba(255, 255, 255, 0.08);
+  --surface-active-bg: rgba(255, 255, 255, 0.12);
+  --surface-active-bg-hover: rgba(255, 255, 255, 0.16);
+  --surface-active-text: #F4F4F5;
 }
 
 /* ── Light mode ─────────────────────────────────────────── */
@@ -58,6 +65,13 @@
   --chart-6: #2563EB;
   --chart-7: #16A34A;
   --chart-8: #DB1F6B;
+
+  /* Surface chips & active states — theme-aware header surfaces */
+  --surface-chip: rgba(9, 9, 11, 0.04);
+  --surface-chip-hover: rgba(9, 9, 11, 0.08);
+  --surface-active-bg: rgba(9, 9, 11, 0.10);
+  --surface-active-bg-hover: rgba(9, 9, 11, 0.14);
+  --surface-active-text: #1a1a1a;
 }
 
 /* ── Shared (both modes) ────────────────────────────────── */
