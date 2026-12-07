@@ -29,7 +29,7 @@
 |---|---|---|---|---|
 | F1 | 🔴 P0 | **Active nav tab invisible** — selected pill renders white-on-white; user loses "where am I" indicator | Light | Verified (computed style + screenshot) |
 | F2 | 🔴 P1 | **"Fix stale feeds" action unreachable on mobile** — clipped out of the sync-status banner, not scrollable/clickable | Both (mobile width) | Verified (button at x≈452 in a 390px viewport; container `overflow-x: hidden`, no scroll) |
-| F3 | 🟠 P1 | **Chart gridlines invisible** — white 4% stroke applied unconditionally, both modes | Light | Verified in source + screenshots |
+| F3 | ~~🟠 P1~~ **Retracted** | ~~Chart gridlines invisible~~ — library already mode-aware (`palette.divider`) | Light | Investigated: not a bug; no change needed |
 | F4 | 🟡 P2 | Header form controls lose affordance in light mode (broker select, currency select, CommandPalette rows use `rgba(255,255,255,…)` backgrounds → near-invisible on white) | Light | Verified in source grep + screenshots |
 | F5 | 🟡 P2 | **Mobile header chrome ≈ 230px** of an 844px viewport (nav pills wrap "Prices & FX" to two lines; broker select, As-of date, currency stack vertically before content) | Both | Verified via captures |
 | F6 | 🟢 P3 | Wide tables scroll horizontally with **no affordance** (positions table: 1427px content in 342px viewport) — right-side data undiscoverable on phones | Both | Verified via measurement |
@@ -48,14 +48,11 @@ Computed style confirmed on the live light-mode dashboard: `color: rgb(255, 255,
 #### F2 — "Fix stale feeds" clipped on mobile (P1)
 `PricesFxPage.tsx` L988–1026: freshness banner is a single non-wrapping `<Stack direction="row">` with chips + `ml:"auto"` action button. Measured inside the 390px iframe: Paper visible width **366px**, content scrollWidth **440px**; ancestor chain has `overflow-x: hidden/visible`, element is not scrollable (`scrollLeft` stays 0 after programmatic scroll attempt). The contained warning Button sits at right edge ≈452px — off-screen and unclickable. This is the one action a user needs precisely when data *is* stale, so functional loss on phones.
 
-#### F3 — Chart gridlines invisible in light mode (P1)
-`theme.ts` L64–67 (`createSharedComponents`, applied to **both** modes):
+#### F3 — ~~Chart gridlines invisible in light mode~~ **RETRACTED after investigation**
 
-```ts
-.MuiChartsGrid-horizontalLine line { stroke: rgba(255, 255, 255, 0.04); }
-```
+Original finding: `theme.ts` L64–67 appeared to apply an unconditional white 4% stroke to chart gridlines, which would be invisible on the light plot background.
 
-White 4% on a `#f5f7f6`/white plot = invisible. Dark mode is fine (that's the only case it was designed for). Fix should use a token (`var(--border-subtle)`) or branch on `mode`.
+Investigation result (during implementation): **not a bug.** MUI X Charts' `GridLine` already strokes with `theme.palette.divider`, which is mode-aware (`rgba(0,0,0,0.06)` in light / `rgba(255,255,255,0.06)` in dark) — and the library's emotion-generated class wins over any custom rule by specificity anyway. Light-mode gridlines render correctly today; no code change is needed or was kept (the exploratory commit was dropped from the stack via rebase).
 
 #### F4 — Header controls lack light-mode affordance (P2)
 Same hardcoded-white pattern as F1, lower impact because text remains readable:
@@ -103,16 +100,9 @@ Then in `AppLayout.tsx`:
 - L308/311, L360/364 → `var(--surface-chip)` / `var(--surface-chip-hover)`.
 - `CommandPalette.tsx` L252 → same token swap.
 
-**C2. Mode-aware chart gridlines (`theme.ts` L64–67)**
-Replace the hardcoded stroke with a mode branch (the function already receives `mode`):
+**C2. ~~Mode-aware chart gridlines~~ — DROPPED (see F3 retraction above)**
 
-```ts
-.MuiChartsGrid-horizontalLine line {
-  stroke: ${mode === "light" ? "rgba(0, 0, 0, 0.08)" : "rgba(255, 255, 255, 0.04)"};
-}
-```
-
-(or `stroke: var(--border-subtle)` — verify the grid class actually inherits CSS vars in MUI X Charts' SVG rendering before choosing this variant.)
+Investigated and found unnecessary: MUI X Charts' `GridLine` already strokes with the mode-aware `palette.divider`, so light-mode gridlines were never broken. No change shipped; the exploratory commit was rebased out of the stack.
 
 **Acceptance criteria (PR 1)**
 - Active tab clearly visible on every route in light mode; label/background contrast ≥ 4.5:1.
