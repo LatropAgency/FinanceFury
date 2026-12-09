@@ -10,6 +10,10 @@ from cryptography.fernet import Fernet, InvalidToken
 logger = logging.getLogger(__name__)
 
 
+class TokenDecryptError(RuntimeError):
+    """Raised when a stored token cannot be decrypted (e.g. ENCRYPTION_KEY changed)."""
+
+
 def _get_fernet() -> Fernet:
     """Load or generate a Fernet key from env var.
 
@@ -19,23 +23,20 @@ def _get_fernet() -> Fernet:
     raw = os.environ.get("ENCRYPTION_KEY", "")
     if raw:
         try:
-            return Fernet(base64.urlsafe_b64decode(raw))
-        except Exception:
-            # Accept raw bytes (not base64) — pad/fix if needed
-            key = raw.encode()
-            if len(key) != 32:
-                raise ValueError(
-                    f"ENCRYPTION_KEY must be a valid Fernet key (32-byte base64), got {len(key)} bytes"
-                ) from None
-            return Fernet(key)
+            # strip() tolerates trailing newline/whitespace from copy-paste.
+            return Fernet(raw.strip().encode())
+        except Exception as exc:
+            raise ValueError(
+                "ENCRYPTION_KEY must be a valid Fernet key "
+                "(32 url-safe base64-encoded bytes). Generate one with: "
+                "python -c 'from cryptography.fernet import Fernet; "
+                "print(Fernet.generate_key().decode())'"
+            ) from exc
 
     # No key configured — check if we're in local dev
     from app.config import get_settings
     settings = get_settings()
-    is_local = any(
-        host in (settings.base_url or "").lower()
-        for host in ("localhost", "127.0.0.1", "0.0.0.0")
-    )
+    is_local = settings.is_local
 
     if not is_local:
         raise RuntimeError(
@@ -64,10 +65,21 @@ def encrypt_token(value: str | None) -> str | None:
 
 
 def decrypt_token(ciphertext: str | None) -> str | None:
-    """Decrypt a base64-encoded Fernet ciphertext back to plaintext."""
+    """Decrypt a base64-encoded Fernet ciphertext back to plaintext.
+
+    Raises:
+        TokenDecryptError: if the ciphertext cannot be decrypted with the
+            current key (e.g. ENCRYPTION_KEY changed or data is corrupted),
+            so failures are loud instead of silently looking like "no token".
+    """
     if ciphertext is None:
         return None
     try:
         return _fernet.decrypt(ciphertext.encode("utf-8")).decode("utf-8")
-    except InvalidToken:
-        return None  # Graceful degradation on key change
+    except InvalidToken as exc:
+        message = (
+            "Stored token could not be decrypted; ENCRYPTION_KEY may have changed. "
+            "Re-authenticate the integration to re-store the token."
+        )
+        logger.error(message)
+        raise TokenDecryptError(message) from exc

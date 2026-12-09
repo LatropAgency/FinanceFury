@@ -29,6 +29,7 @@ dev = [
   # liccheck still imports pkg_resources and pip.
   "pip>=25",
   "setuptools>=75,<82",
+  "testcontainers>=4.15.0",
 ]
 
 [build-system]

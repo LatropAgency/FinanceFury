@@ -44,6 +44,7 @@ from app.repositories import (
     PriceRepository,
 )
 from app.repositories import InstrumentRepository as InstrumentRepo
+from app.services.crypto import TokenDecryptError
 
 settings = get_settings()
 
@@ -283,7 +284,7 @@ def sync_export(
 def sync_import(
     payload: SyncImportPayload,
     _auth: None = Depends(get_sync_auth_dependency),
-    strategy: str = Query(default="merge", regex="^(merge|overwrite)$"),
+    strategy: str = Query(default="merge", pattern="^(merge|overwrite)$"),
     db: Session = Depends(get_db),
 ) -> SyncImportResult:
     """Import entities from Google Drive sync payload."""
@@ -526,7 +527,7 @@ async def auth_callback(
     """
     # Validate origin against trusted CORS list (prevents Host header spoofing)
     trusted_origins = get_settings().cors_origin_list + [get_settings().base_url]
-    raw_origin = request.base_url.strip("/")
+    raw_origin = str(request.base_url).rstrip("/")
     origin = raw_origin if raw_origin in trusted_origins else trusted_origins[0] if trusted_origins else "http://localhost:5173"
 
     if error:
@@ -631,7 +632,7 @@ def get_auth_status(db: Session = Depends(get_db)) -> SyncStatus:
 @router.post("/sync/run", response_model=SyncRunResult, status_code=201)
 async def run_sync(
     _auth: None = Depends(get_sync_auth_dependency),
-    strategy: str = Query(default="merge", regex="^(merge|overwrite)$"),
+    strategy: str = Query(default="merge", pattern="^(merge|overwrite)$"),
     db: Session = Depends(get_db),
 ) -> SyncRunResult:
     """Trigger a full sync with Google Drive.
@@ -647,7 +648,15 @@ async def run_sync(
         )
     ).scalar_one_or_none()
 
-    if not creds or not creds.refresh_token:
+    try:
+        has_refresh_token = creds is not None and bool(creds.refresh_token)
+    except TokenDecryptError:
+        raise HTTPException(
+            status_code=401,
+            detail="Stored token could not be decrypted; re-authenticate Google Drive.",
+        ) from None
+
+    if not creds or not has_refresh_token:
         raise HTTPException(401, "Not connected to Google Drive. Authenticate first.")
 
     errors: list[str] = []

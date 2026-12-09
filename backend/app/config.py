@@ -1,5 +1,7 @@
 from functools import lru_cache
+from urllib.parse import urlparse
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -46,6 +48,21 @@ class Settings(BaseSettings):
     @property
     def backfill_currency_list(self) -> list[str]:
         return [c.strip().upper() for c in self.backfill_default_currencies.split(",") if c.strip()]
+
+    @property
+    def is_local(self) -> bool:
+        """True when base_url points at a local host (development machine)."""
+        host = urlparse(self.base_url or "").hostname or ""
+        return host in ("localhost", "127.0.0.1", "0.0.0.0", "::1")
+
+    @model_validator(mode="after")
+    def _require_sync_api_key_for_non_local(self) -> "Settings":
+        if not self.sync_api_key.strip() and not self.is_local:
+            raise ValueError(
+                "SYNC_API_KEY must be set for non-local deployments. "
+                "Generate one with: openssl rand -hex 32"
+            )
+        return self
 
 
 @lru_cache
