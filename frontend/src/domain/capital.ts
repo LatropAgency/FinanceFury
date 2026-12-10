@@ -23,6 +23,7 @@ import {
   pyMul,
   pyAbs,
   pyNeg,
+  pyTruthy,
   pyStr,
 } from "./decimal";
 import { buildSummary } from "./portfolio";
@@ -194,9 +195,16 @@ function latestBalance(data: ReadData, accountId: string, asOf: string): PyDecim
   return row ? pyDecimal(row.amount) : ZERO;
 }
 
+/** Python `Decimal(account.haircut_pct or ZERO)` — a zero value like "0.0000"
+ * is falsy as a Decimal, so it collapses to scale-0 ZERO. */
+function haircutOf(account: AccountRecord): PyDecimal {
+  const h = pyDecimal(account.haircut_pct);
+  return pyTruthy(h) ? h : ZERO;
+}
+
 /** Python `_apply_haircut` — payable accounts are always negative. */
 function applyHaircut(account: AccountRecord, native: PyDecimal): PyDecimal {
-  const haircut = pyDecimal(account.haircut_pct || "0");
+  const haircut = haircutOf(account);
   const afterHaircut = pyMul(native, pySub(ONE, haircut));
   if (account.kind === "payable") {
     return pyNeg(pyAbs(afterHaircut));
@@ -256,7 +264,7 @@ export function buildCapitalSummary(
       currency: account.currency,
       amount_native: pyStr(afterHaircut),
       amount_reporting: pyStr(reportingAmount),
-      haircut_pct: pyStr(pyDecimal(account.haircut_pct || "0")),
+      haircut_pct: pyStr(haircutOf(account)),
       parent_id: account.parent_id,
       parent_name: account.parent_id !== null ? parentNames.get(account.parent_id) ?? null : null,
     });

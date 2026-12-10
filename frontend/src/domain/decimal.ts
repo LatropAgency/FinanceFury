@@ -157,9 +157,18 @@ export function pySub(a: PyDecimal, b: PyDecimal): PyDecimal {
   return withInternalPrecision(() => make(a.v.minus(b.v), Math.min(a.exp, b.exp)));
 }
 
-/** Python mul: exponents add. */
+/**
+ * Python mul: exact coefficient at summed exponents, then `_fix` to the
+ * 28-digit context. The digit count Python rounds on includes TRAILING zeros
+ * (the tuple keeps them), so e.g. 0.5e-8 × 6.5e12 × 8e9 has a 31-digit
+ * coefficient at exp −24 → rounded to 28 digits at exp −21 ("2600000." + 21
+ * decimals) even though the value has only two significant digits.
+ */
 export function pyMul(a: PyDecimal, b: PyDecimal): PyDecimal {
-  return withInternalPrecision(() => make(a.v.times(b.v), a.exp + b.exp));
+  const neg = a.v.isNeg() !== b.v.isNeg();
+  const ca = coeffDigits(a.v, a.exp);
+  const cb = coeffDigits(b.v, b.exp);
+  return fixResult(BigInt(ca) * BigInt(cb), a.exp + b.exp, neg);
 }
 
 /** Python default context precision (`getcontext().prec`). */
@@ -248,9 +257,10 @@ export function pyPowInt(a: PyDecimal, n: number): PyDecimal {
   return withInternalPrecision(() => make(a.v.pow(n), a.exp * n));
 }
 
-/** Python unary minus: value negated, scale preserved. */
+/** Python unary minus: value negated, scale preserved. Zero negates to
+ * positive zero (`str(-Decimal(0)) == '0'`, `str(-Decimal('-0.00000000')) == '0E-8'`). */
 export function pyNeg(a: PyDecimal): PyDecimal {
-  return { v: a.v.neg(), exp: a.exp };
+  return a.v.isZero() ? { v: a.v.abs(), exp: a.exp } : { v: a.v.neg(), exp: a.exp };
 }
 
 /** Python `abs()`: scale preserved. */

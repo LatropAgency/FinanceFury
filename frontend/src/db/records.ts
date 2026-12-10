@@ -46,7 +46,8 @@ export interface AccountRecord {
 export interface InstrumentRecord {
   id: string;
   ticker: string;
-  name: string;
+  /** Nullable in the backend model (Instrument.name: Mapped[str | None]). */
+  name: string | null;
   short_name: string | null;
   lat_name: string | null;
   issue_name: string | null;
