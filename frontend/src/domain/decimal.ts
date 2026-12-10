@@ -260,6 +260,12 @@ export function pyAbs(a: PyDecimal): PyDecimal {
 
 // --- Plain decimal.js wrappers (Python default context: precision 28) ---
 
+/** Numeric comparison mirroring Python `a < b` / `a > b` on Decimals (-1/0/1). */
+export function pyCmp(a: PyDecimal, b: PyDecimal): number {
+  const c = a.v.comparedTo(b.v);
+  return c < 0 ? -1 : c > 0 ? 1 : 0;
+}
+
 export const add = (a: Decimal | string | number, b: Decimal | string | number): Decimal =>
   new Decimal(a).plus(b);
 
