@@ -90,7 +90,8 @@ export interface OperationRecord {
 
 export interface ImportBatchRecord {
   id: string;
-  account_id: string;
+  /** Nullable — real backend data contains batches with account_id NULL (ImportBatch.account_id is nullable). */
+  account_id: string | null;
   filename: string;
   created_at: string;
   rows_total: number;
