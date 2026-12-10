@@ -31,7 +31,7 @@ export class CapitalDb extends Dexie {
     super("capital-app");
     this.version(SCHEMA_VERSION).stores({
       accounts: "id, kind, parent_id, name",
-      instruments: "id, ticker, &ticker",
+      instruments: "id, &ticker", // ticker unique — cannot list plain + &ticker (same index name)
       operations:
         "id, account_id, op_date, [account_id+op_date], type, instrument_id, import_batch_id",
       import_batches: "id, account_id, created_at",
