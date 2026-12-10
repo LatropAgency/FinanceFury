@@ -31,6 +31,10 @@ describe("normalizeTimestamp", () => {
     expect(normalizeTimestamp("2026-11-04T08:05:57.852737+00:00", "f")).toBe("2026-11-04T08:05:57.852Z");
   });
 
+  it("treats designator-less naive timestamps as UTC (backend stores naive datetimes as UTC)", () => {
+    expect(normalizeTimestamp("2026-11-02T09:19:35.819258", "f")).toBe("2026-11-02T09:19:35.819Z");
+  });
+
   it("throws MigrationMappingError on invalid timestamps", () => {
     expect(() => normalizeTimestamp("not-a-date", "f")).toThrow(MigrationMappingError);
   });
@@ -109,6 +113,16 @@ describe("backendExportToSnapshotPayload", () => {
     expect(payload.operations[0].import_batch_id).toBe("batch-1");
     expect(payload.operations[0].source_hash).toContain("fb4ad16c");
     expect(payload.operations[1].source_hash).toBeNull();
+  });
+
+  it("treats omitted nullable timestamp keys as null (field-whitelist drift)", () => {
+    const exportJson = fixtureExport();
+    delete (exportJson.instruments[1] as { moex_updated_at?: string | null }).moex_updated_at;
+    const batches = fixtureBatches();
+    delete (batches[1] as { reverted_at?: string | null }).reverted_at;
+    const payload = backendExportToSnapshotPayload(exportJson, batches, NOW);
+    expect(payload.instruments[1].moex_updated_at).toBeNull();
+    expect(payload.import_batches[1].reverted_at).toBeNull();
   });
 });
 

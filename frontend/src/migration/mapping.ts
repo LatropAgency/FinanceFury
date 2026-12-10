@@ -155,7 +155,10 @@ export interface BackendImportBatchJson {
  * ordering within a row is never load-bearing client-side).
  */
 export function normalizeTimestamp(value: string, field: string): string {
-  const cleaned = value.replace(/([+-]\d{2}:?\d{2})Z$/, "$1");
+  let cleaned = value.replace(/([+-]\d{2}:?\d{2})Z$/, "$1");
+  // Designator-less (naive) datetimes: backend stores naive datetimes as UTC,
+  // and JS would otherwise parse them as browser-local — append Z to keep UTC.
+  if (!/Z$|[+-]\d{2}:?\d{2}$/.test(cleaned)) cleaned += "Z";
   const ms = new Date(cleaned).getTime();
   if (Number.isNaN(ms)) {
     throw new MigrationMappingError(`Invalid timestamp for ${field}: ${JSON.stringify(value)}`);
@@ -166,6 +169,11 @@ export function normalizeTimestamp(value: string, field: string): string {
 /** NULL local_updated_at → `nowIso` stamp; otherwise normalize the stored value. */
 function stamp(value: string | null, nowIso: string, field: string): string {
   return value === null || value === undefined ? nowIso : normalizeTimestamp(value, field);
+}
+
+/** Nullable timestamp: null/undefined (or omitted key) → null; otherwise normalize. */
+function normalizeNullable(value: string | null | undefined, field: string): string | null {
+  return value === null || value === undefined ? null : normalizeTimestamp(value, field);
 }
 
 export function mapAccount(row: BackendAccountJson, nowIso: string): AccountRecord {
@@ -202,7 +210,7 @@ export function mapInstrument(row: BackendInstrumentJson, nowIso: string): Instr
     sector: row.sector,
     currency: row.currency,
     aliases: row.aliases ?? [],
-    moex_updated_at: row.moex_updated_at === null ? null : normalizeTimestamp(row.moex_updated_at, "instruments.moex_updated_at"),
+    moex_updated_at: normalizeNullable(row.moex_updated_at, "instruments.moex_updated_at"),
     created_at: normalizeTimestamp(row.created_at, "instruments.created_at"),
     local_updated_at: stamp(row.local_updated_at, nowIso, "instruments.local_updated_at"),
   };
@@ -243,7 +251,7 @@ export function mapImportBatch(row: BackendImportBatchJson, nowIso: string): Imp
     rows_skipped: row.rows_skipped,
     rows_failed: row.rows_failed,
     errors: row.errors === null ? [] : formatImportErrors(row.errors),
-    reverted_at: row.reverted_at === null ? null : normalizeTimestamp(row.reverted_at, "import_batches.reverted_at"),
+    reverted_at: normalizeNullable(row.reverted_at, "import_batches.reverted_at"),
     // ImportBatchOut has no local_updated_at — always stamp (client records require non-null).
     local_updated_at: nowIso,
   };

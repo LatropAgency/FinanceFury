@@ -133,6 +133,41 @@ describe("migrateFromBackend", () => {
     await expect(migrateFromBackend({ apiKey: "wrong" })).rejects.toThrow(/HTTP 401/);
   });
 
+  it("throws a clear error on invalid JSON bodies (e.g. HTML proxy error page)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>proxy error</html>", { status: 200 })));
+    await expect(migrateFromBackend()).rejects.toThrow(/invalid JSON body/);
+  });
+
+  it("rejects a non-array /api/imports payload before committing", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.endsWith("/api/imports")) {
+          return new Response(JSON.stringify({ items: [] }), { status: 200 });
+        }
+        return new Response(JSON.stringify(fixtureExport()), { status: 200 });
+      }),
+    );
+    await expect(migrateFromBackend()).rejects.toThrow(/not a JSON array/);
+    expect(await db.accounts.count()).toBe(0);
+  });
+
+  it("rejects an export envelope missing a collection before committing", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.endsWith("/api/imports")) {
+          return new Response(JSON.stringify(fixtureBatches()), { status: 200 });
+        }
+        const broken = fixtureExport() as unknown as Record<string, unknown>;
+        delete broken.prices;
+        return new Response(JSON.stringify(broken), { status: 200 });
+      }),
+    );
+    await expect(migrateFromBackend()).rejects.toThrow(/missing collection "prices"/);
+    expect(await db.accounts.count()).toBe(0);
+  });
+
   it("throws on malformed FK data instead of committing", async () => {
     const calls: FakeFetchCall[] = [];
     vi.stubGlobal(

@@ -47,15 +47,38 @@ async function fetchJson(url: string, apiKey?: string | null): Promise<unknown> 
   if (!resp.ok) {
     throw new Error(`Migration fetch failed: ${url} → HTTP ${resp.status}`);
   }
-  return resp.json();
+  try {
+    return await resp.json();
+  } catch {
+    throw new Error(`Migration fetch failed: ${url} → invalid JSON body`);
+  }
+}
+
+const EXPORT_COLLECTIONS = ["accounts", "instruments", "operations", "prices", "fx_rates", "balance_snapshots"] as const;
+
+/** Guards the export envelope shape (mirrors restore.ts payload checks). */
+function assertExportShape(value: unknown): asserts value is BackendExportJson {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error("Migration fetch failed: export envelope is not a JSON object");
+  }
+  for (const name of EXPORT_COLLECTIONS) {
+    if (!Array.isArray((value as Record<string, unknown>)[name])) {
+      throw new Error(`Migration fetch failed: export envelope missing collection "${name}"`);
+    }
+  }
 }
 
 export async function migrateFromBackend(opts: MigrationOptions = {}): Promise<MigrationResult> {
   const base = (opts.baseUrl ?? "").replace(/\/+$/, "");
-  const exportJson = (await fetchJson(`${base}/api/sync/export`, opts.apiKey)) as BackendExportJson;
-  const batchesJson = (await fetchJson(`${base}/api/imports`, opts.apiKey)) as BackendImportBatchJson[];
+  const rawExport = await fetchJson(`${base}/api/sync/export`, opts.apiKey);
+  assertExportShape(rawExport);
+  const rawBatches = await fetchJson(`${base}/api/imports`, opts.apiKey);
+  if (!Array.isArray(rawBatches)) {
+    throw new Error("Migration fetch failed: /api/imports payload is not a JSON array");
+  }
+  const batchesJson = rawBatches as BackendImportBatchJson[];
 
-  const payload = backendExportToSnapshotPayload(exportJson, batchesJson);
+  const payload = backendExportToSnapshotPayload(rawExport, batchesJson);
   assertMigrationSane(payload);
 
   await db.transaction(
