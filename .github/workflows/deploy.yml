@@ -37,6 +37,10 @@ jobs:
         working-directory: frontend-vue
         env:
           VITE_BASE_PATH: /FinanceFury/
+          # Google OAuth (Desktop client): baked into the client bundle at
+          # build time. Repo secrets — set in Settings → Secrets and variables.
+          VITE_GOOGLE_CLIENT_ID: ${{ secrets.VITE_GOOGLE_CLIENT_ID }}
+          VITE_GOOGLE_CLIENT_SECRET: ${{ secrets.VITE_GOOGLE_CLIENT_SECRET }}
         run: npm run build
       - uses: actions/upload-pages-artifact@v3
         with:
