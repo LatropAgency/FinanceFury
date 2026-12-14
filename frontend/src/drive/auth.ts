@@ -63,7 +63,7 @@ export async function startSignIn(): Promise<void> {
 
   const params = new URLSearchParams({
     client_id: clientId,
-    redirect_uri: window.location.origin + window.location.pathname,
+    redirect_uri: window.location.origin + import.meta.env.BASE_URL,
     response_type: "code",
     scope: DRIVE_SCOPES.join(" "),
     access_type: "offline",
@@ -110,7 +110,7 @@ export async function handleRedirectIfNeeded(): Promise<"signed-in" | "none" | "
       code,
       code_verifier: verifier,
       grant_type: "authorization_code",
-      redirect_uri: window.location.origin + window.location.pathname,
+      redirect_uri: window.location.origin + import.meta.env.BASE_URL,
     }),
   });
   if (!res.ok) return "error";
