@@ -1,9 +1,442 @@
 <script setup lang="ts">
+/** Tab 3 — Operations: Ledger / Income / Realized segments + Finam CSV import. */
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { Button, Navbar, Searchbar, Segmented, SegmentedButton, Sheet } from "konsta/vue";
+import FilterChip from "@/components/FilterChip.vue";
+import type { FinamParseResult } from "@core/domain/finam";
+import type { OperationRecord } from "@core/db/records";
+import { parseFinamCsv } from "@core/domain/finam";
+import { useOperationsStore } from "@/stores/operations";
+import { usePortfolioStore } from "@/stores/portfolio";
+import { useDataStore } from "@/stores/data";
+import { useUiStore } from "@/stores/ui";
+import { formatAmount, formatMoney } from "@/format/money";
+import { formatDate, isoToDate as toLocalDate } from "@/utils/dates";
+import { newId, nowIso } from "@/utils/time";
+import AsOfBar from "@/components/AsOfBar.vue";
+import EmptyState from "@/components/EmptyState.vue";
+import OperationSheet from "@/components/OperationSheet.vue";
 
 const { t } = useI18n();
+const ops = useOperationsStore();
+const portfolio = usePortfolioStore();
+const data = useDataStore();
+const ui = useUiStore();
+
+type Segment = "ledger" | "income" | "realized";
+const segment = ref<Segment>("ledger");
+
+const search = ref("");
+const editOp = ref<OperationRecord | null>(null);
+const editOpen = ref(false);
+
+function openEdit(op: OperationRecord): void {
+  editOp.value = op;
+  editOpen.value = true;
+}
+
+const currencyOf = computed(() => portfolio.perBroker[0]?.currency ?? ui.displayCurrency);
+
+// --- ledger --------------------------------------------------------------------
+const filteredRows = computed(() => {
+  const q = search.value.trim().toLowerCase();
+  const rows = ops.rows;
+  if (!q) return rows;
+  return rows.filter((r) =>
+    (r.ticker ?? "").toLowerCase().includes(q) ||
+    (r.instrumentName ?? "").toLowerCase().includes(q) ||
+    r.accountName.toLowerCase().includes(q) ||
+    (r.op.comment ?? "").toLowerCase().includes(q),
+  );
+});
+
+const PAGE_SIZE = 60;
+const visibleCount = ref(PAGE_SIZE);
+
+watch([search, ops.effectiveAccountFilter, () => ops.typeFilter, () => ops.yearFilter], () => {
+  visibleCount.value = PAGE_SIZE;
+});
+
+const visibleRows = computed(() => filteredRows.value.slice(0, visibleCount.value));
+
+const monthGroups = computed<Array<{ month: string; rows: typeof visibleRows.value }>>(() => {
+  const map = new Map<string, typeof visibleRows.value>();
+  for (const row of visibleRows.value) {
+    const month = row.op.op_date.slice(0, 7);
+    const list = map.get(month);
+    if (list) list.push(row);
+    else map.set(month, [row]);
+  }
+  return [...map.entries()].map(([month, rows]) => ({ month, rows }));
+});
+
+const hasMore = computed(() => visibleCount.value < filteredRows.value.length);
+
+// Infinite scroll via sentinel.
+const sentinel = ref<HTMLElement | null>(null);
+let observer: IntersectionObserver | null = null;
+onMounted(() => {
+  if (!sentinel.value) return;
+  observer = new IntersectionObserver((entries) => {
+    if (entries.some((e) => e.isIntersecting) && hasMore.value) {
+      visibleCount.value += PAGE_SIZE;
+    }
+  });
+  observer.observe(sentinel.value);
+});
+onBeforeUnmount(() => observer?.disconnect());
+
+function monthLabel(month: string): string {
+  return new Intl.DateTimeFormat(ui.localeTag, { month: "long", year: "numeric" }).format(
+    toLocalDate(`${month}-01`),
+  );
+}
+
+// --- Finam CSV import -------------------------------------------------------------
+const importSheetOpen = ref(false);
+const importAccountId = ref<string | null>(null);
+const importResult = ref<FinamParseResult | null>(null);
+const importError = ref<string | null>(null);
+const importing = ref(false);
+const fileInput = ref<HTMLInputElement | null>(null);
+
+function openImporter(): void {
+  importResult.value = null;
+  importError.value = null;
+  importAccountId.value = null;
+  importSheetOpen.value = true;
+}
+
+function pickFile(): void {
+  fileInput.value?.click();
+}
+
+async function onFile(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  const accountId = importAccountId.value;
+  input.value = "";
+  if (!file || !accountId) return;
+  importing.value = true;
+  importError.value = null;
+  try {
+    const text = await file.text();
+    const existingHashes = data.operations
+      .filter((o) => o.account_id === accountId && o.source === "finam_csv" && o.source_hash !== null)
+      .map((o) => o.source_hash as string);
+    const result = await parseFinamCsv(text, { existingHashes });
+    const now = nowIso();
+    const batchId = newId();
+    const maxSeq = data.operations.reduce((max, o) => Math.max(max, o.seq), 0);
+    const recs: OperationRecord[] = [];
+    for (let i = 0; i < result.rows.length; i++) {
+      const row = result.rows[i]!;
+      const inst = row.ticker ? await data.ensureInstrument(row.ticker, row.currency) : null;
+      recs.push({
+        id: newId(),
+        account_id: accountId,
+        op_date: row.op_date,
+        op_time: row.op_time,
+        seq: maxSeq + 1 + i,
+        type: row.type,
+        instrument_id: inst?.id ?? null,
+        quantity: row.quantity,
+        price: row.price,
+        amount: row.amount,
+        currency: row.currency,
+        dividend_gross: row.dividend_gross,
+        tax: row.tax,
+        comment: row.comment,
+        source: "finam_csv",
+        source_hash: row.source_hash,
+        import_batch_id: batchId,
+        created_at: now,
+        local_updated_at: now,
+      });
+    }
+    await data.upsertOperations(recs);
+    await data.upsertImportBatch({
+      id: batchId,
+      account_id: accountId,
+      filename: file.name,
+      created_at: now,
+      rows_total: result.rows_total,
+      rows_inserted: result.rows_inserted,
+      rows_skipped: result.rows_skipped,
+      rows_failed: result.rows_failed,
+      errors: result.errors.map((e) => `row ${e.row}: ${e.error}`),
+      reverted_at: null,
+      local_updated_at: now,
+    });
+    importSheetOpen.value = false;
+    importResult.value = result;
+  } catch (err) {
+    importError.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    importing.value = false;
+  }
+}
+
+function incomeLabel(key: string): string {
+  if (key === "_fees") return t("ops.feesTotal");
+  const month = key.match(/^(\d{4}-\d{2})/);
+  if (month) return monthLabel(month[1]!);
+  return key;
+}
 </script>
 
 <template>
-  <div class="p-6 text-center text-sm text-slate-400">{{ t("tabs.operations") }}</div>
+  <Navbar :title="t('tabs.operations')" />
+  <AsOfBar />
+
+  <div v-if="data.accounts.length === 0" class="pt-8">
+    <EmptyState />
+  </div>
+
+  <main v-else class="space-y-4 px-4 pb-8 pt-3">
+    <!-- Ledger / Income / Realized segments -->
+    <Segmented sm>
+      <SegmentedButton :active="segment === 'ledger'" @click="segment = 'ledger'">
+        {{ t("ops.ledger") }}
+      </SegmentedButton>
+      <SegmentedButton :active="segment === 'income'" @click="segment = 'income'">
+        {{ t("ops.income") }}
+      </SegmentedButton>
+      <SegmentedButton :active="segment === 'realized'" @click="segment = 'realized'">
+        {{ t("ops.realized") }}
+      </SegmentedButton>
+    </Segmented>
+
+    <!-- ---------------- LEDGER ---------------- -->
+    <template v-if="segment === 'ledger'">
+      <!-- Account chips + import -->
+      <div class="flex items-center gap-2">
+        <div class="-mx-1 flex flex-1 gap-2 overflow-x-auto px-1 py-1">
+          <FilterChip
+            :active="ops.effectiveAccountFilter === null"
+            @click="ops.setAccount(null)"
+          >
+            {{ t("ops.allAccounts") }}
+          </FilterChip>
+          <FilterChip
+            v-for="acc in data.accounts"
+            :key="acc.id"
+            :active="ops.effectiveAccountFilter === acc.id"
+            @click="ops.setAccount(acc.id)"
+          >
+            {{ acc.name }}
+          </FilterChip>
+        </div>
+        <Button small filled rounded @click="openImporter">
+          {{ t("ops.importFinam") }}
+        </Button>
+      </div>
+
+      <Searchbar
+        rounded
+        :value="search"
+        :placeholder="t('ops.searchOperations')"
+        @input="search = ($event.target as HTMLInputElement).value"
+      />
+
+      <template v-if="monthGroups.length > 0">
+        <section
+          v-for="group in monthGroups"
+          :key="group.month"
+          class="overflow-hidden rounded-2xl bg-white shadow-sm dark:bg-gray-900"
+        >
+          <div class="border-b border-gray-100 px-4 py-2 text-xs font-medium text-gray-500 dark:border-gray-800 dark:text-gray-400">
+            {{ monthLabel(group.month) }}
+          </div>
+          <ul class="divide-y divide-gray-100 dark:divide-gray-800">
+            <li
+              v-for="row in group.rows"
+              :key="row.op.id"
+              class="flex cursor-pointer items-center justify-between gap-3 px-4 py-2.5"
+              @click="openEdit(row.op)"
+            >
+              <div class="min-w-0">
+                <div class="text-sm text-gray-900 dark:text-gray-100">
+                  {{ t(`types.${row.op.type}`, row.op.type) }}
+                  <span v-if="row.ticker" class="font-medium"> · {{ row.ticker }}</span>
+                </div>
+                <div class="truncate text-xs text-gray-500 dark:text-gray-400">
+                  {{ formatDate(row.op.op_date, ui.localeTag) }} · {{ row.accountName }}
+                  <span v-if="row.op.comment"> · {{ row.op.comment }}</span>
+                </div>
+              </div>
+              <span class="shrink-0 text-sm tabular-nums text-gray-900 dark:text-gray-100">
+                {{ formatMoney(row.op.amount, row.op.currency, ui.localeTag) }}
+              </span>
+            </li>
+          </ul>
+        </section>
+      </template>
+      <div ref="sentinel" class="h-1" aria-hidden="true" />
+      <p v-if="filteredRows.length === 0" class="py-6 text-center text-sm text-gray-400">
+        {{ t("ops.noOperations") }}
+      </p>
+    </template>
+
+    <!-- ---------------- INCOME ---------------- -->
+    <template v-else-if="segment === 'income'">
+      <div class="-mx-1 flex gap-2 overflow-x-auto px-1 py-1">
+        <FilterChip
+          :active="portfolio.year === null"
+          @click="portfolio.setYear(null)"
+        >
+          {{ t("ops.allYears") }}
+        </FilterChip>
+        <FilterChip
+          v-for="y in portfolio.years"
+          :key="y"
+          :active="portfolio.year === y"
+          @click="portfolio.setYear(y)"
+        >
+          {{ y }}
+        </FilterChip>
+      </div>
+
+      <div
+        v-if="portfolio.income.length > 0"
+        class="overflow-hidden rounded-2xl bg-white shadow-sm dark:bg-gray-900"
+      >
+        <ul class="divide-y divide-gray-100 dark:divide-gray-800">
+          <li
+            v-for="item in portfolio.income"
+            :key="item.key"
+            class="px-4 py-2.5"
+          >
+            <div class="text-sm font-medium text-gray-900 dark:text-gray-100">
+              {{ incomeLabel(item.key) }}
+            </div>
+            <div class="mt-1 grid grid-cols-3 gap-2 text-xs">
+              <div>
+                <span class="text-gray-500 dark:text-gray-400">{{ t("ops.dividends") }}</span>
+                <div class="tabular-nums text-gray-900 dark:text-gray-100">
+                  {{ formatMoney(item.dividends, currencyOf, ui.localeTag) }}
+                </div>
+              </div>
+              <div>
+                <span class="text-gray-500 dark:text-gray-400">{{ t("ops.fees") }}</span>
+                <div class="tabular-nums text-gray-900 dark:text-gray-100">
+                  {{ formatMoney(item.fees, currencyOf, ui.localeTag) }}
+                </div>
+              </div>
+              <div>
+                <span class="text-gray-500 dark:text-gray-400">{{ t("ops.realized") }}</span>
+                <div class="tabular-nums text-gray-900 dark:text-gray-100">
+                  {{ formatMoney(item.realized, currencyOf, ui.localeTag) }}
+                </div>
+              </div>
+            </div>
+          </li>
+        </ul>
+      </div>
+      <p v-else class="py-6 text-center text-sm text-gray-400">
+        {{ t("ops.noIncome") }}
+      </p>
+    </template>
+
+    <!-- ---------------- REALIZED ---------------- -->
+    <template v-else>
+      <div class="-mx-1 flex gap-2 overflow-x-auto px-1 py-1">
+        <FilterChip
+          :active="portfolio.year === null"
+          @click="portfolio.setYear(null)"
+        >
+          {{ t("ops.allYears") }}
+        </FilterChip>
+        <FilterChip
+          v-for="y in portfolio.years"
+          :key="y"
+          :active="portfolio.year === y"
+          @click="portfolio.setYear(y)"
+        >
+          {{ y }}
+        </FilterChip>
+      </div>
+
+      <div
+        v-if="portfolio.realized.length > 0"
+        class="overflow-hidden rounded-2xl bg-white shadow-sm dark:bg-gray-900"
+      >
+        <ul class="divide-y divide-gray-100 dark:divide-gray-800">
+          <li
+            v-for="(trade, idx) in portfolio.realized"
+            :key="`${trade.op_date}-${trade.ticker}-${idx}`"
+            class="flex items-center justify-between gap-3 px-4 py-2.5"
+          >
+            <div class="min-w-0">
+              <div class="text-sm text-gray-900 dark:text-gray-100">
+                {{ trade.ticker }}
+              </div>
+              <div class="text-xs text-gray-500 dark:text-gray-400">
+                {{ formatDate(trade.op_date, ui.localeTag) }} ·
+                {{ formatAmount(trade.quantity, ui.localeTag) }} ×
+                {{ formatAmount(trade.price, ui.localeTag) }}
+              </div>
+            </div>
+            <span class="shrink-0 text-sm tabular-nums text-gray-900 dark:text-gray-100">
+              {{ formatMoney(trade.realized, currencyOf, ui.localeTag) }}
+            </span>
+          </li>
+        </ul>
+      </div>
+      <p v-else class="py-6 text-center text-sm text-gray-400">
+        {{ t("ops.noRealized") }}
+      </p>
+    </template>
+  </main>
+
+  <!-- Operation edit sheet -->
+  <OperationSheet :opened="editOpen" :op="editOp" @close="editOpen = false" />
+
+  <!-- Finam import: account picker + file + result -->
+  <Sheet :opened="importSheetOpen" @backdropclick="importSheetOpen = false">
+    <div class="p-4">
+      <h2 class="text-center text-base font-semibold text-gray-900 dark:text-gray-100">
+        {{ t("ops.importFinam") }}
+      </h2>
+      <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+        {{ t("ops.importHint") }}
+      </p>
+      <ul class="mt-3 divide-y divide-gray-100 dark:divide-gray-800">
+        <li v-for="acc in data.brokerAccounts" :key="acc.id">
+          <button
+            type="button"
+            class="flex w-full items-center justify-between px-1 py-3 text-sm text-gray-900 dark:text-gray-100"
+            @click="importAccountId = acc.id; pickFile()"
+          >
+            {{ acc.name }}
+            <span class="text-xs text-gray-400">{{ acc.currency }}</span>
+          </button>
+        </li>
+      </ul>
+      <p v-if="importError" class="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950/60 dark:text-red-300">
+        {{ importError }}
+      </p>
+      <input ref="fileInput" type="file" accept=".csv,text/csv" class="hidden" @change="onFile" />
+    </div>
+  </Sheet>
+
+  <!-- Import result toast-sheet -->
+  <Sheet :opened="importResult !== null" @backdropclick="importResult = null">
+    <div v-if="importResult" class="p-4 text-center">
+      <div class="text-sm font-medium text-gray-900 dark:text-gray-100">
+        {{ t("ops.importDone") }}
+      </div>
+      <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">
+        {{ t("ops.importStats", {
+          inserted: importResult.rows_inserted,
+          skipped: importResult.rows_skipped,
+          failed: importResult.rows_failed,
+        }) }}
+      </p>
+      <Button filled rounded class="mt-4" @click="importResult = null">
+        {{ t("common.close") }}
+      </Button>
+    </div>
+  </Sheet>
 </template>
