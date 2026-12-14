@@ -2,16 +2,19 @@
  * Prices & FX store — replaces React pricesSlice (server /prices thunks).
  * Client-side resolution over local records via the pure @core/domain/fx and
  * @core/domain/readData lookups. Manual overrides (price + FX) are actions
- * that write `source: "manual"` rows; the P5 quote engine (MOEX/OKX fetchers)
- * will write `source: "moex"|"okx"` rows through the same upserts.
+ * that write `source: "manual"` rows; the P5 quote engine (quotes/) writes
+ * `source: "moex"|"okx"` rows through the same upserts — direct browser fetch,
+ * no proxy (MOEX ISS and OKX both echo CORS for the Pages origin).
  */
 import { defineStore } from "pinia";
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { getRate, getLatestRate } from "@core/domain/fx";
 import { pyStr, type PyDecimal } from "@core/domain/decimal";
 import { priceAsOf } from "@core/domain/readData";
 import type { FxRateRecord, PriceRecord } from "@core/db/records";
 import { newId, nowIso } from "@/utils/time";
+import { todayIso } from "@/utils/dates";
+import { runQuoteRefresh, type QuoteTarget } from "@/quotes/engine";
 import { useDataStore } from "./data";
 import { useUiStore } from "./ui";
 
@@ -118,6 +121,61 @@ export const usePricesStore = defineStore("prices", () => {
     return getLatestRate(data.fxRates, currency, "9999-12-31", "manual");
   }
 
+  // --- quote refresh (P5 engine) ------------------------------------------------
+  const quoteStatus = ref<"idle" | "running" | "done">("idle");
+  /** {done, total} progress units while running; null otherwise. */
+  const quoteProgress = ref<{ done: number; total: number } | null>(null);
+  /** Last refresh outcome: rows written + per-chunk/ticker errors. */
+  const quoteResult = ref<{ fetched: number; errors: string[] } | null>(null);
+
+  /** Instruments referenced by any operation — the valued set a refresh targets. */
+  const quoteTargets = computed<QuoteTarget[]>(() => {
+    const ids = new Set<string>();
+    for (const op of data.operations) {
+      if (op.instrument_id) ids.add(op.instrument_id);
+    }
+    const out: QuoteTarget[] = [];
+    for (const inst of data.instruments) {
+      if (ids.has(inst.id)) out.push({ ticker: inst.ticker, instrumentId: inst.id });
+    }
+    return out;
+  });
+
+  /**
+   * Fetch current MOEX/OKX quotes for every valued instrument and persist
+   * source-tagged rows (MOEX rows carry their session date). Manual overrides
+   * are never touched — and an instrument with a manual price dated `today`
+   * is skipped, so a refresh can never leave two rows for one (instrument,
+   * date) whose winner depends on row iteration order in `priceAsOf`.
+   */
+  async function refreshQuotes(): Promise<void> {
+    if (quoteStatus.value === "running") return;
+    quoteStatus.value = "running";
+    quoteResult.value = null;
+    try {
+      const today = todayIso();
+      const manualToday = new Set(
+        data.prices
+          .filter((p) => p.source === "manual" && p.date === today)
+          .map((p) => p.instrument_id),
+      );
+      const targets = quoteTargets.value.filter((tg) => !manualToday.has(tg.instrumentId));
+      const outcome = await runQuoteRefresh(targets, today, (done, total) => {
+        quoteProgress.value = { done, total };
+      });
+      await data.upsertPrices(outcome.records);
+      quoteResult.value = { fetched: outcome.fetched, errors: outcome.errors };
+    } catch (err) {
+      quoteResult.value = {
+        fetched: 0,
+        errors: [err instanceof Error ? err.message : String(err)],
+      };
+    } finally {
+      quoteProgress.value = null;
+      quoteStatus.value = "done";
+    }
+  }
+
   return {
     quotesByTicker,
     latestQuote,
@@ -129,5 +187,10 @@ export const usePricesStore = defineStore("prices", () => {
     setManualFxRate,
     deleteFxRate,
     latestManualRate,
+    quoteStatus,
+    quoteProgress,
+    quoteResult,
+    quoteTargets,
+    refreshQuotes,
   };
 });

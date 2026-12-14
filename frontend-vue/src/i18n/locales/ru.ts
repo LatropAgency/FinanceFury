@@ -107,6 +107,10 @@ export default {
     noPrice: "Цена не задана",
     lastPriceDate: "Цена от {date}",
     missingPrices: "Нет цены для: {tickers}",
+    refreshPrices: "Обновить цены",
+    refreshing: "Обновление цен: {done}/{total}…",
+    refreshDone: "Цены обновлены: {count}",
+    refreshErrors: "Ошибки обновления: {errors}",
   },
   ops: {
     ledger: "Журнал",

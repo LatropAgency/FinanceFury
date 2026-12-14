@@ -106,6 +106,10 @@ export default {
     noPrice: "No price",
     lastPriceDate: "Price as of {date}",
     missingPrices: "Missing prices: {tickers}",
+    refreshPrices: "Refresh prices",
+    refreshing: "Refreshing prices: {done}/{total}…",
+    refreshDone: "Prices updated: {count}",
+    refreshErrors: "Refresh errors: {errors}",
   },
   ops: {
     ledger: "Ledger",

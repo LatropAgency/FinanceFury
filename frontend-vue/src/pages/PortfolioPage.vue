@@ -193,6 +193,42 @@ function weightText(pos: PositionOut): string | null {
       >
         {{ t("portfolio.missingPrices", { tickers: portfolio.totals.missing_prices.join(", ") }) }}
       </p>
+
+      <!-- Quote refresh (MOEX/OKX direct fetch, plan P5) -->
+      <div v-if="prices.quoteTargets.length > 0" class="mt-3 flex items-center gap-2">
+        <Button
+          v-if="prices.quoteStatus !== 'running'"
+          small
+          outlined
+          rounded
+          @click="prices.refreshQuotes()"
+        >
+          {{ t("portfolio.refreshPrices") }}
+        </Button>
+        <span
+          v-else-if="prices.quoteProgress"
+          class="text-xs text-gray-500 dark:text-gray-400"
+        >
+          {{
+            t("portfolio.refreshing", {
+              done: prices.quoteProgress.done,
+              total: prices.quoteProgress.total,
+            })
+          }}
+        </span>
+      </div>
+      <p
+        v-if="prices.quoteResult && prices.quoteResult.fetched > 0 && prices.quoteResult.errors.length === 0"
+        class="mt-2 text-xs text-emerald-600 dark:text-emerald-400"
+      >
+        {{ t("portfolio.refreshDone", { count: prices.quoteResult.fetched }) }}
+      </p>
+      <p
+        v-if="prices.quoteResult && prices.quoteResult.errors.length > 0"
+        class="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+      >
+        {{ t("portfolio.refreshErrors", { errors: prices.quoteResult.errors.join("; ") }) }}
+      </p>
     </section>
 
     <!-- Allocation pie -->
