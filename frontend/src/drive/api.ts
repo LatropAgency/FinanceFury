@@ -46,8 +46,10 @@ async function driveFetch(path: string, init: RequestInit = {}): Promise<Respons
 
 /** List our snapshot files in the appfolder, newest first. */
 export async function listSnapshots(): Promise<SnapshotMeta[]> {
+  // spaces=appDataFolder already scopes to the app's hidden folder; a parents
+  // clause ("'capital-' in parents") is nonsense there and Drive 404s on it.
   const params = new URLSearchParams({
-    q: `'${SNAPSHOT_PREFIX}' in parents and trashed=false and name contains '${SNAPSHOT_EXT}'`,
+    q: `trashed=false and name contains '${SNAPSHOT_PREFIX}' and name contains '${SNAPSHOT_EXT}'`,
     orderBy: "modifiedTime desc",
     fields: "files(id,name,modifiedTime,appProperties)",
     pageSize: "50",
