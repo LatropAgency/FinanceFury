@@ -3,10 +3,18 @@
  * Ported shape will grow in P4 with the rest of the RTK uiSlice surface.
  */
 import { defineStore } from "pinia";
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { getStoredLocale, persistLocale, type Locale } from "@/i18n";
+import { persistedRef } from "@/utils/prefs";
+import { todayIso } from "@/utils/dates";
 
 export type ThemeMode = "system" | "light" | "dark";
+
+/** Intl locale tag per app locale (display-only; storage stays locale-free). */
+export const LOCALE_TAGS: Record<Locale, string> = {
+  ru: "ru-RU",
+  en: "en-US",
+};
 
 const THEME_STORAGE_KEY = "capital.themeMode";
 
@@ -49,7 +57,40 @@ export const useUiStore = defineStore("ui", () => {
     persistLocale(value);
   }
 
+  // --- global view filters (replaces React uiSlice view state) --------------
+  /** Valuation date — defaults to today, deliberately NOT persisted. */
+  const asOf = ref<string>(todayIso());
+  /** Display currency for every amount — persisted (React defaulted per view). */
+  const displayCurrency = persistedRef<string>("ui.displayCurrency", "RUB");
+  const localeTag = computed(() => LOCALE_TAGS[locale.value]);
+
+  function setAsOf(value: string): void {
+    asOf.value = value || todayIso();
+  }
+
+  function resetAsOf(): void {
+    asOf.value = todayIso();
+  }
+
+  function setDisplayCurrency(value: string): void {
+    displayCurrency.value = value.trim().toUpperCase() || "RUB";
+  }
+
   watch(themeMode, applyTheme);
 
-  return { themeMode, locale, dark, initTheme, setThemeMode, toggleDark, setLocaleValue };
+  return {
+    themeMode,
+    locale,
+    dark,
+    initTheme,
+    setThemeMode,
+    toggleDark,
+    setLocaleValue,
+    asOf,
+    displayCurrency,
+    localeTag,
+    setAsOf,
+    resetAsOf,
+    setDisplayCurrency,
+  };
 });
