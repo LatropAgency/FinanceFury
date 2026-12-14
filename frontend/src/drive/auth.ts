@@ -1,7 +1,11 @@
 /**
- * Google OAuth — Auth Code Flow with PKCE (browser SPA, public client, no secret).
+ * Google OAuth — Auth Code Flow with PKCE (browser SPA, public client).
  *
  * Notes:
+ * - Google's token endpoint demands `client_secret` even for Desktop-app clients
+ *   with PKCE (observed 2026-12; docs say "optional"). For installed apps the
+ *   secret is not a credential by design — protection comes from PKCE + the
+ *   redirect URI — so we send it from VITE_GOOGLE_CLIENT_SECRET (.env.local).
  * - GIS token model rejected: it holds nothing across browser restarts. We use the
  *   full authorization-code flow with access_type=offline to get a refresh token.
  * - Google ROTATES refresh tokens: every refresh response may carry a new one —
@@ -26,6 +30,22 @@ export function getClientId(): string {
 
 export function setClientId(clientId: string): void {
   localStorage.setItem(CLIENT_ID_KEY, clientId.trim());
+}
+
+/** Desktop-app secret; Google's token endpoint requires it even with PKCE. */
+function getClientSecret(): string {
+  return import.meta.env.VITE_GOOGLE_CLIENT_SECRET || "";
+}
+
+/** Single token-endpoint POST that attaches the client secret when configured. */
+async function postToken(params: URLSearchParams): Promise<Response> {
+  const secret = getClientSecret();
+  if (secret) params.set("client_secret", secret);
+  return fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: params,
+  });
 }
 
 export function isSignedIn(): boolean {
@@ -102,17 +122,15 @@ export async function handleRedirectIfNeeded(): Promise<"signed-in" | "none" | "
   sessionStorage.removeItem(PENDING_PKCE_KEY);
   if (!verifier) return "error";
 
-  const res = await fetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
+  const res = await postToken(
+    new URLSearchParams({
       client_id: getClientId(),
       code,
       code_verifier: verifier,
       grant_type: "authorization_code",
       redirect_uri: window.location.origin + import.meta.env.BASE_URL,
     }),
-  });
+  );
   if (!res.ok) return "error";
   const tokens = await res.json();
   if (tokens.refresh_token) localStorage.setItem(REFRESH_TOKEN_KEY, tokens.refresh_token);
@@ -149,15 +167,13 @@ export async function getAccessToken(): Promise<string> {
   const refresh = localStorage.getItem(REFRESH_TOKEN_KEY);
   if (!refresh) throw new ReauthRequiredError();
 
-  const res = await fetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
+  const res = await postToken(
+    new URLSearchParams({
       client_id: getClientId(),
       refresh_token: refresh,
       grant_type: "refresh_token",
     }),
-  });
+  );
   if (!res.ok) {
     const body = await res.text();
     if (body.includes("invalid_grant")) {
