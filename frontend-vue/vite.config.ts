@@ -44,6 +44,12 @@ export default defineConfig({
       "@core": coreSrc,
       "@": fileURLToPath(new URL("./src", import.meta.url)),
     },
+    // @core sources live outside frontend-vue/, so their bare imports cannot
+    // walk up to this app's node_modules (on the host they accidentally hit
+    // frontend/node_modules; in Docker that tree does not exist). Dedupe
+    // forces resolution from the project root and keeps a single dexie/
+    // decimal.js instance in the bundle.
+    dedupe: ["dexie", "decimal.js"],
   },
   server: {
     port: 5174,
