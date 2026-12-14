@@ -75,6 +75,11 @@ async function sha256Base64Url(input: string): Promise<string> {
 export async function startSignIn(): Promise<void> {
   const clientId = getClientId();
   if (!clientId) throw new Error("Google client ID not configured (Settings → Drive)");
+  if (!crypto?.subtle) {
+    // PKCE's code challenge needs crypto.subtle, which browsers only expose
+    // in secure contexts — an http:// LAN-IP origin makes the button dead.
+    throw new Error("Secure context required: open the app via HTTPS or localhost");
+  }
   const verifier = randomString(48);
   const challenge = await sha256Base64Url(verifier);
   sessionStorage.setItem(PENDING_PKCE_KEY, verifier);

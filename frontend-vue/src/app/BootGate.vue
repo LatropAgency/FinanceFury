@@ -185,6 +185,17 @@ onBeforeUnmount(() => {
   }
 });
 
+async function onSignIn(): Promise<void> {
+  try {
+    await startSignIn();
+  } catch (err) {
+    // Surface the reason (missing client ID, insecure origin) instead of
+    // dying silently and looking like a dead button.
+    console.error(err);
+    phase.value = { kind: "signin", note: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 async function onImportKey(): Promise<void> {
   try {
     await importKey(keyInput.value.trim());
@@ -242,7 +253,7 @@ async function onImportKey(): Promise<void> {
     >
       {{ phase.note }}
     </div>
-    <Button class="w-full" @click="() => void startSignIn()">{{ t("boot.signInButton") }}</Button>
+    <Button class="w-full" @click="onSignIn">{{ t("boot.signInButton") }}</Button>
   </div>
 
   <div
