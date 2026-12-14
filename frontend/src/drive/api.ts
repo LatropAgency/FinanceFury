@@ -83,15 +83,18 @@ function fileToMeta(file: DriveFile): SnapshotMeta | null {
   };
 }
 
-const RESUMABLE_THRESHOLD = 5 * 1024 * 1024;
-
 export interface UploadInput {
   name: string;
   ciphertext: string; // base64 blob JSON {ivB64,tagB64,ciphertextB64}
   meta: Omit<SnapshotMeta, "fileId" | "name" | "modifiedTime">;
 }
 
-/** Upload a snapshot; multipart ≤5MB, resumable above. */
+/**
+ * Upload a snapshot via resumable upload (init + one POST). A multipart fast
+ * path was tried and dropped: the metadata host (www.googleapis.com/drive/v3)
+ * does not frame multipart bodies — it JSON-parses the raw payload and 400s on
+ * the boundary line. Resumable works on any host and any size; snapshots are small.
+ */
 export async function uploadSnapshot(input: UploadInput): Promise<SnapshotMeta> {
   const appProperties: Record<string, string> = {
     snapshotAt: input.meta.createdAt,
@@ -103,29 +106,11 @@ export async function uploadSnapshot(input: UploadInput): Promise<SnapshotMeta> 
   };
 
   const metadata = { name: input.name, parents: ["appDataFolder"], appProperties };
-  const body = JSON.stringify(metadata);
 
-  if (body.length + input.ciphertext.length < RESUMABLE_THRESHOLD) {
-    const boundary = "capital_snapshot_boundary";
-    const payload =
-      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${body}\r\n` +
-      `--${boundary}\r\nContent-Type: application/octet-stream\r\n\r\n${input.ciphertext}\r\n` +
-      `--${boundary}--`;
-    const res = await driveFetch("/files?uploadType=multipart", {
-      method: "POST",
-      headers: { "Content-Type": `multipart/related; boundary=${boundary}` },
-      body: payload,
-    });
-    if (!res.ok) throw new Error(`Drive upload failed: ${res.status}`);
-    const file = (await res.json()) as DriveFile;
-    return { ...input.meta, fileId: file.id, name: file.name, modifiedTime: file.modifiedTime };
-  }
-
-  // Resumable path.
   const initRes = await driveFetch("/files?uploadType=resumable", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: body,
+    body: JSON.stringify(metadata),
   });
   if (!initRes.ok) throw new Error(`Drive resumable init failed: ${initRes.status}`);
   const uploadUrl = initRes.headers.get("X-Goog-Upload-URL");
