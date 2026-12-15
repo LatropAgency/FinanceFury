@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <title>FinanceFury</title>
+    <script>
+      // GitHub Pages SPA shim: history-mode routes 404 on the server.
+      // Preserve the requested path in a query param and bounce back to index.html.
+      // main.ts reads ?p= (must start with "/") and restores it via replaceState.
+      (function () {
+        var pathname = window.location.pathname;
+        var search = window.location.search;
+        var lastSlash = pathname.lastIndexOf("/");
+        var base = lastSlash >= 0 ? pathname.slice(0, lastSlash + 1) : "/";
+        window.location.replace(base + "?p=" + encodeURIComponent(pathname + search));
+      })();
+    </script>
+  </head>
+  <body></body>
+</html>

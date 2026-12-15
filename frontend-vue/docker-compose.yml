@@ -1,0 +1,13 @@
+services:
+  web:
+    build:
+      context: ..
+      dockerfile: frontend-vue/Dockerfile
+    ports:
+      - "5174:5174"
+    volumes:
+      # Live reload: bind-mount the sources over the image copies.
+      - ../frontend-vue:/workspace/frontend-vue
+      - ../frontend/src:/workspace/frontend/src
+      # Anonymous volume keeps the image's `npm ci` result across restarts.
+      - /workspace/frontend-vue/node_modules

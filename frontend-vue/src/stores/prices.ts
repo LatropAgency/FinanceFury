@@ -1,0 +1,196 @@
+/**
+ * Prices & FX store — replaces React pricesSlice (server /prices thunks).
+ * Client-side resolution over local records via the pure @core/domain/fx and
+ * @core/domain/readData lookups. Manual overrides (price + FX) are actions
+ * that write `source: "manual"` rows; the P5 quote engine (quotes/) writes
+ * `source: "moex"|"okx"` rows through the same upserts — direct browser fetch,
+ * no proxy (MOEX ISS and OKX both echo CORS for the Pages origin).
+ */
+import { defineStore } from "pinia";
+import { computed, ref } from "vue";
+import { getRate, getLatestRate } from "@core/domain/fx";
+import { pyStr, type PyDecimal } from "@core/domain/decimal";
+import { priceAsOf } from "@core/domain/readData";
+import type { FxRateRecord, PriceRecord } from "@core/db/records";
+import { newId, nowIso } from "@/utils/time";
+import { todayIso } from "@/utils/dates";
+import { runQuoteRefresh, type QuoteTarget } from "@/quotes/engine";
+import { useDataStore } from "./data";
+import { useUiStore } from "./ui";
+
+export interface LatestQuote {
+  ticker: string;
+  price: string;
+  date: string;
+  source: PriceRecord["source"];
+}
+
+export const usePricesStore = defineStore("prices", () => {
+  const data = useDataStore();
+  const ui = useUiStore();
+
+  /** Ticker → newest quote on-or-before as_of (position pages mark missing). */
+  const quotesByTicker = computed<Map<string, LatestQuote>>(() => {
+    const map = new Map<string, LatestQuote>();
+    for (const inst of data.instruments) {
+      const rec = priceAsOf(data.readData, inst.id, ui.asOf);
+      if (rec === null) continue;
+      map.set(inst.ticker.toUpperCase(), {
+        ticker: inst.ticker,
+        price: rec.price,
+        date: rec.date,
+        source: rec.source,
+      });
+    }
+    return map;
+  });
+
+  function latestQuote(ticker: string): LatestQuote | undefined {
+    return quotesByTicker.value.get(ticker.toUpperCase());
+  }
+
+  /** FX: RUB → 1; else newer of latest manual vs cbr rate (domain semantics). */
+  function rateFor(currency: string): PyDecimal | null {
+    return getRate(data.fxRates, currency, ui.asOf);
+  }
+
+  /** Display string for a rate (null when no rate exists → UI shows em-dash). */
+  function rateText(currency: string): string | null {
+    const rate = rateFor(currency);
+    return rate === null ? null : pyStr(rate);
+  }
+
+  /**
+   * Currencies held by accounts (non-RUB) lacking any rate ≤ as_of — drives
+   * the Settings › FX card "needs a rate" list.
+   */
+  const currenciesNeedingRate = computed<string[]>(() => {
+    const set = new Set<string>();
+    for (const acc of data.accounts) {
+      const code = acc.currency.toUpperCase();
+      if (code === "RUB") continue;
+      if (getRate(data.fxRates, code, ui.asOf) === null) set.add(code);
+    }
+    return [...set].sort();
+  });
+
+  // --- manual overrides ------------------------------------------------------
+  /** Manual price override for one instrument on a date (source: manual). */
+  async function setManualPrice(
+    instrumentId: string,
+    date: string,
+    price: string,
+  ): Promise<void> {
+    const rec: PriceRecord = {
+      id: newId(),
+      instrument_id: instrumentId,
+      date,
+      price,
+      source: "manual",
+      local_updated_at: nowIso(),
+    };
+    await data.upsertPrices([rec]);
+  }
+
+  /** Manual FX override (source: manual) — wins per getRate date precedence. */
+  async function setManualFxRate(currency: string, date: string, rubPerUnit: string): Promise<void> {
+    const rec: FxRateRecord = {
+      id: newId(),
+      currency: currency.trim().toUpperCase(),
+      date,
+      rub_per_unit: rubPerUnit,
+      source: "manual",
+      local_updated_at: nowIso(),
+    };
+    await data.upsertFxRates([rec]);
+  }
+
+  async function deleteFxRate(id: string): Promise<void> {
+    await data.deleteFxRate(id);
+  }
+
+  /** All manual FX rows for a currency, newest first (override management). */
+  const manualFxRates = computed<FxRateRecord[]>(() =>
+    data.fxRates
+      .filter((r) => r.source === "manual")
+      .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)),
+  );
+
+  /** Newest manual rate row for a currency, for prefilling the override form. */
+  function latestManualRate(currency: string): FxRateRecord | null {
+    return getLatestRate(data.fxRates, currency, "9999-12-31", "manual");
+  }
+
+  // --- quote refresh (P5 engine) ------------------------------------------------
+  const quoteStatus = ref<"idle" | "running" | "done">("idle");
+  /** {done, total} progress units while running; null otherwise. */
+  const quoteProgress = ref<{ done: number; total: number } | null>(null);
+  /** Last refresh outcome: rows written + per-chunk/ticker errors. */
+  const quoteResult = ref<{ fetched: number; errors: string[] } | null>(null);
+
+  /** Instruments referenced by any operation — the valued set a refresh targets. */
+  const quoteTargets = computed<QuoteTarget[]>(() => {
+    const ids = new Set<string>();
+    for (const op of data.operations) {
+      if (op.instrument_id) ids.add(op.instrument_id);
+    }
+    const out: QuoteTarget[] = [];
+    for (const inst of data.instruments) {
+      if (ids.has(inst.id)) out.push({ ticker: inst.ticker, instrumentId: inst.id });
+    }
+    return out;
+  });
+
+  /**
+   * Fetch current MOEX/OKX quotes for every valued instrument and persist
+   * source-tagged rows (MOEX rows carry their session date). Manual overrides
+   * are never touched — and an instrument with a manual price dated `today`
+   * is skipped, so a refresh can never leave two rows for one (instrument,
+   * date) whose winner depends on row iteration order in `priceAsOf`.
+   */
+  async function refreshQuotes(): Promise<void> {
+    if (quoteStatus.value === "running") return;
+    quoteStatus.value = "running";
+    quoteResult.value = null;
+    try {
+      const today = todayIso();
+      const manualToday = new Set(
+        data.prices
+          .filter((p) => p.source === "manual" && p.date === today)
+          .map((p) => p.instrument_id),
+      );
+      const targets = quoteTargets.value.filter((tg) => !manualToday.has(tg.instrumentId));
+      const outcome = await runQuoteRefresh(targets, today, (done, total) => {
+        quoteProgress.value = { done, total };
+      });
+      await data.upsertPrices(outcome.records);
+      quoteResult.value = { fetched: outcome.fetched, errors: outcome.errors };
+    } catch (err) {
+      quoteResult.value = {
+        fetched: 0,
+        errors: [err instanceof Error ? err.message : String(err)],
+      };
+    } finally {
+      quoteProgress.value = null;
+      quoteStatus.value = "done";
+    }
+  }
+
+  return {
+    quotesByTicker,
+    latestQuote,
+    rateFor,
+    rateText,
+    currenciesNeedingRate,
+    manualFxRates,
+    setManualPrice,
+    setManualFxRate,
+    deleteFxRate,
+    latestManualRate,
+    quoteStatus,
+    quoteProgress,
+    quoteResult,
+    quoteTargets,
+    refreshQuotes,
+  };
+});

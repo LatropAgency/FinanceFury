@@ -1,0 +1,19 @@
+# Render blueprint for the quote proxy (quote-proxy/).
+# One-click: Render → New → Blueprint → pick this repo. The service builds
+# quote-proxy/Dockerfile, exposes $PORT, and the PWA is pointed at its URL via
+# the repo variable VITE_PROXY_URL (GitHub → Settings → Secrets and variables
+# → Actions → Variables).
+#
+# Free-tier caveat: Render free web services spin down after 15 min idle
+# (~50s cold start). The keep-warm workflow (.github/workflows/keep-warm.yml)
+# pings every 10 min to stay hot; a paid instance removes the caveat entirely.
+
+services:
+  - type: web
+    name: capital-quote-proxy
+    runtime: docker
+    plan: free
+    rootDir: quote-proxy
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
