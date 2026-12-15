@@ -23,6 +23,12 @@ export const PROXY_URL: string = (() => {
   try {
     const u = new URL(trimmed);
     if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error("non-http scheme");
+    // origin drops userinfo, and pathname drops search/hash — a valid-but-lossy
+    // value (e.g. https://host/base?token=x) would 401/404 silently at runtime,
+    // so warn instead of swallowing the difference.
+    if (u.username || u.password || u.search || u.hash) {
+      console.warn(`[quotes] VITE_PROXY_URL "${trimmed}" — userinfo/query/fragment are dropped (use the plain origin+path)`);
+    }
     // Keep any path prefix; normalize away trailing slashes.
     return `${u.origin}${u.pathname}`.replace(/\/+$/, "");
   } catch {
