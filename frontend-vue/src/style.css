@@ -15,6 +15,20 @@
   min-height: 100dvh;
 }
 
+/* Mobile PWA: kill horizontal page-pan and iOS rubber-band. One stray child
+   (e.g. a chip row bleeding past the viewport) would make the whole document
+   scrollable sideways, "moving" the app away from its borders. `clip` keeps
+   document scroll containers non-scrollable so sticky/absolute children and
+   Konsta popovers keep working (unlike `hidden`, which would make <html> a
+   scroll container and break viewport-relative sticky positioning). */
+html,
+body {
+  max-width: 100%;
+  overflow-x: hidden; /* fallback for older engines */
+  overflow-x: clip;
+  overscroll-behavior: none; /* no iOS rubber-band / swipe navigation */
+}
+
 /* Desktop layout: the App.vue sidebar replaces the old 480px phone frame;
    page roots are bare <div>s, so cap + center the router outlet content. */
 @media (min-width: 768px) {
