@@ -21,12 +21,7 @@
     "baseUrl": ".",
     "paths": {
       "@/*": ["src/*"],
-      "@core/*": ["../frontend/src/*"],
-      // @core sources live outside this app; their bare imports would walk up
-      // into frontend/node_modules (host-only) and fail in CI. Pin them to
-      // this app's node_modules — the same copies vite dedupe bundles.
-      "dexie": ["node_modules/dexie"],
-      "decimal.js": ["node_modules/decimal.js"]
+      "@core/*": ["../frontend/src/*"]
     }
   },
   "include": ["src/**/*.ts", "src/**/*.vue", "vite.config.ts"]
