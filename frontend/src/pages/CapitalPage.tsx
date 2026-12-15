@@ -34,7 +34,6 @@ import { useDispatch, useSelector } from "react-redux";
 import { Navigate, useParams } from "react-router-dom";
 
 import { Account, AccountKind, Balance, formatMoney } from "../api/client";
-import { BALANCES_TEMPLATE_CSV } from "../domain/balancesCsv";
 import {
   CapitalSectionTabs,
   capitalSectionTitle,
@@ -1534,15 +1533,18 @@ export const CapitalPage = () => {
               size="small"
               startIcon={<DownloadIcon />}
               onClick={() => {
-                const blob = new Blob([BALANCES_TEMPLATE_CSV], { type: "text/csv;charset=utf-8" });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement("a");
-                a.href = url;
-                a.download = "balance_import_template.csv";
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
-                URL.revokeObjectURL(url);
+                fetch("/api/imports/balances/template")
+                  .then((res) => res.blob())
+                  .then((blob) => {
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = "balance_import_template.csv";
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(url);
+                  });
               }}
             >
               Download template CSV
