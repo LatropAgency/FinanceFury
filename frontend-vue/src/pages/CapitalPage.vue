@@ -2,7 +2,6 @@
 /** Tab 1 — Capital dashboard: hero, range segments, history chart, allocation, accounts, recent ops. */
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { useRouter } from "vue-router";
 import { Fab, Navbar, Segmented, SegmentedButton } from "konsta/vue";
 import VChart from "vue-echarts";
 import "@/charts/echarts";
@@ -18,7 +17,6 @@ import EmptyState from "@/components/EmptyState.vue";
 import OperationSheet from "@/components/OperationSheet.vue";
 
 const { t } = useI18n();
-const router = useRouter();
 const capital = useCapitalStore();
 const data = useDataStore();
 const ui = useUiStore();
@@ -377,15 +375,8 @@ function onCustomTo(event: Event): void {
 
       <!-- Recent operations peek -->
       <section class="card overflow-hidden">
-        <div class="flex items-center justify-between border-b border-gray-100 px-4 py-2.5 dark:border-white/5">
+        <div class="border-b border-gray-100 px-4 py-2.5 dark:border-white/5">
           <span class="label">{{ t("capital.recentOps") }}</span>
-          <button
-            type="button"
-            class="text-xs text-blue-600 dark:text-blue-400"
-            @click="router.push({ name: 'operations' })"
-          >
-            {{ t("capital.seeAll") }}
-          </button>
         </div>
         <ul v-if="recentOps.length" class="divide-y divide-gray-100 dark:divide-gray-800">
           <li
@@ -407,7 +398,7 @@ function onCustomTo(event: Event): void {
 
     <Fab
       v-if="data.accounts.length > 0"
-      class="fixed right-4 z-30 bottom-[calc(7rem+env(safe-area-inset-bottom))]"
+      class="fixed right-4 z-30 bottom-[calc(4.5rem+env(safe-area-inset-bottom))]"
       @click="sheetOpen = true"
     >
       <span class="text-lg leading-none">+</span>

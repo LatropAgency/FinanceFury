@@ -46,7 +46,7 @@ function downloadFile(name: string, content: string, mime = "text/plain"): void 
 // --- accounts ------------------------------------------------------------------
 const accountSheetOpen = ref(false);
 const accountEdit = ref<AccountRecord | null>(null);
-const ACCOUNT_CURRENCIES = ["RUB", "USD"] as const;
+const ACCOUNT_CURRENCIES = ["RUB", "USD", "EUR", "PLN", "BYN"] as const;
 const accountForm = ref({ name: "", kind: "broker", currency: "RUB", note: "" });
 const accountFileInput = ref<HTMLInputElement | null>(null);
 const accountFileAccountId = ref<string | null>(null);
@@ -179,6 +179,13 @@ const syncError = ref<string | null>(null);
 const autoBackup = ref(false);
 const snapshots = ref<SnapshotMeta[] | null>(null);
 const signedIn = ref(isSignedIn());
+/** Drive snapshot history stays collapsed until the user asks for it. */
+const historyOpen = ref(false);
+
+async function toggleHistory(): Promise<void> {
+  historyOpen.value = !historyOpen.value;
+  if (historyOpen.value && snapshots.value === null) await refreshSnapshots();
+}
 
 onMounted(async () => {
   autoBackup.value = await isAutoBackupEnabled();
@@ -366,6 +373,38 @@ function signOut(): void {
         </h2>
         <div class="card overflow-hidden">
           <div class="divide-y divide-gray-100 dark:divide-gray-800">
+            <div class="px-4 py-3">
+              <div class="flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                  <div class="truncate text-sm text-gray-900 dark:text-gray-100">{{ t("settings.syncCbrTitle") }}</div>
+                  <div class="text-xs text-gray-500 dark:text-gray-400">{{ t("settings.syncCbrHint") }}</div>
+                </div>
+                <div class="shrink-0">
+                  <Button
+                    small outline rounded
+                    :disabled="prices.cbrStatus === 'running'"
+                    @click="prices.syncCbrRates()"
+                  >
+                    {{ t("settings.syncCbr") }}
+                  </Button>
+                </div>
+              </div>
+              <p
+                v-if="prices.cbrResult && prices.cbrResult.errors.length === 0 && prices.cbrResult.synced > 0"
+                class="mt-2 text-xs text-emerald-600 dark:text-emerald-400"
+              >
+                {{ t("settings.syncCbrDone", { date: prices.cbrResult.date, count: prices.cbrResult.synced }) }}
+              </p>
+              <p
+                v-else-if="prices.cbrResult && prices.cbrResult.errors.length === 0"
+                class="mt-2 text-xs text-gray-500 dark:text-gray-400"
+              >
+                {{ t("settings.syncCbrEmpty") }}
+              </p>
+              <p v-else-if="prices.cbrResult" class="mt-2 text-xs text-red-600 dark:text-red-400">
+                {{ prices.cbrResult.errors.join("; ") }}
+              </p>
+            </div>
             <div v-if="prices.currenciesNeedingRate.length === 0" class="px-4 py-3">
               <span class="text-sm text-gray-500 dark:text-gray-400">{{ t("settings.noMissingRates") }}</span>
             </div>
@@ -467,10 +506,10 @@ function signOut(): void {
             </div>
             <div class="px-4 py-3">
               <div class="w-full space-y-2">
-                <Button small outline rounded class="w-full" @click="refreshSnapshots">
-                  {{ t("settings.refreshSnapshots") }}
+                <Button small outline rounded class="w-full" @click="toggleHistory">
+                  {{ historyOpen ? t("settings.hideSnapshots") : t("settings.refreshSnapshots") }}
                 </Button>
-                <ul v-if="snapshots && snapshots.length > 0" class="space-y-1">
+                <ul v-if="historyOpen && snapshots && snapshots.length > 0" class="space-y-1">
                   <li
                     v-for="meta in snapshots"
                     :key="meta.fileId"

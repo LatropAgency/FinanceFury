@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { parseMoexMarketdata } from "../moex";
 import { parseOkxTicker } from "../okx";
+import { parseCbrDaily } from "../cbr";
 import { routeTickers, refreshUnitCount } from "../engine";
 
 describe("parseMoexMarketdata", () => {
@@ -88,6 +89,79 @@ describe("parseOkxTicker", () => {
     expect(parseOkxTicker({ code: "0", data: [] })).toBeNull();
     expect(parseOkxTicker({ code: "0", data: [{ last: "0" }] })).toBeNull();
     expect(parseOkxTicker({ code: "0" })).toBeNull();
+  });
+});
+
+describe("parseCbrDaily", () => {
+  const SAMPLE = `<?xml version="1.0" encoding="windows-1251"?><ValCurs Date="02.12.2026" name="Foreign Currency Market">
+  <Valute ID="R01235">
+    <NumCode>840</NumCode>
+    <CharCode>USD</CharCode>
+    <Nominal>1</Nominal>
+    <Name>Доллар США</Name>
+    <Value>78,1234</Value>
+    <VunitRate>78,1234</VunitRate>
+  </Valute>
+  <Valute ID="R01239">
+    <NumCode>978</NumCode>
+    <CharCode>EUR</CharCode>
+    <Nominal>1</Nominal>
+    <Name>Евро</Name>
+    <Value>86,4501</Value>
+    <VunitRate>86,4501</VunitRate>
+  </Valute>
+  <Valute ID="R01090">
+    <NumCode>985</NumCode>
+    <CharCode>PLN</CharCode>
+    <Nominal>1</Nominal>
+    <Value>19,8765</Value>
+  </Valute>
+  <Valute ID="R0331">
+    <NumCode>933</NumCode>
+    <CharCode>BYN</CharCode>
+    <Nominal>1</Nominal>
+    <Name>Белорусский рубль</Name>
+    <Value>25,4</Value>
+    <VunitRate>25,4</VunitRate>
+  </Valute>
+  <Valute ID="R01720">
+    <NumCode>826</NumCode>
+    <CharCode>GBP</CharCode>
+    <Nominal>1</Nominal>
+    <Name>Фунт стерлингов</Name>
+    <Value>98,7654</Value>
+    <VunitRate>98,7654</VunitRate>
+  </Valute>
+</ValCurs>`;
+
+  it("converts the DD.MM.YYYY feed date to YYYY-MM-DD", () => {
+    expect(parseCbrDaily(SAMPLE)?.date).toBe("2026-12-02");
+  });
+
+  it("keeps only tracked currencies and converts comma decimals", () => {
+    const daily = parseCbrDaily(SAMPLE);
+    expect(daily?.rates).toEqual([
+      { currency: "USD", rub_per_unit: "78.1234" },
+      { currency: "EUR", rub_per_unit: "86.4501" },
+      { currency: "PLN", rub_per_unit: "19.8765" },
+      { currency: "BYN", rub_per_unit: "25.4" },
+    ]);
+  });
+
+  it("divides Value by Nominal when VunitRate is absent", () => {
+    const xml = `<ValCurs Date="01.03.2024" name="Foreign Currency Market">
+      <Valute ID="R01239"><CharCode>EUR</CharCode><Nominal>10</Nominal><Value>864,5010</Value></Valute>
+      <Valute ID="R01090"><CharCode>PLN</CharCode><Nominal>100</Nominal><Value>1987,6500</Value></Valute>
+    </ValCurs>`;
+    expect(parseCbrDaily(xml)?.rates).toEqual([
+      { currency: "EUR", rub_per_unit: "86.4501" },
+      { currency: "PLN", rub_per_unit: "19.8765" },
+    ]);
+  });
+
+  it("returns null when the feed date is missing or the body is not a daily feed", () => {
+    expect(parseCbrDaily("<html><body>denied</body></html>")).toBeNull();
+    expect(parseCbrDaily("<ValCurs><Valute><CharCode>USD</CharCode></Valute></ValCurs>")).toBeNull();
   });
 });
 
