@@ -73,6 +73,8 @@ export default {
   },
   capital: {
     netWorth: "Net worth",
+    dayDelta: "Day",
+    monthDelta: "Month",
     allocation: "Allocation",
     recentOps: "Recent operations",
     seeAll: "All operations",

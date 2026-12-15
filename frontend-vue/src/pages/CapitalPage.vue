@@ -39,6 +39,26 @@ const deltaPositive = computed(() =>
   deltaPct.value !== null && moneyDecimal(deltaPct.value).gt(0),
 );
 
+// --- KPI deltas: latest point vs N days back (history is a daily spine) -------
+function kpiDelta(days: number) {
+  const pts = capital.history;
+  const last = pts[pts.length - 1];
+  const prev = pts[pts.length - 1 - days];
+  if (!last || !prev) return null;
+  const from = moneyDecimal(prev.total);
+  const to = moneyDecimal(last.total);
+  const amount = to.minus(from);
+  const pct = from.isZero() ? null : amount.div(from).mul(100).toFixed(1);
+  return { amount: amount.toFixed(2), pct, positive: amount.gt(0) };
+}
+
+const dayDelta = computed(() =>
+  capital.history.length > 1 ? kpiDelta(1) : null,
+);
+const monthDelta = computed(() =>
+  capital.history.length > 31 ? kpiDelta(30) : null,
+);
+
 // --- hero total: animated count-up ------------------------------------------
 
 const heroValue = ref("—");
@@ -114,9 +134,19 @@ const chartOption = computed(() => {
     xAxis: {
       type: "category",
       data: pts.map((p) => p.date),
+      boundaryGap: false,
       axisLine: { show: false },
       axisTick: { show: false },
-      axisLabel: { fontSize: 10, color: axisColor.value },
+      axisLabel: {
+        fontSize: 10,
+        color: axisColor.value,
+        hideOverlap: true,
+        // Keep the first/last ticks visible (today on the right edge) while
+        // auto-interval hides the middle ones; shorten ISO to dd.MM.
+        showMinLabel: true,
+        showMaxLabel: true,
+        formatter: (v: string) => (v.length === 10 ? `${v.slice(8, 10)}.${v.slice(5, 7)}` : v),
+      },
     },
     yAxis: {
       type: "value",
@@ -131,7 +161,8 @@ const chartOption = computed(() => {
     series: [
       {
         type: "line",
-        step: "end", // step-after, matching the React chart semantics
+        // Straight segments: an event-day jump reads as a slope, not the
+        // vertical spike `step: "end"` drew for single-day changes.
         showSymbol: false,
         data: pts.map((p) => Number(p.total)),
         lineStyle: { width: 2.5, color: "#0a84ff" },
@@ -240,6 +271,43 @@ function onCustomTo(event: Event): void {
           <span class="text-xs text-gray-400 dark:text-gray-500">
             {{ t(`capital.range.${capital.historyRange}`) }}
           </span>
+        </div>
+      </section>
+
+      <!-- KPI row: day / month movement -->
+      <section
+        v-if="dayDelta !== null || monthDelta !== null"
+        class="grid grid-cols-2 gap-3"
+      >
+        <div v-if="dayDelta !== null" class="card p-3">
+          <div class="label">{{ t("capital.dayDelta") }}</div>
+          <div class="mt-1 flex items-center justify-between gap-1.5">
+            <span class="text-sm font-semibold tabular-nums text-gray-900 dark:text-gray-100">
+              {{ dayDelta.positive ? "+" : "" }}{{ formatMoney(dayDelta.amount, capital.summary?.currency ?? ui.displayCurrency, ui.localeTag) }}
+            </span>
+            <span
+              v-if="dayDelta.pct !== null"
+              class="delta-pill"
+              :class="dayDelta.positive ? 'delta-up' : 'delta-down'"
+            >
+              {{ dayDelta.positive ? "+" : "" }}{{ formatAmount(dayDelta.pct, ui.localeTag) }}%
+            </span>
+          </div>
+        </div>
+        <div v-if="monthDelta !== null" class="card p-3">
+          <div class="label">{{ t("capital.monthDelta") }}</div>
+          <div class="mt-1 flex items-center justify-between gap-1.5">
+            <span class="text-sm font-semibold tabular-nums text-gray-900 dark:text-gray-100">
+              {{ monthDelta.positive ? "+" : "" }}{{ formatMoney(monthDelta.amount, capital.summary?.currency ?? ui.displayCurrency, ui.localeTag) }}
+            </span>
+            <span
+              v-if="monthDelta.pct !== null"
+              class="delta-pill"
+              :class="monthDelta.positive ? 'delta-up' : 'delta-down'"
+            >
+              {{ monthDelta.positive ? "+" : "" }}{{ formatAmount(monthDelta.pct, ui.localeTag) }}%
+            </span>
+          </div>
         </div>
       </section>
 

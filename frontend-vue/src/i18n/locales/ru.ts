@@ -74,6 +74,8 @@ export default {
   },
   capital: {
     netWorth: "Чистый капитал",
+    dayDelta: "День",
+    monthDelta: "Месяц",
     allocation: "Структура капитала",
     recentOps: "Последние операции",
     seeAll: "Все операции",
