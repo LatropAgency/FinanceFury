@@ -140,6 +140,19 @@ async function save(): Promise<void> {
 
 const inputClass =
   "w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100";
+async function remove(): Promise<void> {
+  const op = props.op;
+  if (!op) return;
+  if (!window.confirm(t("ops.deleteOperationConfirm"))) return;
+  try {
+    await data.deleteOperation(op.id);
+    emit("close");
+  } catch (err) {
+    saveError.value = t("ops.saveFailed", {
+      message: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
 </script>
 
 <template>
@@ -233,9 +246,18 @@ const inputClass =
         <p v-if="saveError" class="text-sm text-red-600 dark:text-red-400">
           {{ saveError }}
         </p>
-        <Button filled rounded strong :disabled="!canSave" @click="save">
-          {{ t("common.save") }}
-        </Button>
+        <div class="flex items-center gap-2">
+          <div v-if="props.op" class="shrink-0">
+            <Button outline rounded color="red" @click="remove">
+              {{ t("common.delete") }}
+            </Button>
+          </div>
+          <div class="flex-1">
+            <Button filled rounded strong :disabled="!canSave" @click="save">
+              {{ t("common.save") }}
+            </Button>
+          </div>
+        </div>
       </div>
     </Sheet>
   </Teleport>

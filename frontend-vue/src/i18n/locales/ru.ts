@@ -129,6 +129,7 @@ export default {
     account: "Счёт",
     noAccountsHint: "Счётов нет — добавьте их в настройках.",
     saveFailed: "Не удалось сохранить: {message}",
+    deleteOperationConfirm: "Удалить операцию?",
     allAccounts: "Все счета",
     allYears: "Все годы",
     date: "Дата",

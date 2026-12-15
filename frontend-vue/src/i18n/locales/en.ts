@@ -128,6 +128,7 @@ export default {
     account: "Account",
     noAccountsHint: "No accounts yet — add them in Settings.",
     saveFailed: "Save failed: {message}",
+    deleteOperationConfirm: "Delete this operation?",
     allAccounts: "All accounts",
     allYears: "All years",
     date: "Date",
