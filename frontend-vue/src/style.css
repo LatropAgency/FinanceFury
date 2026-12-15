@@ -15,11 +15,12 @@
   min-height: 100dvh;
 }
 
+/* Desktop layout: the App.vue sidebar replaces the old 480px phone frame;
+   page roots are bare <div>s, so cap + center the router outlet content. */
 @media (min-width: 768px) {
-  #app {
-    max-width: 480px;
-    margin: 0 auto;
-    box-shadow: 0 0 40px rgb(0 0 0 / 0.12);
+  main > div {
+    max-width: 46rem;
+    margin-inline: auto;
   }
 }
 
@@ -367,6 +368,110 @@ select {
   background-repeat: no-repeat;
   padding-right: 28px;
   cursor: pointer;
+}
+
+/* ---- Navigation: glass tabbar + desktop sidebar --------------------------- */
+
+/* Bottom tabbar: frosted glass instead of the flat konsta fill. */
+.glass-tabbar {
+  background: rgb(255 255 255 / 0.8);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  backdrop-filter: blur(20px) saturate(1.6);
+  border-top: 1px solid rgb(15 23 42 / 0.06);
+  box-shadow: 0 -8px 24px rgb(15 23 42 / 0.08);
+}
+.dark .glass-tabbar {
+  background: rgb(28 36 49 / 0.8);
+  border-top-color: rgb(255 255 255 / 0.07);
+}
+
+/* Animated active state: icon springs up + glows, links get press feedback. */
+.k-tabbar-link {
+  transition:
+    transform 150ms ease,
+    color 150ms ease;
+}
+.k-tabbar-link:active {
+  transform: scale(0.94);
+}
+.k-tabbar-link .k-tabbar-link-icon {
+  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.k-tabbar-link-active .k-tabbar-link-icon {
+  transform: translateY(-2px) scale(1.08);
+  filter: drop-shadow(0 4px 8px rgb(0 122 255 / 0.35));
+}
+
+/* Desktop sidebar: frosted column, gradient-brand active pill. */
+.sidebar {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  background: rgb(248 250 252 / 0.85);
+  -webkit-backdrop-filter: blur(20px) saturate(1.5);
+  backdrop-filter: blur(20px) saturate(1.5);
+  border-right: 1px solid rgb(15 23 42 / 0.07);
+}
+.dark .sidebar {
+  background: rgb(28 36 49 / 0.85);
+  border-right-color: rgb(255 255 255 / 0.06);
+}
+.sidebar-brand {
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  background: linear-gradient(120deg, #0a84ff, #5e5ce6);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.sidebar-link {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.625rem 0.875rem;
+  border-radius: 0.75rem;
+  font-size: 0.925rem;
+  font-weight: 500;
+  color: rgb(71 85 105);
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease,
+    transform 120ms ease;
+}
+.sidebar-link:hover {
+  background-color: rgb(15 23 42 / 0.05);
+}
+.dark .sidebar-link {
+  color: rgb(148 163 184);
+}
+.dark .sidebar-link:hover {
+  background-color: rgb(255 255 255 / 0.06);
+}
+.sidebar-link:active {
+  transform: scale(0.98);
+}
+.sidebar-link-active {
+  background: linear-gradient(145deg, #0a84ff, #5e5ce6);
+  color: #fff;
+  box-shadow: 0 6px 14px -6px rgb(10 132 255 / 0.5);
+}
+.sidebar-link-active:hover {
+  background: linear-gradient(145deg, #0a84ff, #5e5ce6);
+}
+
+/* Sheet polish: deeper lift so teleported sheets read as layered surfaces. */
+.k-sheet {
+  box-shadow: 0 -16px 48px rgb(15 23 42 / 0.2);
+}
+
+/* FAB sits above the hidden tabbar on desktop. */
+@media (min-width: 768px) {
+  .k-fab {
+    bottom: 2rem !important;
+  }
 }
 
 /* Respect OS-level motion preference: konsta sheets/ripples included. */
