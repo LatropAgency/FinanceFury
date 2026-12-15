@@ -2,7 +2,8 @@
 /** Tab 2 — Portfolio: broker chips, summary card, allocation pie, positions with detail sheet. */
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { Button, Navbar, Searchbar, Sheet } from "konsta/vue";
+import { useRouter } from "vue-router";
+import { Button, Navbar, Searchbar, Segmented, SegmentedButton, Sheet } from "konsta/vue";
 import FilterChip from "@/components/FilterChip.vue";
 import VChart from "vue-echarts";
 import "@/charts/echarts";
@@ -17,6 +18,7 @@ import AsOfBar from "@/components/AsOfBar.vue";
 import EmptyState from "@/components/EmptyState.vue";
 
 const { t } = useI18n();
+const router = useRouter();
 const portfolio = usePortfolioStore();
 const data = useDataStore();
 const prices = usePricesStore();
@@ -36,11 +38,65 @@ const axisColor = computed(() => (ui.dark ? "#8b95a5" : "#6b7280"));
 // iOS system palette for allocation slices (same as Capital page).
 const PIE_COLORS = ["#0a84ff", "#30d158", "#bf5af2", "#ff9f0a", "#ff375f", "#5e5ce6", "#64d2ff"];
 
-const pieOption = computed(() => {
-  const items = portfolio.positions
+// Allocation grouping: by ticker (default), by account, or by asset type.
+// Each mode is offered only when it adds information (>= 2 slices).
+type AllocMode = "ticker" | "account" | "type";
+const allocMode = ref<AllocMode>("ticker");
+
+const allocTickerItems = computed(() =>
+  portfolio.positions
     .filter((p) => p.market_value !== null && moneyDecimal(p.market_value).gt(0))
     .map((p) => ({ name: p.ticker, value: Number(p.market_value) }))
+    .sort((a, b) => b.value - a.value),
+);
+
+const allocAccountItems = computed(() =>
+  portfolio.perBroker
+    .filter((b) => moneyDecimal(b.equity).gt(0))
+    .map((b) => ({
+      name: data.accountById.get(b.account_id)?.name ?? b.currency,
+      value: Number(b.equity),
+    }))
+    .sort((a, b) => b.value - a.value),
+);
+
+const allocTypeItems = computed(() => {
+  const groups = new Map<string, number>();
+  for (const p of portfolio.positions) {
+    if (p.market_value === null) continue;
+    const mv = moneyDecimal(p.market_value);
+    if (!mv.gt(0)) continue;
+    const key = (p.type_name ?? "").trim() || t("portfolio.otherType");
+    groups.set(key, (groups.get(key) ?? 0) + Number(mv));
+  }
+  return [...groups.entries()]
+    .map(([name, value]) => ({ name, value }))
     .sort((a, b) => b.value - a.value);
+});
+
+const availableModes = computed<AllocMode[]>(() => {
+  const modes: AllocMode[] = ["ticker"];
+  if (portfolio.brokers.length > 1 && allocAccountItems.value.length > 0) {
+    modes.push("account");
+  }
+  if (allocTypeItems.value.length > 1) modes.push("type");
+  return modes;
+});
+
+const effectiveAllocMode = computed<AllocMode>(() =>
+  availableModes.value.includes(allocMode.value) ? allocMode.value : "ticker",
+);
+
+const allocationData = computed(() =>
+  effectiveAllocMode.value === "account"
+    ? allocAccountItems.value
+    : effectiveAllocMode.value === "type"
+      ? allocTypeItems.value
+      : allocTickerItems.value,
+);
+
+const pieOption = computed(() => {
+  const items = allocationData.value;
   return {
     tooltip: {
       trigger: "item",
@@ -70,7 +126,7 @@ const pieOption = computed(() => {
   };
 });
 
-const hasPie = computed(() => pieOption.value.series[0]!.data.length > 0);
+const hasPie = computed(() => allocationData.value.length > 0);
 
 // --- positions list with search ---------------------------------------------------
 const filteredPositions = computed(() => {
@@ -244,9 +300,21 @@ function weightText(pos: PositionOut): string | null {
         </p>
       </section>
 
-      <!-- Allocation pie -->
+      <!-- Allocation pie with grouping modes -->
       <section v-if="hasPie" class="card p-3">
         <div class="label px-1 pb-1.5">{{ t("portfolio.allocation") }}</div>
+        <div v-if="availableModes.length > 1" class="px-1 pb-2">
+          <Segmented sm>
+            <SegmentedButton
+              v-for="m in availableModes"
+              :key="m"
+              :active="effectiveAllocMode === m"
+              @click="allocMode = m"
+            >
+              {{ t(`portfolio.by_${m}`) }}
+            </SegmentedButton>
+          </Segmented>
+        </div>
         <div class="h-52 w-full">
           <VChart :option="pieOption" autoresize />
         </div>
@@ -301,6 +369,21 @@ function weightText(pos: PositionOut): string | null {
           >
             {{ t("portfolio.noSearchResults") }}
           </p>
+        </div>
+      </section>
+
+      <!-- Empty positions: broker exists but nothing bought yet -->
+      <section v-else class="card p-6 text-center">
+        <p class="text-sm font-medium text-gray-900 dark:text-gray-100">
+          {{ t("portfolio.noPositions") }}
+        </p>
+        <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+          {{ t("portfolio.noPositionsHint") }}
+        </p>
+        <div class="mx-auto mt-3 w-fit">
+          <Button small filled rounded @click="router.push('/operations')">
+            {{ t("portfolio.goOperations") }}
+          </Button>
         </div>
       </section>
     </main>
