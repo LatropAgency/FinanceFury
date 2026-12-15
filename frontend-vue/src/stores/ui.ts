@@ -4,7 +4,7 @@
  */
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
-import { getStoredLocale, persistLocale, type Locale } from "@/i18n";
+import { getStoredLocale, i18n, persistLocale, type Locale } from "@/i18n";
 import { persistedRef } from "@/utils/prefs";
 import { todayIso } from "@/utils/dates";
 
@@ -55,6 +55,9 @@ export const useUiStore = defineStore("ui", () => {
   function setLocaleValue(value: Locale): void {
     locale.value = value;
     persistLocale(value);
+    // Sync the vue-i18n composer so the switch applies instantly,
+    // without waiting for a reload to re-read the stored locale.
+    i18n.global.locale.value = value;
   }
 
   // --- global view filters (replaces React uiSlice view state) --------------

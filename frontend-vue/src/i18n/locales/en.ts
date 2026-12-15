@@ -21,6 +21,7 @@ export default {
       "Drive is unreachable and there is no local data. Check your connection and retry.",
     unexpectedError: "Unexpected error while checking Drive: {message}",
     setupFailed: "Setup failed: {message}",
+    loadFailed: "Failed to load local data: {message}",
     keyRequiredTitle: "Recovery key required",
     keyRequiredMessage:
       "The newest snapshot was encrypted with a different key. Restore from an older snapshot, or import the recovery key you saved when this data was first backed up.",
@@ -116,6 +117,8 @@ export default {
     income: "Income",
     realized: "Realized",
     account: "Account",
+    noAccountsHint: "No accounts yet — add them in Settings.",
+    saveFailed: "Save failed: {message}",
     allAccounts: "All accounts",
     allYears: "All years",
     date: "Date",

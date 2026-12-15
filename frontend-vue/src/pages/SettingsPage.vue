@@ -46,6 +46,7 @@ function downloadFile(name: string, content: string, mime = "text/plain"): void 
 // --- accounts ------------------------------------------------------------------
 const accountSheetOpen = ref(false);
 const accountEdit = ref<AccountRecord | null>(null);
+const ACCOUNT_CURRENCIES = ["RUB", "USD"] as const;
 const accountForm = ref({ name: "", kind: "broker", currency: "RUB", note: "" });
 const accountFileInput = ref<HTMLInputElement | null>(null);
 const accountFileAccountId = ref<string | null>(null);
@@ -616,12 +617,9 @@ function signOut(): void {
       </div>
       <label class="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
         {{ t("settings.accountCurrency") }}
-        <input
-          v-model="accountForm.currency"
-          type="text"
-          class="w-32"
-          :class="inputClass"
-        />
+        <select v-model="accountForm.currency" class="w-32" :class="inputClass">
+          <option v-for="c in ACCOUNT_CURRENCIES" :key="c" :value="c">{{ c }}</option>
+        </select>
       </label>
       <label class="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
         {{ t("settings.accountNote") }}

@@ -7,7 +7,7 @@ import { todayIso } from "@/utils/dates";
 const { t } = useI18n();
 const ui = useUiStore();
 
-const CURRENCIES = ["RUB", "USD", "EUR", "CNY"] as const;
+const CURRENCIES = ["RUB", "USD"] as const;
 
 function onDate(event: Event): void {
   const value = (event.target as HTMLInputElement).value;

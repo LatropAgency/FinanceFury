@@ -31,8 +31,14 @@ import { ensureKey, runBackup, scheduleVisibilityBackup } from "@core/sync/backu
 import { isAutoBackupEnabled, setAutoBackupEnabled, stopAutoBackup } from "@core/sync/autoBackup";
 import { KeyMismatchError, restoreLatest } from "@core/sync/restore";
 import { importKey } from "@core/crypto/snapshotCrypto";
+import { useDataStore } from "@/stores/data";
 
 const SETUP_META_KEY = "setupComplete";
+
+// Dev-only escape hatch: VITE_SKIP_DRIVE=1 (gitignored .env.local) + dev
+// server → skip the Drive gate entirely. Local Dexie only, no OAuth, no
+// backups. Dead code in production builds (import.meta.env.DEV is false).
+const DEV_SKIP_DRIVE = import.meta.env.DEV && import.meta.env.VITE_SKIP_DRIVE === "1";
 
 type Phase =
   | { kind: "booting" }
@@ -49,6 +55,9 @@ const cachedMode = ref(false);
 const keyInput = ref("");
 let booted = false;
 let stopVisibility: (() => void) | null = null;
+let dataLoaded = false;
+
+const data = useDataStore();
 
 const isNetworkError = (err: unknown): boolean =>
   !(err instanceof ReauthRequiredError) && !(err instanceof KeyMismatchError);
@@ -63,6 +72,11 @@ function enterCachedMode(dbEmpty: boolean): void {
 }
 
 async function boot(): Promise<void> {
+  if (DEV_SKIP_DRIVE) {
+    phase.value = { kind: "ready" };
+    return;
+  }
+
   await requestPersistence().catch(() => false);
 
   let redirect: "signed-in" | "none" | "error" = "none";
@@ -168,6 +182,22 @@ onMounted(() => {
 // Backup triggers only once the app is live.
 watch(phase, (p) => {
   if (p.kind === "ready") {
+    // Restore/first-snapshot wrote to Dexie behind the store's back; load
+    // the in-memory ReadData exactly once, after any restore has finished.
+    if (!dataLoaded) {
+      dataLoaded = true;
+      data.loadAll().catch((err) => {
+        // A failed initial load must not pass silently as empty data.
+        dataLoaded = false;
+        phase.value = {
+          kind: "blocked",
+          message: t("boot.loadFailed", {
+            message: err instanceof Error ? err.message : String(err),
+          }),
+        };
+      });
+    }
+    if (DEV_SKIP_DRIVE) return; // no Drive sync in dev-skip mode
     void isAutoBackupEnabled().then(setAutoBackupEnabled);
     stopVisibility = scheduleVisibilityBackup();
   } else if (stopVisibility) {

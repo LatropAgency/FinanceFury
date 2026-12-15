@@ -1,6 +1,12 @@
 @import "tailwindcss";
 @import "konsta/theme.css";
 
+/* Konsta builds component class strings inside node_modules (skipped by
+   Tailwind's automatic detection), so utilities like top-full,
+   -translate-y-full, safe-areas and md-surface colors are never emitted.
+   Register the package explicitly to generate them. */
+@source "../node_modules/konsta";
+
 /* Manual dark-mode toggle support (Tailwind v4 default is media-only). */
 @custom-variant dark (&:where(.dark, .dark *));
 
