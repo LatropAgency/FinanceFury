@@ -42,6 +42,10 @@ const form = reactive({
 /** Surfaced save failures (Dexie write errors) instead of unhandled rejections. */
 const saveError = ref<string | null>(null);
 
+/** Set by the open watcher when it reassigns account_id, so the account watcher
+ * below skips its currency sync for that programmatic change. */
+let suppressAccountCurrencySync = false;
+
 watch(
   () => props.opened,
   (opened) => {
@@ -49,8 +53,12 @@ watch(
     saveError.value = null;
     const op = props.op;
     const account = data.accountById.get(op?.account_id ?? "") ?? data.accounts[0];
+    const prevAccountId = form.account_id;
     form.account_id = account?.id ?? "";
-    form.currency = account?.currency ?? "RUB";
+    // Editing an operation keeps the operation's own currency; the account-
+    // currency sync below must only apply to genuine user account changes.
+    form.currency = op?.currency ?? account?.currency ?? "RUB";
+    if (form.account_id !== prevAccountId) suppressAccountCurrencySync = true;
     form.op_date = op?.op_date ?? todayIso();
     form.type = op?.type ?? "buy";
     form.ticker = op?.instrument_id
@@ -60,6 +68,20 @@ watch(
     form.price = op?.price ?? "";
     form.amount = op?.amount ?? "";
     form.comment = op?.comment ?? "";
+  },
+);
+
+// Keep the operation currency aligned with the selected account's currency —
+// otherwise switching to a USD account silently records the amount in RUB.
+watch(
+  () => form.account_id,
+  (id) => {
+    if (suppressAccountCurrencySync) {
+      suppressAccountCurrencySync = false;
+      return;
+    }
+    const currency = data.accountById.get(id)?.currency;
+    if (currency) form.currency = currency;
   },
 );
 

@@ -28,6 +28,7 @@ body {
     sans-serif; /* system font stack (plan decision) */
   -webkit-font-smoothing: antialiased;
   -webkit-text-size-adjust: 100%; /* no orientation-change font scaling */
+  letter-spacing: -0.011em; /* SF-style tightening for a modern feel */
 }
 
 /* App-like taps: no double-tap zoom, no 300ms click delay. */
@@ -36,4 +37,235 @@ a,
 input,
 label {
   touch-action: manipulation;
+}
+
+body {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* iOS Safari zooms the page when a focused form control renders below
+   16px. Coarse-pointer devices (phones/tablets) get 16px controls;
+   desktop keeps the denser 14px look. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+/* vue-echarts renders <x-vue-echarts> and auto-injects an unlayered adopted
+   stylesheet with height:100% on that element, which beats Tailwind's layered
+   height utilities. Charts are therefore wrapped in fixed-height containers
+   (see CapitalPage / PortfolioPage) so 100% resolves to a real height. */
+
+/* Router page transitions: quick fade + rise on enter (out-in mode). */
+.page-enter-active,
+.page-leave-active {
+  transition:
+    opacity 150ms ease,
+    transform 150ms ease;
+}
+.page-enter-from {
+  opacity: 0;
+  transform: translateY(4px);
+}
+.page-leave-to {
+  opacity: 0;
+}
+
+/* ---- Surfaces ------------------------------------------------------------ */
+
+/* Elevated card: hairline border + layered tinted shadow (unlayered on
+   purpose, replaces the bg-white/shadow-sm/dark:bg-gray-900 utility combo). */
+.card {
+  border-radius: 1rem;
+  background: #fff;
+  border: 1px solid rgb(15 23 42 / 0.06);
+  box-shadow:
+    0 1px 2px rgb(15 23 42 / 0.05),
+    0 12px 28px -16px rgb(15 23 42 / 0.16);
+}
+.dark .card {
+  background: #151b26;
+  border-color: rgb(255 255 255 / 0.07);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.4),
+    0 16px 36px -20px rgb(0 0 0 / 0.65);
+}
+
+/* Uppercase micro-labels for section headers (fintech caps style). */
+.label {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #6b7280;
+}
+.dark .label {
+  color: #9ca3af;
+}
+
+/* ---- Hero net-worth card ------------------------------------------------- */
+
+.hero-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 1rem;
+  border: 1px solid rgb(0 122 255 / 0.12);
+  background:
+    radial-gradient(130% 100% at 88% -20%, rgb(0 122 255 / 0.14), transparent 55%),
+    linear-gradient(150deg, rgb(0 122 255 / 0.07), rgb(94 92 230 / 0.04) 55%, transparent),
+    #fff;
+  box-shadow:
+    0 1px 2px rgb(15 23 42 / 0.05),
+    0 14px 32px -16px rgb(0 122 255 / 0.28);
+}
+.dark .hero-card {
+  border-color: rgb(10 132 255 / 0.18);
+  background:
+    radial-gradient(130% 100% at 88% -20%, rgb(10 132 255 / 0.22), transparent 55%),
+    linear-gradient(150deg, rgb(10 132 255 / 0.10), rgb(94 92 230 / 0.05) 55%, transparent),
+    #151b26;
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.4),
+    0 16px 36px -18px rgb(10 132 255 / 0.35);
+}
+
+/* Slow light sweep across the hero once every 9s (subtle luxe cue). */
+.hero-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    115deg,
+    transparent 35%,
+    rgb(255 255 255 / 0.45) 50%,
+    transparent 65%
+  );
+  transform: translateX(-100%);
+  animation: sheen 9s ease-in-out infinite;
+}
+.dark .hero-card::before {
+  background: linear-gradient(
+    115deg,
+    transparent 35%,
+    rgb(255 255 255 / 0.07) 50%,
+    transparent 65%
+  );
+}
+@keyframes sheen {
+  0%,
+  55% {
+    transform: translateX(-100%);
+  }
+  85%,
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+/* Display numerals for the hero total: big, tight, optical. */
+.hero-value {
+  font-size: clamp(1.625rem, 8.5vw, 2.25rem);
+  line-height: 1.08;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+/* Window-delta pill (green/red system tints). */
+.delta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.delta-up {
+  background: rgb(48 209 88 / 0.13);
+  color: #248a3d;
+}
+.delta-down {
+  background: rgb(255 69 58 / 0.13);
+  color: #d70015;
+}
+.dark .delta-up {
+  background: rgb(48 209 88 / 0.18);
+  color: #30d158;
+}
+.dark .delta-down {
+  background: rgb(255 69 58 / 0.18);
+  color: #ff6961;
+}
+
+/* ---- Entrance animations -------------------------------------------------- */
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Staggered rise for page sections (children of the page <main>). */
+.stagger-in > * {
+  animation: rise-in 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.stagger-in > *:nth-child(2) {
+  animation-delay: 50ms;
+}
+.stagger-in > *:nth-child(3) {
+  animation-delay: 100ms;
+}
+.stagger-in > *:nth-child(4) {
+  animation-delay: 150ms;
+}
+.stagger-in > *:nth-child(5) {
+  animation-delay: 200ms;
+}
+.stagger-in > *:nth-child(6) {
+  animation-delay: 250ms;
+}
+.stagger-in > *:nth-child(7) {
+  animation-delay: 300ms;
+}
+.stagger-in > *:nth-child(8) {
+  animation-delay: 350ms;
+}
+.stagger-in > *:nth-child(n + 9) {
+  animation-delay: 400ms;
+}
+
+/* ---- Floating action button: brand gradient + glow + press feedback ------- */
+
+.k-fab {
+  background: linear-gradient(145deg, #0a84ff, #5e5ce6);
+  box-shadow:
+    0 10px 24px -8px rgb(10 132 255 / 0.5),
+    inset 0 1px 0 rgb(255 255 255 / 0.28);
+  transition:
+    transform 150ms ease,
+    box-shadow 200ms ease;
+}
+.k-fab:active {
+  transform: scale(0.92);
+}
+
+/* Respect OS-level motion preference: konsta sheets/ripples included. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

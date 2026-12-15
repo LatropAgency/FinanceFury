@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** Tab 1 — Capital dashboard: hero, range segments, history chart, allocation, accounts, recent ops. */
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import { Fab, Navbar, Segmented, SegmentedButton } from "konsta/vue";
@@ -36,8 +36,71 @@ const deltaPct = computed<string | null>(() => {
 });
 
 const deltaPositive = computed(() =>
-  deltaPct.value !== null && moneyDecimal(deltaPct.value).gte(0),
+  deltaPct.value !== null && moneyDecimal(deltaPct.value).gt(0),
 );
+
+// --- hero total: animated count-up ------------------------------------------
+
+const heroValue = ref("—");
+let heroRaf = 0;
+let heroFrom: number | null = null;
+
+watch(
+  () => capital.summary?.total ?? null,
+  (target) => {
+    cancelAnimationFrame(heroRaf);
+    if (target === null) {
+      heroValue.value = "—";
+      heroFrom = null;
+      return;
+    }
+    const currency = capital.summary?.currency ?? "RUB";
+    const locale = ui.localeTag;
+    const to = Number(target); // money-string → number for animation frames
+    // First load counts up from 0; later changes animate from the old total.
+    // Evaluate per run: the OS setting can flip mid-session.
+    const reduceMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const from = reduceMotion ? to : (heroFrom ?? 0);
+    heroFrom = to;
+    if (from === to) {
+      heroValue.value = formatMoney(target, currency, locale);
+      return;
+    }
+    const t0 = performance.now();
+    const duration = 650;
+    const tick = (now: number) => {
+      const p = Math.min(1, (now - t0) / duration);
+      const eased = 1 - Math.pow(1 - p, 3); // easeOutCubic
+      const value = from + (to - from) * eased;
+      heroValue.value = formatMoney(value, currency, locale);
+      if (p < 1) heroRaf = requestAnimationFrame(tick);
+    };
+    heroRaf = requestAnimationFrame(tick);
+  },
+  { immediate: true },
+);
+
+// Locale/currency switches re-render the settled total instantly (no replay).
+watch([() => ui.localeTag, () => capital.summary?.currency], () => {
+  if (!capital.summary) return;
+  cancelAnimationFrame(heroRaf);
+  heroFrom = Number(capital.summary.total);
+  heroValue.value = formatMoney(
+    capital.summary.total,
+    capital.summary.currency,
+    ui.localeTag,
+  );
+});
+
+onBeforeUnmount(() => cancelAnimationFrame(heroRaf));
+
+// --- shared chart theme ------------------------------------------------------
+const axisColor = computed(() => (ui.dark ? "#8b95a5" : "#6b7280"));
+const gridColor = computed(() => (ui.dark ? "#232c3a" : "#e5e7eb"));
+// iOS system palette for allocation slices.
+const PIE_COLORS = ["#0a84ff", "#30d158", "#bf5af2", "#ff9f0a", "#ff375f", "#5e5ce6", "#64d2ff"];
 
 // --- history chart -----------------------------------------------------------
 const chartOption = computed(() => {
@@ -53,16 +116,17 @@ const chartOption = computed(() => {
       data: pts.map((p) => p.date),
       axisLine: { show: false },
       axisTick: { show: false },
-      axisLabel: { fontSize: 10 },
+      axisLabel: { fontSize: 10, color: axisColor.value },
     },
     yAxis: {
       type: "value",
       axisLabel: {
         fontSize: 10,
+        color: axisColor.value,
         formatter: (v: number) =>
           new Intl.NumberFormat(ui.localeTag, { notation: "compact", maximumFractionDigits: 1 }).format(v),
       },
-      splitLine: { lineStyle: { opacity: 0.15 } },
+      splitLine: { lineStyle: { color: gridColor.value } },
     },
     series: [
       {
@@ -70,7 +134,20 @@ const chartOption = computed(() => {
         step: "end", // step-after, matching the React chart semantics
         showSymbol: false,
         data: pts.map((p) => Number(p.total)),
-        lineStyle: { width: 2 },
+        lineStyle: { width: 2.5, color: "#0a84ff" },
+        areaStyle: {
+          color: {
+            type: "linear",
+            x: 0,
+            y: 0,
+            x2: 0,
+            y2: 1,
+            colorStops: [
+              { offset: 0, color: "rgba(10,132,255,0.25)" },
+              { offset: 1, color: "rgba(10,132,255,0)" },
+            ],
+          },
+        },
       },
     ],
   };
@@ -88,13 +165,23 @@ const pieOption = computed(() => {
       trigger: "item",
       valueFormatter: (v: number) => formatMoney(String(v), capital.summary?.currency ?? "RUB", ui.localeTag),
     },
-    legend: { bottom: 0, type: "scroll" },
+    legend: {
+      bottom: 0,
+      type: "scroll",
+      icon: "circle",
+      itemWidth: 8,
+      itemHeight: 8,
+      textStyle: { fontSize: 11, color: axisColor.value },
+    },
     series: [
       {
         type: "pie",
-        radius: ["45%", "68%"],
+        radius: ["48%", "70%"],
         center: ["50%", "42%"],
+        color: PIE_COLORS,
+        itemStyle: { borderRadius: 6, padAngle: 1 },
         label: { show: false },
+        emphasis: { scale: true, scaleSize: 4 },
         data: items,
       },
     ],
@@ -130,141 +217,134 @@ function onCustomTo(event: Event): void {
 </script>
 
 <template>
-  <Navbar :title="t('tabs.capital')" />
-  <AsOfBar />
+  <div>
+    <Navbar :title="t('tabs.capital')" />
+    <AsOfBar />
 
-  <div v-if="data.accounts.length === 0" class="pt-8">
-    <EmptyState />
-  </div>
-
-  <main v-else class="space-y-4 px-4 pb-28 pt-3">
-    <!-- Hero: net worth + window delta -->
-    <section class="rounded-2xl bg-white p-4 shadow-sm dark:bg-gray-900">
-      <div class="text-xs text-gray-500 dark:text-gray-400">{{ t("capital.netWorth") }}</div>
-      <div class="mt-1 text-3xl font-semibold tabular-nums text-gray-900 dark:text-gray-100">
-        {{ capital.summary ? formatMoney(capital.summary.total, capital.summary.currency, ui.localeTag) : "—" }}
-      </div>
-      <div
-        v-if="deltaPct !== null"
-        class="mt-1 text-sm tabular-nums"
-        :class="deltaPositive ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'"
-      >
-        {{ deltaPositive ? "+" : "" }}{{ formatAmount(deltaPct, ui.localeTag) }}% ·
-        {{ t(`capital.range.${capital.historyRange}`) }}
-      </div>
-    </section>
-
-    <!-- Range segments -->
-    <Segmented sm>
-      <SegmentedButton
-        v-for="opt in HISTORY_RANGE_OPTIONS"
-        :key="opt.value"
-        :active="capital.historyRange === opt.value"
-        @click="capital.setHistoryRange(opt.value)"
-      >
-        {{ t(`capital.range.${opt.value}`) }}
-      </SegmentedButton>
-    </Segmented>
-    <div v-if="capital.historyRange === 'custom'" class="flex items-center gap-2">
-      <input
-        type="date"
-        :value="capital.customFrom ?? ''"
-        @change="onCustomFrom"
-        class="rounded-lg border border-gray-300 bg-white px-2 py-1 text-sm dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
-      />
-      <span class="text-xs text-gray-400">–</span>
-      <input
-        type="date"
-        :value="capital.customTo ?? ''"
-        @change="onCustomTo"
-        class="rounded-lg border border-gray-300 bg-white px-2 py-1 text-sm dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
-      />
+    <div v-if="data.accounts.length === 0" class="pt-8">
+      <EmptyState />
     </div>
 
-    <!-- Capital history chart -->
-    <section
-      v-if="capital.history.length > 1"
-      class="rounded-2xl bg-white p-3 shadow-sm dark:bg-gray-900"
-    >
-      <VChart :option="chartOption" autoresize class="h-44 w-full" />
-    </section>
+    <main v-else class="stagger-in space-y-4 px-4 pb-28 pt-3">
+      <!-- Hero: net worth + window delta -->
+      <section class="hero-card p-4">
+        <div class="label">{{ t("capital.netWorth") }}</div>
+        <div class="hero-value mt-1.5 tabular-nums text-gray-900 dark:text-gray-100">
+          {{ heroValue }}
+        </div>
+        <div v-if="deltaPct !== null" class="mt-2 flex items-center gap-1.5">
+          <span class="delta-pill" :class="deltaPositive ? 'delta-up' : 'delta-down'">
+            <span class="text-[10px]">{{ deltaPositive ? "▲" : "▼" }}</span>
+            {{ deltaPositive ? "+" : "" }}{{ formatAmount(deltaPct, ui.localeTag) }}%
+          </span>
+          <span class="text-xs text-gray-400 dark:text-gray-500">
+            {{ t(`capital.range.${capital.historyRange}`) }}
+          </span>
+        </div>
+      </section>
 
-    <!-- Allocation by kind -->
-    <section
-      v-if="hasPie"
-      class="rounded-2xl bg-white p-3 shadow-sm dark:bg-gray-900"
-    >
-      <div class="px-1 pb-1 text-xs font-medium text-gray-500 dark:text-gray-400">
-        {{ t("capital.allocation") }}
-      </div>
-      <VChart :option="pieOption" autoresize class="h-52 w-full" />
-    </section>
-
-    <!-- Accounts grouped by kind -->
-    <section
-      v-for="[kind, components] in componentsByKind"
-      :key="kind"
-      class="overflow-hidden rounded-2xl bg-white shadow-sm dark:bg-gray-900"
-    >
-      <div class="border-b border-gray-100 px-4 py-2 text-xs font-medium text-gray-500 dark:border-gray-800 dark:text-gray-400">
-        {{ t(`kinds.${kind}`, kind) }}
-      </div>
-      <ul class="divide-y divide-gray-100 dark:divide-gray-800">
-        <li
-          v-for="c in components"
-          :key="c.account_id"
-          class="flex items-baseline justify-between gap-3 px-4 py-2.5"
+      <!-- Range segments -->
+      <Segmented sm>
+        <SegmentedButton
+          v-for="opt in HISTORY_RANGE_OPTIONS"
+          :key="opt.value"
+          :active="capital.historyRange === opt.value"
+          @click="capital.setHistoryRange(opt.value)"
         >
-          <span class="min-w-0 truncate text-sm text-gray-900 dark:text-gray-100">
-            {{ c.name }}
-            <span v-if="c.parent_name" class="text-xs text-gray-400">· {{ c.parent_name }}</span>
-          </span>
-          <span class="shrink-0 text-sm tabular-nums text-gray-900 dark:text-gray-100">
-            {{ formatMoney(c.amount_reporting, capital.summary?.currency ?? ui.displayCurrency, ui.localeTag) }}
-          </span>
-        </li>
-      </ul>
-    </section>
-
-    <!-- Recent operations peek -->
-    <section class="overflow-hidden rounded-2xl bg-white shadow-sm dark:bg-gray-900">
-      <div class="flex items-center justify-between border-b border-gray-100 px-4 py-2 dark:border-gray-800">
-        <span class="text-xs font-medium text-gray-500 dark:text-gray-400">
-          {{ t("capital.recentOps") }}
-        </span>
-        <button
-          type="button"
-          class="text-xs text-blue-600 dark:text-blue-400"
-          @click="router.push({ name: 'operations' })"
-        >
-          {{ t("capital.seeAll") }}
-        </button>
+          {{ t(`capital.range.${opt.value}`) }}
+        </SegmentedButton>
+      </Segmented>
+      <div v-if="capital.historyRange === 'custom'" class="flex items-center gap-2">
+        <input
+          type="date"
+          :value="capital.customFrom ?? ''"
+          @change="onCustomFrom"
+          class="rounded-lg border border-gray-300 bg-white px-2 py-1 text-sm dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+        />
+        <span class="text-xs text-gray-400">–</span>
+        <input
+          type="date"
+          :value="capital.customTo ?? ''"
+          @change="onCustomTo"
+          class="rounded-lg border border-gray-300 bg-white px-2 py-1 text-sm dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+        />
       </div>
-      <ul v-if="recentOps.length" class="divide-y divide-gray-100 dark:divide-gray-800">
-        <li
-          v-for="op in recentOps"
-          :key="op.id"
-          class="flex items-baseline justify-between gap-3 px-4 py-2.5"
-        >
-          <span class="min-w-0 truncate text-sm text-gray-900 dark:text-gray-100">
-            {{ formatDate(op.op_date, ui.localeTag) }} · {{ t(`types.${op.type}`, op.type) }}
-            <span v-if="op.comment" class="text-xs text-gray-400">· {{ op.comment }}</span>
-          </span>
-          <span class="shrink-0 text-sm tabular-nums text-gray-900 dark:text-gray-100">
-            {{ formatMoney(op.amount, op.currency, ui.localeTag) }}
-          </span>
-        </li>
-      </ul>
-    </section>
-  </main>
 
-  <Fab
-    v-if="data.accounts.length > 0"
-    class="fixed bottom-20 right-4 z-30"
-    @click="sheetOpen = true"
-  >
-    <span class="text-lg leading-none">+</span>
-  </Fab>
+      <!-- Capital history chart -->
+      <section v-if="capital.history.length > 1" class="card p-3">
+        <div class="h-44 w-full">
+          <VChart :option="chartOption" autoresize />
+        </div>
+      </section>
 
-  <OperationSheet :opened="sheetOpen" :op="null" @close="sheetOpen = false" />
+      <!-- Allocation by kind -->
+      <section v-if="hasPie" class="card p-3">
+        <div class="label px-1 pb-1.5">{{ t("capital.allocation") }}</div>
+        <div class="h-52 w-full">
+          <VChart :option="pieOption" autoresize />
+        </div>
+      </section>
+
+      <!-- Accounts grouped by kind -->
+      <section v-for="[kind, components] in componentsByKind" :key="kind" class="card overflow-hidden">
+        <div class="label border-b border-gray-100 px-4 py-2.5 dark:border-white/5">
+          {{ t(`kinds.${kind}`, kind) }}
+        </div>
+        <ul class="divide-y divide-gray-100 dark:divide-gray-800">
+          <li
+            v-for="c in components"
+            :key="c.account_id"
+            class="flex items-baseline justify-between gap-3 px-4 py-2.5"
+          >
+            <span class="min-w-0 truncate text-sm text-gray-900 dark:text-gray-100">
+              {{ c.name }}
+              <span v-if="c.parent_name" class="text-xs text-gray-400">· {{ c.parent_name }}</span>
+            </span>
+            <span class="shrink-0 text-sm tabular-nums text-gray-900 dark:text-gray-100">
+              {{ formatMoney(c.amount_reporting, capital.summary?.currency ?? ui.displayCurrency, ui.localeTag) }}
+            </span>
+          </li>
+        </ul>
+      </section>
+
+      <!-- Recent operations peek -->
+      <section class="card overflow-hidden">
+        <div class="flex items-center justify-between border-b border-gray-100 px-4 py-2.5 dark:border-white/5">
+          <span class="label">{{ t("capital.recentOps") }}</span>
+          <button
+            type="button"
+            class="text-xs text-blue-600 dark:text-blue-400"
+            @click="router.push({ name: 'operations' })"
+          >
+            {{ t("capital.seeAll") }}
+          </button>
+        </div>
+        <ul v-if="recentOps.length" class="divide-y divide-gray-100 dark:divide-gray-800">
+          <li
+            v-for="op in recentOps"
+            :key="op.id"
+            class="flex items-baseline justify-between gap-3 px-4 py-2.5"
+          >
+            <span class="min-w-0 truncate text-sm text-gray-900 dark:text-gray-100">
+              {{ formatDate(op.op_date, ui.localeTag) }} · {{ t(`types.${op.type}`, op.type) }}
+              <span v-if="op.comment" class="text-xs text-gray-400">· {{ op.comment }}</span>
+            </span>
+            <span class="shrink-0 text-sm tabular-nums text-gray-900 dark:text-gray-100">
+              {{ formatMoney(op.amount, op.currency, ui.localeTag) }}
+            </span>
+          </li>
+        </ul>
+      </section>
+    </main>
+
+    <Fab
+      v-if="data.accounts.length > 0"
+      class="fixed right-4 z-30 bottom-[calc(7rem+env(safe-area-inset-bottom))]"
+      @click="sheetOpen = true"
+    >
+      <span class="text-lg leading-none">+</span>
+    </Fab>
+
+    <OperationSheet :opened="sheetOpen" :op="null" @close="sheetOpen = false" />
+  </div>
 </template>

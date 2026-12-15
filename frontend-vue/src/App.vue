@@ -31,7 +31,11 @@ const showTabbar = computed(() => route.name !== "not-found");
       <App class="!static">
         <div class="flex min-h-dvh flex-col">
           <main class="flex-1">
-            <router-view />
+            <router-view v-slot="{ Component }">
+              <Transition name="page" mode="out-in">
+                <component :is="Component" />
+              </Transition>
+            </router-view>
           </main>
           <Tabbar v-if="showTabbar" icons labels class="sticky bottom-0 z-40">
             <TabbarLink

@@ -315,332 +315,337 @@ function signOut(): void {
 </script>
 
 <template>
-  <Navbar :title="t('tabs.settings')" />
+  <div>
+    <Navbar :title="t('tabs.settings')" />
 
-  <main class="space-y-6 px-4 pb-8 pt-3">
-    <!-- ============ DATA ============ -->
-    <section>
-      <h2 class="mb-2 px-1 text-xs font-medium uppercase text-gray-500 dark:text-gray-400">
-        {{ t("settings.sectionData") }}
-      </h2>
-      <div class="overflow-hidden rounded-2xl bg-white shadow-sm dark:bg-gray-900">
-        <div class="divide-y divide-gray-100 dark:divide-gray-800">
-          <div
-            v-for="acc in data.accounts"
-            :key="acc.id"
-            class="cursor-pointer px-4 py-3"
-            @click="openAccountEdit(acc)"
-          >
-            <div class="min-w-0">
-              <div class="truncate text-sm text-gray-900 dark:text-gray-100">{{ acc.name }}</div>
-              <div class="text-xs text-gray-500 dark:text-gray-400">
-                {{ t(`kinds.${acc.kind}`, acc.kind) }} · {{ acc.currency }}
+    <main class="stagger-in space-y-6 px-4 pb-8 pt-3">
+      <!-- ============ DATA ============ -->
+      <section>
+        <h2 class="mb-2 px-1 text-xs font-medium uppercase text-gray-500 dark:text-gray-400">
+          {{ t("settings.sectionData") }}
+        </h2>
+        <div class="card overflow-hidden">
+          <div class="divide-y divide-gray-100 dark:divide-gray-800">
+            <div
+              v-for="acc in data.accounts"
+              :key="acc.id"
+              class="cursor-pointer px-4 py-3"
+              @click="openAccountEdit(acc)"
+            >
+              <div class="min-w-0">
+                <div class="truncate text-sm text-gray-900 dark:text-gray-100">{{ acc.name }}</div>
+                <div class="text-xs text-gray-500 dark:text-gray-400">
+                  {{ t(`kinds.${acc.kind}`, acc.kind) }} · {{ acc.currency }}
+                </div>
+              </div>
+            </div>
+            <div class="px-4 py-3">
+              <Button small filled rounded class="w-full" @click="openAccountCreate">
+                {{ t("settings.addAccount") }}
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        <div class="mt-3 flex flex-wrap gap-2">
+          <Button small outlined rounded @click="exportBalances">
+            {{ t("settings.exportBalances") }}
+          </Button>
+          <Button small outlined rounded @click="downloadBalanceTemplate">
+            {{ t("settings.balancesTemplate") }}
+          </Button>
+        </div>
+        <p v-if="balancesMsg" class="mt-2 text-xs text-gray-500 dark:text-gray-400">{{ balancesMsg }}</p>
+        <input ref="accountFileInput" type="file" accept=".csv,text/csv" class="hidden" @change="onBalancesFile" />
+      </section>
+
+      <!-- ============ PRICES & FX ============ -->
+      <section>
+        <h2 class="mb-2 px-1 text-xs font-medium uppercase text-gray-500 dark:text-gray-400">
+          {{ t("settings.sectionPrices") }}
+        </h2>
+        <div class="card overflow-hidden">
+          <div class="divide-y divide-gray-100 dark:divide-gray-800">
+            <div v-if="prices.currenciesNeedingRate.length === 0" class="px-4 py-3">
+              <span class="text-sm text-gray-500 dark:text-gray-400">{{ t("settings.noMissingRates") }}</span>
+            </div>
+            <div v-for="currency in prices.currenciesNeedingRate" :key="currency" class="px-4 py-3">
+              <div class="flex w-full items-center gap-2">
+                <span class="w-12 shrink-0 text-sm font-medium text-gray-900 dark:text-gray-100">{{ currency }}</span>
+                <input
+                  :value="fxInputs[currency]?.rate ?? ''"
+                  type="text"
+                  inputmode="decimal"
+                  :placeholder="t('settings.ratePlaceholder')"
+                  :class="inputClass"
+                  @input="
+                    (fxInputs[currency] ??= { date: ui.asOf, rate: '' }).rate =
+                      ($event.target as HTMLInputElement).value
+                  "
+                />
+                <Button small filled rounded @click="saveManualRate(currency)">
+                  {{ t("common.save") }}
+                </Button>
               </div>
             </div>
           </div>
-          <div class="px-4 py-3">
-            <Button small filled rounded class="w-full" @click="openAccountCreate">
-              {{ t("settings.addAccount") }}
+        </div>
+
+        <ul
+          v-if="prices.manualFxRates.length > 0"
+          class="card mt-3 overflow-hidden divide-y divide-gray-100 dark:divide-gray-800"
+        >
+          <li
+            v-for="rate in prices.manualFxRates"
+            :key="rate.id"
+            class="flex items-center justify-between gap-2 px-4 py-2"
+          >
+            <span class="text-sm text-gray-900 dark:text-gray-100">
+              {{ rate.currency }} · {{ rate.date }} · {{ rate.rub_per_unit }} ₽
+            </span>
+            <Button small outlined rounded color="red" @click="prices.deleteFxRate(rate.id)">
+              {{ t("common.delete") }}
+            </Button>
+          </li>
+        </ul>
+      </section>
+
+      <!-- ============ SYNC & BACKUP ============ -->
+      <section>
+        <h2 class="mb-2 px-1 text-xs font-medium uppercase text-gray-500 dark:text-gray-400">
+          {{ t("settings.sectionSync") }}
+        </h2>
+        <div class="card overflow-hidden">
+          <div class="divide-y divide-gray-100 dark:divide-gray-800">
+            <div class="px-4 py-3">
+              <div class="w-full">
+                <div class="flex items-center justify-between gap-2">
+                  <div>
+                    <div class="text-sm text-gray-900 dark:text-gray-100">{{ t("settings.drive") }}</div>
+                    <div class="text-xs text-gray-500 dark:text-gray-400">
+                      {{ signedIn ? t("settings.connected") : t("settings.disconnected") }}
+                    </div>
+                  </div>
+                  <Button
+                    v-if="!signedIn"
+                    small filled rounded
+                    @click="() => void startSignIn()"
+                  >
+                    {{ t("settings.signIn") }}
+                  </Button>
+                  <Button v-else small outlined rounded @click="signOut">
+                    {{ t("settings.signOut") }}
+                  </Button>
+                </div>
+              </div>
+            </div>
+            <div class="px-4 py-3">
+              <div class="w-full space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-sm text-gray-900 dark:text-gray-100">{{ t("settings.backupNow") }}</span>
+                  <Button small filled rounded :disabled="busy" @click="backupNow">
+                    {{ t("settings.backupNow") }}
+                  </Button>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <div>
+                    <div class="text-sm text-gray-900 dark:text-gray-100">{{ t("settings.autoBackup") }}</div>
+                    <div class="text-xs text-gray-500 dark:text-gray-400">{{ t("settings.autoBackupHint") }}</div>
+                  </div>
+                  <Toggle :checked="autoBackup" @change="onAutoBackupToggle" />
+                </div>
+                <Button small outlined rounded class="w-full" :disabled="busy" @click="exportLocalEnc">
+                  {{ t("settings.exportLocal") }}
+                </Button>
+              </div>
+            </div>
+            <div class="px-4 py-3">
+              <div class="w-full space-y-2">
+                <Button small outlined rounded class="w-full" @click="refreshSnapshots">
+                  {{ t("settings.refreshSnapshots") }}
+                </Button>
+                <ul v-if="snapshots && snapshots.length > 0" class="space-y-1">
+                  <li
+                    v-for="meta in snapshots"
+                    :key="meta.fileId"
+                    class="flex items-center justify-between gap-2 rounded-lg bg-gray-50 px-3 py-2 dark:bg-gray-800"
+                  >
+                    <div class="min-w-0">
+                      <div class="truncate text-xs font-medium text-gray-900 dark:text-gray-100">{{ meta.name }}</div>
+                      <div class="text-xs text-gray-500 dark:text-gray-400">
+                        {{ meta.createdAt.slice(0, 10) }} · {{ meta.counts.operations ?? 0 }} ops
+                      </div>
+                    </div>
+                    <div class="flex shrink-0 gap-1">
+                      <Button small outlined rounded @click="restoreSnapshot(meta)">
+                        {{ t("settings.restoreSnapshot") }}
+                      </Button>
+                      <Button small outlined rounded color="red" @click="deleteSnapshot(meta)">
+                        {{ t("common.delete") }}
+                      </Button>
+                    </div>
+                  </li>
+                </ul>
+              </div>
+            </div>
+            <div class="px-4 py-3">
+              <div class="w-full space-y-2">
+                <div class="text-sm text-gray-900 dark:text-gray-100">{{ t("settings.recoveryKey") }}</div>
+                <div class="text-xs text-gray-500 dark:text-gray-400">{{ t("settings.recoveryKeyHint") }}</div>
+                <div v-if="storedKeyFingerprint()" class="text-xs tabular-nums text-gray-400">
+                  {{ storedKeyFingerprint() }}
+                </div>
+                <div class="flex gap-2">
+                  <Button small outlined rounded class="flex-1" @click="exportRecoveryKey">
+                    {{ t("settings.exportKey") }}
+                  </Button>
+                  <Button small outlined rounded class="flex-1" @click="pickKeyFile">
+                    {{ t("settings.importKey") }}
+                  </Button>
+                </div>
+                <input ref="keyFileInput" type="file" accept=".txt,text/plain" class="hidden" @change="onKeyFile" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <p v-if="syncMsg" class="mt-2 rounded-lg bg-green-50 px-3 py-2 text-xs text-green-700 dark:bg-green-950/60 dark:text-green-300">
+          {{ syncMsg }}
+        </p>
+        <p v-if="syncError" class="mt-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950/60 dark:text-red-300">
+          {{ syncError }}
+        </p>
+
+        <!-- Migration from legacy backend -->
+        <div class="mt-3 card overflow-hidden">
+          <div>
+            <div class="px-4 py-3">
+              <div class="w-full space-y-2">
+                <div class="text-sm text-gray-900 dark:text-gray-100">{{ t("settings.migrateTitle") }}</div>
+                <div class="text-xs text-gray-500 dark:text-gray-400">{{ t("settings.migrateWarning") }}</div>
+                <input v-model="migrationUrl" type="url" :placeholder="t('settings.backendUrl')" :class="inputClass" />
+                <input v-model="migrationApiKey" type="password" :placeholder="t('settings.apiKey')" :class="inputClass" />
+                <Button small filled rounded class="w-full" :disabled="migrating" @click="runMigration">
+                  {{ t("settings.migrate") }}
+                </Button>
+                <p v-if="migrationMsg" class="text-xs text-green-600 dark:text-green-400">{{ migrationMsg }}</p>
+                <p v-if="migrationError" class="text-xs text-red-600 dark:text-red-400">{{ migrationError }}</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ APPEARANCE ============ -->
+      <section>
+        <h2 class="mb-2 px-1 text-xs font-medium uppercase text-gray-500 dark:text-gray-400">
+          {{ t("settings.sectionAppearance") }}
+        </h2>
+        <div class="card space-y-3 p-3">
+          <div>
+            <div class="mb-1 text-xs text-gray-500 dark:text-gray-400">{{ t("settings.theme") }}</div>
+            <Segmented sm>
+              <SegmentedButton :active="ui.themeMode === 'system'" @click="ui.setThemeMode('system')">
+                {{ t("settings.themeSystem") }}
+              </SegmentedButton>
+              <SegmentedButton :active="ui.themeMode === 'light'" @click="ui.setThemeMode('light')">
+                {{ t("settings.themeLight") }}
+              </SegmentedButton>
+              <SegmentedButton :active="ui.themeMode === 'dark'" @click="ui.setThemeMode('dark')">
+                {{ t("settings.themeDark") }}
+              </SegmentedButton>
+            </Segmented>
+          </div>
+          <div>
+            <div class="mb-1 text-xs text-gray-500 dark:text-gray-400">{{ t("settings.language") }}</div>
+            <Segmented sm>
+              <SegmentedButton :active="ui.locale === 'ru'" @click="ui.setLocaleValue('ru')">Русский</SegmentedButton>
+              <SegmentedButton :active="ui.locale === 'en'" @click="ui.setLocaleValue('en')">English</SegmentedButton>
+            </Segmented>
+          </div>
+          <div>
+            <div class="mb-1 text-xs text-gray-500 dark:text-gray-400">{{ t("settings.displayCurrency") }}</div>
+            <select
+              :value="ui.displayCurrency"
+              class="w-32"
+              :class="inputClass"
+              @change="ui.setDisplayCurrency(($event.target as HTMLSelectElement).value)"
+            >
+              <option v-for="c in ACCOUNT_CURRENCIES" :key="c" :value="c">{{ c }}</option>
+            </select>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ ABOUT ============ -->
+      <section>
+        <h2 class="mb-2 px-1 text-xs font-medium uppercase text-gray-500 dark:text-gray-400">
+          {{ t("settings.sectionAbout") }}
+        </h2>
+        <div class="card overflow-hidden">
+          <div class="divide-y divide-gray-100 dark:divide-gray-800">
+            <div class="px-4 py-3">
+              <div class="w-full text-xs text-gray-500 dark:text-gray-400">
+                {{ t("settings.version") }}: v{{ APP_VERSION }} · {{ t("app.name") }}
+              </div>
+            </div>
+            <div class="px-4 py-3">
+              <div class="w-full text-xs text-gray-500 dark:text-gray-400">{{ t("settings.installHint") }}</div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Account create/edit sheet -->
+    <Teleport to="body">
+      <Sheet :opened="accountSheetOpen" @backdropclick="accountSheetOpen = false">
+        <div class="flex flex-col gap-3 p-4">
+          <h2 class="text-center text-base font-semibold text-gray-900 dark:text-gray-100">
+            {{ accountEdit ? t("settings.editAccount") : t("settings.addAccount") }}
+          </h2>
+          <label class="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
+            {{ t("settings.accountName") }}
+            <input v-model="accountForm.name" type="text" :class="inputClass" />
+          </label>
+          <div class="flex flex-wrap gap-2">
+            <FilterChip
+              v-for="kind in ACCOUNT_KINDS"
+              :key="kind"
+              :active="accountForm.kind === kind"
+              @click="accountForm.kind = kind"
+            >
+              {{ t(`kinds.${kind}`, kind) }}
+            </FilterChip>
+          </div>
+          <label class="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
+            {{ t("settings.accountCurrency") }}
+            <select v-model="accountForm.currency" class="w-32" :class="inputClass">
+              <option v-for="c in ACCOUNT_CURRENCIES" :key="c" :value="c">{{ c }}</option>
+            </select>
+          </label>
+          <label class="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
+            {{ t("settings.accountNote") }}
+            <input v-model="accountForm.note" type="text" :class="inputClass" />
+          </label>
+          <template v-if="accountEdit">
+            <Button small outlined rounded class="w-full" @click="importBalancesFor(accountEdit.id)">
+              {{ t("settings.importBalances") }}
+            </Button>
+            <Button v-if="!accountEdit.parent_id" color="red" filled rounded class="w-full" @click="deleteAccount">
+              {{ t("common.delete") }}
+            </Button>
+          </template>
+          <div class="flex gap-2">
+            <Button outlined rounded class="flex-1" @click="accountSheetOpen = false">
+              {{ t("common.cancel") }}
+            </Button>
+            <Button filled rounded class="flex-1" :disabled="!accountForm.name.trim()" @click="saveAccount">
+              {{ t("common.save") }}
             </Button>
           </div>
         </div>
-      </div>
-
-      <div class="mt-3 flex flex-wrap gap-2">
-        <Button small outlined rounded @click="exportBalances">
-          {{ t("settings.exportBalances") }}
-        </Button>
-        <Button small outlined rounded @click="downloadBalanceTemplate">
-          {{ t("settings.balancesTemplate") }}
-        </Button>
-      </div>
-      <p v-if="balancesMsg" class="mt-2 text-xs text-gray-500 dark:text-gray-400">{{ balancesMsg }}</p>
-      <input ref="accountFileInput" type="file" accept=".csv,text/csv" class="hidden" @change="onBalancesFile" />
-    </section>
-
-    <!-- ============ PRICES & FX ============ -->
-    <section>
-      <h2 class="mb-2 px-1 text-xs font-medium uppercase text-gray-500 dark:text-gray-400">
-        {{ t("settings.sectionPrices") }}
-      </h2>
-      <div class="overflow-hidden rounded-2xl bg-white shadow-sm dark:bg-gray-900">
-        <div class="divide-y divide-gray-100 dark:divide-gray-800">
-          <div v-if="prices.currenciesNeedingRate.length === 0" class="px-4 py-3">
-            <span class="text-sm text-gray-500 dark:text-gray-400">{{ t("settings.noMissingRates") }}</span>
-          </div>
-          <div v-for="currency in prices.currenciesNeedingRate" :key="currency" class="px-4 py-3">
-            <div class="flex w-full items-center gap-2">
-              <span class="w-12 shrink-0 text-sm font-medium text-gray-900 dark:text-gray-100">{{ currency }}</span>
-              <input
-                :value="fxInputs[currency]?.rate ?? ''"
-                type="text"
-                inputmode="decimal"
-                :placeholder="t('settings.ratePlaceholder')"
-                :class="inputClass"
-                @input="
-                  (fxInputs[currency] ??= { date: ui.asOf, rate: '' }).rate =
-                    ($event.target as HTMLInputElement).value
-                "
-              />
-              <Button small filled rounded @click="saveManualRate(currency)">
-                {{ t("common.save") }}
-              </Button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <ul
-        v-if="prices.manualFxRates.length > 0"
-        class="mt-3 divide-y divide-gray-100 overflow-hidden rounded-2xl bg-white shadow-sm dark:divide-gray-800 dark:bg-gray-900"
-      >
-        <li
-          v-for="rate in prices.manualFxRates"
-          :key="rate.id"
-          class="flex items-center justify-between gap-2 px-4 py-2"
-        >
-          <span class="text-sm text-gray-900 dark:text-gray-100">
-            {{ rate.currency }} · {{ rate.date }} · {{ rate.rub_per_unit }} ₽
-          </span>
-          <Button small outlined rounded color="red" @click="prices.deleteFxRate(rate.id)">
-            {{ t("common.delete") }}
-          </Button>
-        </li>
-      </ul>
-    </section>
-
-    <!-- ============ SYNC & BACKUP ============ -->
-    <section>
-      <h2 class="mb-2 px-1 text-xs font-medium uppercase text-gray-500 dark:text-gray-400">
-        {{ t("settings.sectionSync") }}
-      </h2>
-      <div class="overflow-hidden rounded-2xl bg-white shadow-sm dark:bg-gray-900">
-        <div class="divide-y divide-gray-100 dark:divide-gray-800">
-          <div class="px-4 py-3">
-            <div class="w-full">
-              <div class="flex items-center justify-between gap-2">
-                <div>
-                  <div class="text-sm text-gray-900 dark:text-gray-100">{{ t("settings.drive") }}</div>
-                  <div class="text-xs text-gray-500 dark:text-gray-400">
-                    {{ signedIn ? t("settings.connected") : t("settings.disconnected") }}
-                  </div>
-                </div>
-                <Button
-                  v-if="!signedIn"
-                  small filled rounded
-                  @click="() => void startSignIn()"
-                >
-                  {{ t("settings.signIn") }}
-                </Button>
-                <Button v-else small outlined rounded @click="signOut">
-                  {{ t("settings.signOut") }}
-                </Button>
-              </div>
-            </div>
-          </div>
-          <div class="px-4 py-3">
-            <div class="w-full space-y-2">
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-sm text-gray-900 dark:text-gray-100">{{ t("settings.backupNow") }}</span>
-                <Button small filled rounded :disabled="busy" @click="backupNow">
-                  {{ t("settings.backupNow") }}
-                </Button>
-              </div>
-              <div class="flex items-center justify-between gap-2">
-                <div>
-                  <div class="text-sm text-gray-900 dark:text-gray-100">{{ t("settings.autoBackup") }}</div>
-                  <div class="text-xs text-gray-500 dark:text-gray-400">{{ t("settings.autoBackupHint") }}</div>
-                </div>
-                <Toggle :checked="autoBackup" @change="onAutoBackupToggle" />
-              </div>
-              <Button small outlined rounded class="w-full" :disabled="busy" @click="exportLocalEnc">
-                {{ t("settings.exportLocal") }}
-              </Button>
-            </div>
-          </div>
-          <div class="px-4 py-3">
-            <div class="w-full space-y-2">
-              <Button small outlined rounded class="w-full" @click="refreshSnapshots">
-                {{ t("settings.refreshSnapshots") }}
-              </Button>
-              <ul v-if="snapshots && snapshots.length > 0" class="space-y-1">
-                <li
-                  v-for="meta in snapshots"
-                  :key="meta.fileId"
-                  class="flex items-center justify-between gap-2 rounded-lg bg-gray-50 px-3 py-2 dark:bg-gray-800"
-                >
-                  <div class="min-w-0">
-                    <div class="truncate text-xs font-medium text-gray-900 dark:text-gray-100">{{ meta.name }}</div>
-                    <div class="text-xs text-gray-500 dark:text-gray-400">
-                      {{ meta.createdAt.slice(0, 10) }} · {{ meta.counts.operations ?? 0 }} ops
-                    </div>
-                  </div>
-                  <div class="flex shrink-0 gap-1">
-                    <Button small outlined rounded @click="restoreSnapshot(meta)">
-                      {{ t("settings.restoreSnapshot") }}
-                    </Button>
-                    <Button small outlined rounded color="red" @click="deleteSnapshot(meta)">
-                      {{ t("common.delete") }}
-                    </Button>
-                  </div>
-                </li>
-              </ul>
-            </div>
-          </div>
-          <div class="px-4 py-3">
-            <div class="w-full space-y-2">
-              <div class="text-sm text-gray-900 dark:text-gray-100">{{ t("settings.recoveryKey") }}</div>
-              <div class="text-xs text-gray-500 dark:text-gray-400">{{ t("settings.recoveryKeyHint") }}</div>
-              <div v-if="storedKeyFingerprint()" class="text-xs tabular-nums text-gray-400">
-                {{ storedKeyFingerprint() }}
-              </div>
-              <div class="flex gap-2">
-                <Button small outlined rounded class="flex-1" @click="exportRecoveryKey">
-                  {{ t("settings.exportKey") }}
-                </Button>
-                <Button small outlined rounded class="flex-1" @click="pickKeyFile">
-                  {{ t("settings.importKey") }}
-                </Button>
-              </div>
-              <input ref="keyFileInput" type="file" accept=".txt,text/plain" class="hidden" @change="onKeyFile" />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <p v-if="syncMsg" class="mt-2 rounded-lg bg-green-50 px-3 py-2 text-xs text-green-700 dark:bg-green-950/60 dark:text-green-300">
-        {{ syncMsg }}
-      </p>
-      <p v-if="syncError" class="mt-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950/60 dark:text-red-300">
-        {{ syncError }}
-      </p>
-
-      <!-- Migration from legacy backend -->
-      <div class="mt-3 overflow-hidden rounded-2xl bg-white shadow-sm dark:bg-gray-900">
-        <div>
-          <div class="px-4 py-3">
-            <div class="w-full space-y-2">
-              <div class="text-sm text-gray-900 dark:text-gray-100">{{ t("settings.migrateTitle") }}</div>
-              <div class="text-xs text-gray-500 dark:text-gray-400">{{ t("settings.migrateWarning") }}</div>
-              <input v-model="migrationUrl" type="url" :placeholder="t('settings.backendUrl')" :class="inputClass" />
-              <input v-model="migrationApiKey" type="password" :placeholder="t('settings.apiKey')" :class="inputClass" />
-              <Button small filled rounded class="w-full" :disabled="migrating" @click="runMigration">
-                {{ t("settings.migrate") }}
-              </Button>
-              <p v-if="migrationMsg" class="text-xs text-green-600 dark:text-green-400">{{ migrationMsg }}</p>
-              <p v-if="migrationError" class="text-xs text-red-600 dark:text-red-400">{{ migrationError }}</p>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ============ APPEARANCE ============ -->
-    <section>
-      <h2 class="mb-2 px-1 text-xs font-medium uppercase text-gray-500 dark:text-gray-400">
-        {{ t("settings.sectionAppearance") }}
-      </h2>
-      <div class="space-y-3 rounded-2xl bg-white p-3 shadow-sm dark:bg-gray-900">
-        <div>
-          <div class="mb-1 text-xs text-gray-500 dark:text-gray-400">{{ t("settings.theme") }}</div>
-          <Segmented sm>
-            <SegmentedButton :active="ui.themeMode === 'system'" @click="ui.setThemeMode('system')">
-              {{ t("settings.themeSystem") }}
-            </SegmentedButton>
-            <SegmentedButton :active="ui.themeMode === 'light'" @click="ui.setThemeMode('light')">
-              {{ t("settings.themeLight") }}
-            </SegmentedButton>
-            <SegmentedButton :active="ui.themeMode === 'dark'" @click="ui.setThemeMode('dark')">
-              {{ t("settings.themeDark") }}
-            </SegmentedButton>
-          </Segmented>
-        </div>
-        <div>
-          <div class="mb-1 text-xs text-gray-500 dark:text-gray-400">{{ t("settings.language") }}</div>
-          <Segmented sm>
-            <SegmentedButton :active="ui.locale === 'ru'" @click="ui.setLocaleValue('ru')">Русский</SegmentedButton>
-            <SegmentedButton :active="ui.locale === 'en'" @click="ui.setLocaleValue('en')">English</SegmentedButton>
-          </Segmented>
-        </div>
-        <div>
-          <div class="mb-1 text-xs text-gray-500 dark:text-gray-400">{{ t("settings.displayCurrency") }}</div>
-          <input
-            :value="ui.displayCurrency"
-            type="text"
-            class="w-32"
-            :class="inputClass"
-            @input="ui.setDisplayCurrency(($event.target as HTMLInputElement).value)"
-          />
-        </div>
-      </div>
-    </section>
-
-    <!-- ============ ABOUT ============ -->
-    <section>
-      <h2 class="mb-2 px-1 text-xs font-medium uppercase text-gray-500 dark:text-gray-400">
-        {{ t("settings.sectionAbout") }}
-      </h2>
-      <div class="overflow-hidden rounded-2xl bg-white shadow-sm dark:bg-gray-900">
-        <div class="divide-y divide-gray-100 dark:divide-gray-800">
-          <div class="px-4 py-3">
-            <div class="w-full text-xs text-gray-500 dark:text-gray-400">
-              {{ t("settings.version") }}: v{{ APP_VERSION }} · {{ t("app.name") }}
-            </div>
-          </div>
-          <div class="px-4 py-3">
-            <div class="w-full text-xs text-gray-500 dark:text-gray-400">{{ t("settings.installHint") }}</div>
-          </div>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <!-- Account create/edit sheet -->
-  <Sheet :opened="accountSheetOpen" @backdropclick="accountSheetOpen = false">
-    <div class="flex flex-col gap-3 p-4">
-      <h2 class="text-center text-base font-semibold text-gray-900 dark:text-gray-100">
-        {{ accountEdit ? t("settings.editAccount") : t("settings.addAccount") }}
-      </h2>
-      <label class="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
-        {{ t("settings.accountName") }}
-        <input v-model="accountForm.name" type="text" :class="inputClass" />
-      </label>
-      <div class="flex flex-wrap gap-2">
-        <FilterChip
-          v-for="kind in ACCOUNT_KINDS"
-          :key="kind"
-          :active="accountForm.kind === kind"
-          @click="accountForm.kind = kind"
-        >
-          {{ t(`kinds.${kind}`, kind) }}
-        </FilterChip>
-      </div>
-      <label class="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
-        {{ t("settings.accountCurrency") }}
-        <select v-model="accountForm.currency" class="w-32" :class="inputClass">
-          <option v-for="c in ACCOUNT_CURRENCIES" :key="c" :value="c">{{ c }}</option>
-        </select>
-      </label>
-      <label class="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
-        {{ t("settings.accountNote") }}
-        <input v-model="accountForm.note" type="text" :class="inputClass" />
-      </label>
-      <template v-if="accountEdit">
-        <Button small outlined rounded class="w-full" @click="importBalancesFor(accountEdit.id)">
-          {{ t("settings.importBalances") }}
-        </Button>
-        <Button v-if="!accountEdit.parent_id" color="red" filled rounded class="w-full" @click="deleteAccount">
-          {{ t("common.delete") }}
-        </Button>
-      </template>
-      <div class="flex gap-2">
-        <Button outlined rounded class="flex-1" @click="accountSheetOpen = false">
-          {{ t("common.cancel") }}
-        </Button>
-        <Button filled rounded class="flex-1" :disabled="!accountForm.name.trim()" @click="saveAccount">
-          {{ t("common.save") }}
-        </Button>
-      </div>
-    </div>
-  </Sheet>
+      </Sheet>
+    </Teleport>
+  </div>
 </template>
