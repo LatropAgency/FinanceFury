@@ -370,36 +370,56 @@ select {
   cursor: pointer;
 }
 
-/* ---- Navigation: glass tabbar + desktop sidebar --------------------------- */
+/* ---- Navigation: icon tabbar + desktop sidebar ---------------------------- */
 
-/* Bottom tabbar: frosted glass instead of the flat konsta fill. */
-.glass-tabbar {
-  background: rgb(255 255 255 / 0.8);
+/* Bottom tabbar: minimal icon-only strip (WhatsApp/Telegram-style) — no labels,
+   no pill blobs, just icons with a small dot under the active tab. */
+/* No display here — the markup carries `flex md:hidden` so the responsive
+   utility wins (an unlayered display rule would beat Tailwind's utilities). */
+.icon-tabbar {
+  align-items: stretch;
+  justify-content: space-around;
+  background: rgb(255 255 255 / 0.85);
   -webkit-backdrop-filter: blur(20px) saturate(1.6);
   backdrop-filter: blur(20px) saturate(1.6);
   border-top: 1px solid rgb(15 23 42 / 0.06);
-  box-shadow: 0 -8px 24px rgb(15 23 42 / 0.08);
+  padding: 0.375rem 0.5rem;
 }
-.dark .glass-tabbar {
-  background: rgb(28 36 49 / 0.8);
+.dark .icon-tabbar {
+  background: rgb(28 36 49 / 0.85);
   border-top-color: rgb(255 255 255 / 0.07);
 }
-
-/* Animated active state: icon springs up + glows, links get press feedback. */
-.k-tabbar-link {
+.icon-tab-link {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.125rem;
+  padding: 0.375rem 1.25rem;
+  border-radius: 0.75rem;
+  color: rgb(100 116 139);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
   transition:
-    transform 150ms ease,
-    color 150ms ease;
+    color 150ms ease,
+    transform 120ms ease;
 }
-.k-tabbar-link:active {
-  transform: scale(0.94);
+.icon-tab-link:active {
+  transform: scale(0.92);
 }
-.k-tabbar-link .k-tabbar-link-icon {
-  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+.icon-tab-link-active {
+  color: #0a84ff;
 }
-.k-tabbar-link-active .k-tabbar-link-icon {
-  transform: translateY(-2px) scale(1.08);
-  filter: drop-shadow(0 4px 8px rgb(0 122 255 / 0.35));
+.icon-tab-dot {
+  display: block;
+  width: 4px;
+  height: 4px;
+  border-radius: 9999px;
+  background: transparent;
+  transition: background-color 150ms ease;
+}
+.icon-tab-link-active .icon-tab-dot {
+  background: #0a84ff;
 }
 
 /* Desktop sidebar: frosted column, gradient-brand active pill. */

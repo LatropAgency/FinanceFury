@@ -25,7 +25,7 @@ const TYPES: OperationType[] = [
   "tax",
 ];
 const TRADE_TYPES = new Set<OperationType>(["buy", "sell"]);
-const CURRENCIES = ["RUB", "USD"] as const;
+const CURRENCIES = ["RUB", "USD", "EUR", "PLN", "BYN"] as const;
 
 const form = reactive({
   account_id: "",

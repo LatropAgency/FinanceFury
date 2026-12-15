@@ -3,11 +3,11 @@
  * (backend/app/services/cbr.py, backend/app/repositories/fx.py).
  *
  * Client-side differences (locked decisions):
- * - FX is MANUAL-ONLY: there is no remote fetch, so `ensure_rate` (CBR HTTP
- *   fallback) collapses to `get_rate` — cache lookups only.
- * - "cbr"-sourced rows exist only from migration/imported history; live rows
- *   are `manual`. Lookup precedence still mirrors get_rate: newer of
- *   latest-manual vs latest-cbr on-or-before the date wins.
+ * - There is no on-demand remote fetch, so `ensure_rate` (CBR HTTP fallback)
+ *   collapses to `get_rate` — cache lookups only. "cbr"-sourced rows are
+ *   written by the explicit Settings › Курсы daily sync and by imported
+ *   history; ad-hoc overrides are `manual`. Lookup precedence still mirrors
+ *   get_rate: newer of latest-manual vs latest-cbr on-or-before the date wins.
  *
  * Money-as-string: inputs/outputs are PyDecimal; callers serialize with pyStr.
  */

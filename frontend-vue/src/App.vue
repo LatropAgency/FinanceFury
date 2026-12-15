@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { App, Provider, Tabbar, TabbarLink } from "konsta/vue";
+import { App, Provider } from "konsta/vue";
 import { storeToRefs } from "pinia";
 import { useUiStore } from "@/stores/ui";
 import BootGate from "@/app/BootGate.vue";
@@ -57,19 +57,22 @@ const showTabbar = computed(() => route.name !== "not-found");
               </Transition>
             </router-view>
           </main>
-          <Tabbar v-if="showTabbar" icons labels class="glass-tabbar sticky bottom-0 z-40 pb-safe md:hidden">
-            <TabbarLink
+          <nav v-if="showTabbar" class="icon-tabbar flex sticky bottom-0 z-40 pb-safe md:hidden">
+            <button
               v-for="tab in TABS"
               :key="tab.name"
-              :active="route.name === tab.name"
+              type="button"
+              class="icon-tab-link"
+              :class="{ 'icon-tab-link-active': route.name === tab.name }"
+              :aria-label="$t(tab.labelKey)"
+              :title="$t(tab.labelKey)"
+              :aria-current="route.name === tab.name ? 'page' : undefined"
               @click="router.push(tab.to)"
             >
-              <template #icon>
-                <TabIcon :name="tab.name" />
-              </template>
-              <template #label>{{ $t(tab.labelKey) }}</template>
-            </TabbarLink>
-          </Tabbar>
+              <TabIcon :name="tab.name" class="h-6 w-6" />
+              <span class="icon-tab-dot" aria-hidden="true"></span>
+            </button>
+          </nav>
         </div>
       </App>
     </BootGate>

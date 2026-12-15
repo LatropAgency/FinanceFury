@@ -3,8 +3,8 @@
  * Client-side resolution over local records via the pure @core/domain/fx and
  * @core/domain/readData lookups. Manual overrides (price + FX) are actions
  * that write `source: "manual"` rows; the P5 quote engine (quotes/) writes
- * `source: "moex"|"okx"` rows through the same upserts — direct browser fetch,
- * no proxy (MOEX ISS and OKX both echo CORS for the Pages origin).
+ * `source: "moex"|"okx"` rows through the same upserts; the CBR daily sync
+ * writes `source: "cbr"` FX rows (proxy-gated — CBR sends no CORS headers).
  */
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
@@ -15,6 +15,8 @@ import type { FxRateRecord, PriceRecord } from "@core/db/records";
 import { newId, nowIso } from "@/utils/time";
 import { todayIso } from "@/utils/dates";
 import { runQuoteRefresh, type QuoteTarget } from "@/quotes/engine";
+import { fetchCbrDaily } from "@/quotes/cbr";
+import { errMessage } from "@/quotes/moex";
 import { useDataStore } from "./data";
 import { useUiStore } from "./ui";
 
@@ -176,6 +178,45 @@ export const usePricesStore = defineStore("prices", () => {
     }
   }
 
+  // --- CBR daily FX sync -------------------------------------------------------
+  const cbrStatus = ref<"idle" | "running" | "done">("idle");
+  /** Last sync outcome: rows written, feed date, and errors. */
+  const cbrResult = ref<{ synced: number; date: string; errors: string[] } | null>(null);
+
+  /**
+   * Fetch today's CBR daily rates and persist `source: "cbr"` rows with
+   * deterministic ids (`cbr-<currency>-<date>`) — re-syncs are idempotent and
+   * never collide with manual rows (newId). getRate precedence (newer of
+   * latest-manual vs latest-cbr) means manual overrides still win.
+   */
+  async function syncCbrRates(): Promise<void> {
+    if (cbrStatus.value === "running") return;
+    cbrStatus.value = "running";
+    cbrResult.value = null;
+    try {
+      const { daily, error } = await fetchCbrDaily();
+      if (error || daily === null) {
+        cbrResult.value = { synced: 0, date: "", errors: [error ?? "CBR: empty response"] };
+        return;
+      }
+      const ts = nowIso();
+      const recs: FxRateRecord[] = daily.rates.map((r) => ({
+        id: `cbr-${r.currency}-${daily.date}`,
+        currency: r.currency,
+        date: daily.date,
+        rub_per_unit: r.rub_per_unit,
+        source: "cbr",
+        local_updated_at: ts,
+      }));
+      await data.upsertFxRates(recs);
+      cbrResult.value = { synced: recs.length, date: daily.date, errors: [] };
+    } catch (err) {
+      cbrResult.value = { synced: 0, date: "", errors: [errMessage(err)] };
+    } finally {
+      cbrStatus.value = "done";
+    }
+  }
+
   return {
     quotesByTicker,
     latestQuote,
@@ -192,5 +233,8 @@ export const usePricesStore = defineStore("prices", () => {
     quoteResult,
     quoteTargets,
     refreshQuotes,
+    cbrStatus,
+    cbrResult,
+    syncCbrRates,
   };
 });
