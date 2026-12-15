@@ -12,8 +12,24 @@
 
 const RAW = import.meta.env.VITE_PROXY_URL;
 
-/** Trimmed base URL; `""` when unset — every consumer gates on this. */
-export const PROXY_URL: string = typeof RAW === "string" ? RAW.trim().replace(/\/+$/, "") : "";
+/**
+ * Validated base URL; `""` when unset or invalid — every consumer gates on this.
+ * Validation matters: a value without a scheme (e.g. `proxy.example.com`) would
+ * resolve as a relative URL against the page origin and 404 silently.
+ */
+export const PROXY_URL: string = (() => {
+  const trimmed = typeof RAW === "string" ? RAW.trim() : "";
+  if (trimmed === "") return "";
+  try {
+    const u = new URL(trimmed);
+    if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error("non-http scheme");
+    // Keep any path prefix; normalize away trailing slashes.
+    return `${u.origin}${u.pathname}`.replace(/\/+$/, "");
+  } catch {
+    console.warn(`[quotes] VITE_PROXY_URL "${trimmed}" is not a valid http(s) URL — using direct fetches`);
+    return "";
+  }
+})();
 
 export function hasQuoteProxy(): boolean {
   return PROXY_URL !== "";

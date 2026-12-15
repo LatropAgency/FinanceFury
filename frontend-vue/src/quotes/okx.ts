@@ -51,7 +51,15 @@ export async function fetchOkxQuote(instId: string): Promise<{ quote: OkxQuote |
     try {
       const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const price = parseOkxTicker(await res.json() as OkxTickerJson);
+      const json = (await res.json()) as OkxTickerJson;
+      // API-level errors (rate limit, bad instId) are definitive — retrying via
+      // the proxy would double worst-case latency and mask the real message.
+      // A missing code falls through to the parser, which throws on malformed
+      // payloads (possibly a regional block page) — that DOES retry.
+      if (json.code !== undefined && json.code !== "0") {
+        return { quote: null, error: `OKX ${instId}: ${json.code}: ${json.msg ?? "unknown error"}` };
+      }
+      const price = parseOkxTicker(json);
       return { quote: price === null ? null : { ticker: instId, price }, error: null };
     } catch (err) {
       lastError = err;

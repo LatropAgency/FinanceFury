@@ -13,12 +13,14 @@
  *                     explicit product decision; see README for the trade-off)
  *   GET /okx/...   -> https://www.okx.com/...        (normal TLS validation)
  *   GET /cbr/...   -> https://www.cbr.ru/...         (normal TLS validation)
+ *   GET /health    -> liveness probe (no upstream call; used by Render)
  *
  * Responses are cached for 30s (mirrors the legacy live-serverless-frontend
  * proxy TTL). CORS is `*` for GET/OPTIONS.
  *
  * Env: PORT (default 8787), UPSTREAM_TIMEOUT_MS (default 10000),
- *      CACHE_TTL_MS (default 30000), MAX_CACHE_ENTRIES (default 200).
+ *      CACHE_TTL_MS (default 30000), MAX_CACHE_ENTRIES (default 200),
+ *      MAX_BODY_BYTES (default 1000000).
  */
 import { createServer } from "node:http";
 import { request as httpsRequest } from "node:https";
@@ -33,6 +35,7 @@ const PORT = Number(process.env.PORT ?? 8787);
 const TIMEOUT_MS = Number(process.env.UPSTREAM_TIMEOUT_MS ?? 10_000);
 const CACHE_TTL_MS = Number(process.env.CACHE_TTL_MS ?? 30_000);
 const MAX_CACHE_ENTRIES = Number(process.env.MAX_CACHE_ENTRIES ?? 200);
+const MAX_BODY_BYTES = Number(process.env.MAX_BODY_BYTES ?? 1_000_000);
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -65,7 +68,14 @@ function fetchUpstream(route, pathWithQuery) {
       },
       (res) => {
         const chunks = [];
-        res.on("data", (c) => chunks.push(c));
+        let total = 0;
+        res.on("data", (c) => {
+          chunks.push(c);
+          total += c.length;
+          // Cap buffered bodies: a slow-drip or oversized upstream must not pin
+          // memory (the idle timeout alone would never fire).
+          if (total > MAX_BODY_BYTES) res.destroy(new Error("upstream response too large"));
+        });
         res.on("end", () =>
           resolve({
             status: res.statusCode ?? 502,
@@ -83,6 +93,10 @@ function fetchUpstream(route, pathWithQuery) {
 }
 
 function cacheSet(key, entry) {
+  // Delete first: Map.set keeps an existing key's original insertion position,
+  // so without this a hot key re-fetched after TTL stays "oldest" forever and
+  // is the first evicted — FIFO thrash on exactly the keys under load.
+  cache.delete(key);
   if (cache.size >= MAX_CACHE_ENTRIES) {
     // Evict oldest-inserted (Map preserves insertion order).
     const oldest = cache.keys().next().value;
@@ -91,8 +105,30 @@ function cacheSet(key, entry) {
   cache.set(key, entry);
 }
 
+/** @type {Map<string, Promise<{ status: number, type: string, body: Buffer }>>} */
+const inFlight = new Map();
+
+/** One upstream fetch per cache key — concurrent identical cold misses share it. */
+function fetchOnce(key, route, pathWithQuery) {
+  let pending = inFlight.get(key);
+  if (!pending) {
+    pending = fetchUpstream(route, pathWithQuery).finally(() => inFlight.delete(key));
+    inFlight.set(key, pending);
+  }
+  return pending;
+}
+
 const server = createServer(async (req, res) => {
-  const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
+  let url;
+  try {
+    // Fixed base — only pathname/search are consumed, and a malformed Host
+    // header must not throw here: the handler is async, so an unhandled
+    // rejection would terminate the process (one crafted request = DoS).
+    url = new URL(req.url ?? "/", "http://localhost");
+  } catch {
+    sendJson(res, 400, { error: "bad request" });
+    return;
+  }
   if (req.method === "OPTIONS") {
     res.writeHead(204, CORS_HEADERS);
     res.end();
@@ -100,6 +136,13 @@ const server = createServer(async (req, res) => {
   }
   if (req.method !== "GET") {
     sendJson(res, 405, { error: "method not allowed" });
+    return;
+  }
+
+  // Self-contained liveness probe — no upstream call, so a health check never
+  // fails because of an upstream blip (which would trip host restarts).
+  if (url.pathname === "/health" || url.pathname === "/health/") {
+    sendJson(res, 200, { ok: true, uptime_s: Math.round(process.uptime()) });
     return;
   }
 
@@ -125,7 +168,7 @@ const server = createServer(async (req, res) => {
   }
 
   try {
-    const out = await fetchUpstream(route, pathWithQuery);
+    const out = await fetchOnce(key, route, pathWithQuery);
     cacheSet(key, { at: Date.now(), ...out });
     res.writeHead(out.status, {
       ...CORS_HEADERS,

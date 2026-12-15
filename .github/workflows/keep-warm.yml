@@ -1,0 +1,25 @@
+name: Keep quote proxy warm
+
+# Render's free web services spin down after 15 minutes idle, and the PWA's
+# 10s fetch timeout can't absorb a cold start. This pings the proxy every
+# 10 minutes to keep it hot. No-op when the repo variable VITE_PROXY_URL is
+# unset (before the proxy is deployed). Ping targets /okx — normal TLS and a
+# reliably reachable upstream, unlike the MOEX route.
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    if: vars.VITE_PROXY_URL != ''
+    steps:
+      - name: Ping proxy
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' -m 75 "${{ vars.VITE_PROXY_URL }}/okx/api/v5/market/ticker?instId=BTC-USDT" || echo 000)
+          echo "quote proxy responded: HTTP $code"
+          if [ "$code" = "000" ]; then
+            echo "::warning::proxy unreachable — it may be down or still cold-starting"
+          fi
