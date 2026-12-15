@@ -48,6 +48,8 @@ jobs:
           # build time. Dev-environment values — set in Settings → Environments → dev.
           VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
           VITE_GOOGLE_CLIENT_SECRET: ${{ secrets.VITE_GOOGLE_CLIENT_SECRET }}
+          # Quote proxy base URL (see /quote-proxy). Empty when unset → direct fetches.
+          VITE_PROXY_URL: ${{ vars.VITE_PROXY_URL }}
         run: npm run build
       - uses: actions/upload-pages-artifact@v3
         with:

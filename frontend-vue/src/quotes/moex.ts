@@ -1,13 +1,19 @@
 /**
- * MOEX ISS marketdata client — direct browser fetch, no proxy.
- * iss.moex.com echoes Access-Control-Allow-Origin for the Pages origin (verified
- * empirically), so the client-only app can call it straight from the browser.
+ * MOEX ISS marketdata client — direct browser fetch, or via the quote proxy
+ * when `VITE_PROXY_URL` is set. iss.moex.com's cert chain ends at the Russian
+ * Trusted Root CA, which browsers don't ship, so direct fetches fail TLS on
+ * untrusted devices (iPhone); the proxy (/quote-proxy) fetches server-side and
+ * returns the raw body, so parsing below is unchanged. When no proxy is
+ * configured, direct fetch works on devices that trust the chain (MOEX echoes
+ * Access-Control-Allow-Origin for the Pages origin — verified empirically).
  *
  * Uses the TQBR board marketdata endpoint filtered by `securities=` — one batched
  * request per chunk returns SECID/LAST/LCLOSEPRICE. Quote = last close
  * (LCLOSEPRICE), falling back to LAST for instruments whose close is unavailable.
  * No history, no date windows — current quotes only (plan rev. 4).
  */
+
+import { hasQuoteProxy, proxyUrl } from "./proxy";
 
 const BASE = "https://iss.moex.com/iss";
 const TIMEOUT_MS = 10_000;
@@ -71,10 +77,13 @@ export function moexChunkCount(tickerCount: number): number {
 export async function fetchMoexChunk(
   tickers: readonly string[],
 ): Promise<{ quotes: MoexQuote[]; error: string | null }> {
-  const url =
-    `${BASE}/engines/stock/markets/shares/boards/TQBR/securities.json` +
+  const path =
+    `/engines/stock/markets/shares/boards/TQBR/securities.json` +
     `?iss.only=marketdata&marketdata.columns=SECID,LAST,LCLOSEPRICE` +
     `&securities=${encodeURIComponent(tickers.join(","))}`;
+  // Proxy first when configured: direct attempts fail TLS on untrusted
+  // devices, so there is nothing to gain from trying them first.
+  const url = hasQuoteProxy() ? proxyUrl("moex", path) : `${BASE}${path}`;
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
