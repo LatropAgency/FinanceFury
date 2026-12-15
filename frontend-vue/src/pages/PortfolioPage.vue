@@ -1,0 +1,393 @@
+<script setup lang="ts">
+/** Tab 2 — Portfolio: broker chips, summary card, allocation pie, positions with detail sheet. */
+import { computed, ref } from "vue";
+import { useI18n } from "vue-i18n";
+import { Button, Navbar, Searchbar, Sheet } from "konsta/vue";
+import FilterChip from "@/components/FilterChip.vue";
+import VChart from "vue-echarts";
+import "@/charts/echarts";
+import type { PositionOut } from "@core/domain/portfolio";
+import { usePortfolioStore } from "@/stores/portfolio";
+import { useDataStore } from "@/stores/data";
+import { usePricesStore } from "@/stores/prices";
+import { useUiStore } from "@/stores/ui";
+import { formatAmount, formatMoney, moneyDecimal } from "@/format/money";
+import { formatDate, todayIso } from "@/utils/dates";
+import AsOfBar from "@/components/AsOfBar.vue";
+import EmptyState from "@/components/EmptyState.vue";
+
+const { t } = useI18n();
+const portfolio = usePortfolioStore();
+const data = useDataStore();
+const prices = usePricesStore();
+const ui = useUiStore();
+
+const search = ref("");
+const detailPos = ref<PositionOut | null>(null);
+const detailOpen = ref(false);
+
+// --- broker chips -------------------------------------------------------------
+const brokerChips = computed(() =>
+  portfolio.brokers.map((b) => ({ id: b.id, name: b.name })),
+);
+
+// --- allocation pie (market value by ticker) -------------------------------------
+const pieOption = computed(() => {
+  const items = portfolio.positions
+    .filter((p) => p.market_value !== null && moneyDecimal(p.market_value).gt(0))
+    .map((p) => ({ name: p.ticker, value: Number(p.market_value) }))
+    .sort((a, b) => b.value - a.value);
+  return {
+    tooltip: {
+      trigger: "item",
+      valueFormatter: (v: number) =>
+        formatMoney(String(v), ui.displayCurrency, ui.localeTag),
+    },
+    legend: { bottom: 0, type: "scroll" },
+    series: [
+      {
+        type: "pie",
+        radius: ["45%", "68%"],
+        center: ["50%", "42%"],
+        label: { show: false },
+        data: items,
+      },
+    ],
+  };
+});
+
+const hasPie = computed(() => pieOption.value.series[0]!.data.length > 0);
+
+// --- positions list with search ---------------------------------------------------
+const filteredPositions = computed(() => {
+  const q = search.value.trim().toLowerCase();
+  const list = portfolio.positions;
+  if (!q) return list;
+  return list.filter((p) =>
+    p.ticker.toLowerCase().includes(q) ||
+    (p.name ?? "").toLowerCase().includes(q) ||
+    (p.isin ?? "").toLowerCase().includes(q),
+  );
+});
+
+const summaryCurrency = computed(() => portfolio.perBroker[0]?.currency ?? ui.displayCurrency);
+
+const unrealizedPct = computed<string | null>(() => {
+  const cost = moneyDecimal(portfolio.totals.remaining_cost);
+  if (cost.isZero()) return null;
+  return moneyDecimal(portfolio.totals.unrealized).div(cost).mul(100).toFixed(1);
+});
+
+function pctClass(value: string | null): string {
+  if (value === null) return "text-gray-400";
+  return moneyDecimal(value).gte(0)
+    ? "text-green-600 dark:text-green-400"
+    : "text-red-600 dark:text-red-400";
+}
+
+// --- detail sheet: manual price override ------------------------------------------
+const overridePrice = ref("");
+const overrideDate = ref(todayIso());
+
+function openDetail(pos: PositionOut): void {
+  detailPos.value = pos;
+  overridePrice.value = pos.price ?? "";
+  overrideDate.value = ui.asOf;
+  detailOpen.value = true;
+}
+
+async function saveOverride(): Promise<void> {
+  const pos = detailPos.value;
+  if (!pos || overridePrice.value === "" || overrideDate.value === "") return;
+  const inst = data.instrumentByTicker.get(pos.ticker.toUpperCase());
+  if (!inst) return;
+  await prices.setManualPrice(inst.id, overrideDate.value, overridePrice.value.trim());
+  detailOpen.value = false;
+}
+
+function weightText(pos: PositionOut): string | null {
+  if (pos.weight === null) return null;
+  return `${formatAmount(moneyDecimal(pos.weight).mul(100).toFixed(1), ui.localeTag)}%`;
+}
+</script>
+
+<template>
+  <Navbar :title="t('tabs.portfolio')" />
+  <AsOfBar />
+
+  <div v-if="data.brokerAccounts.length === 0" class="pt-8">
+    <EmptyState />
+  </div>
+
+  <main v-else class="space-y-4 px-4 pb-8 pt-3">
+    <!-- Broker chips -->
+    <div class="-mx-1 flex gap-2 overflow-x-auto px-1 py-1">
+      <FilterChip
+        :active="portfolio.activeBrokerId === null"
+        @click="portfolio.setBroker(null)"
+      >
+        {{ t("portfolio.allBrokers") }}
+      </FilterChip>
+      <FilterChip
+        v-for="b in brokerChips"
+        :key="b.id"
+        :active="portfolio.activeBrokerId === b.id"
+        @click="portfolio.setBroker(b.id)"
+      >
+        {{ b.name }}
+      </FilterChip>
+    </div>
+
+    <!-- Summary card -->
+    <section class="rounded-2xl bg-white p-4 shadow-sm dark:bg-gray-900">
+      <div class="text-xs text-gray-500 dark:text-gray-400">
+        {{ t("portfolio.equity") }}
+      </div>
+      <div class="mt-1 text-2xl font-semibold tabular-nums text-gray-900 dark:text-gray-100">
+        {{ formatMoney(portfolio.totals.equity, summaryCurrency, ui.localeTag) }}
+      </div>
+      <dl class="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+        <div class="flex justify-between gap-2">
+          <dt class="text-gray-500 dark:text-gray-400">{{ t("portfolio.cash") }}</dt>
+          <dd class="tabular-nums text-gray-900 dark:text-gray-100">
+            {{ formatMoney(portfolio.totals.cash, summaryCurrency, ui.localeTag) }}
+          </dd>
+        </div>
+        <div class="flex justify-between gap-2">
+          <dt class="text-gray-500 dark:text-gray-400">{{ t("portfolio.marketValue") }}</dt>
+          <dd class="tabular-nums text-gray-900 dark:text-gray-100">
+            {{ formatMoney(portfolio.totals.market_value, summaryCurrency, ui.localeTag) }}
+          </dd>
+        </div>
+        <div class="flex justify-between gap-2">
+          <dt class="text-gray-500 dark:text-gray-400">{{ t("portfolio.unrealized") }}</dt>
+          <dd class="tabular-nums" :class="pctClass(unrealizedPct)">
+            {{ formatMoney(portfolio.totals.unrealized, summaryCurrency, ui.localeTag) }}
+            <span v-if="unrealizedPct !== null">
+              ({{ moneyDecimal(unrealizedPct).gte(0) ? "+" : "" }}{{ formatAmount(unrealizedPct, ui.localeTag) }}%)
+            </span>
+          </dd>
+        </div>
+        <div class="flex justify-between gap-2">
+          <dt class="text-gray-500 dark:text-gray-400">{{ t("portfolio.realized") }}</dt>
+          <dd class="tabular-nums" :class="pctClass(portfolio.totals.realized)">
+            {{ formatMoney(portfolio.totals.realized, summaryCurrency, ui.localeTag) }}
+          </dd>
+        </div>
+        <div v-if="portfolio.xirr !== null" class="flex justify-between gap-2">
+          <dt class="text-gray-500 dark:text-gray-400">XIRR</dt>
+          <dd class="tabular-nums" :class="pctClass(String(portfolio.xirr * 100))">
+            {{ formatAmount((portfolio.xirr * 100).toFixed(1), ui.localeTag) }}%
+          </dd>
+        </div>
+        <div class="flex justify-between gap-2">
+          <dt class="text-gray-500 dark:text-gray-400">{{ t("portfolio.dividends") }}</dt>
+          <dd class="tabular-nums text-gray-900 dark:text-gray-100">
+            {{ formatMoney(portfolio.totals.dividends, summaryCurrency, ui.localeTag) }}
+          </dd>
+        </div>
+      </dl>
+      <p
+        v-if="portfolio.totals.missing_prices.length > 0"
+        class="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+      >
+        {{ t("portfolio.missingPrices", { tickers: portfolio.totals.missing_prices.join(", ") }) }}
+      </p>
+
+      <!-- Quote refresh (MOEX/OKX direct fetch, plan P5) -->
+      <div v-if="prices.quoteTargets.length > 0" class="mt-3 flex items-center gap-2">
+        <Button
+          v-if="prices.quoteStatus !== 'running'"
+          small
+          outlined
+          rounded
+          @click="prices.refreshQuotes()"
+        >
+          {{ t("portfolio.refreshPrices") }}
+        </Button>
+        <span
+          v-else-if="prices.quoteProgress"
+          class="text-xs text-gray-500 dark:text-gray-400"
+        >
+          {{
+            t("portfolio.refreshing", {
+              done: prices.quoteProgress.done,
+              total: prices.quoteProgress.total,
+            })
+          }}
+        </span>
+      </div>
+      <p
+        v-if="prices.quoteResult && prices.quoteResult.fetched > 0 && prices.quoteResult.errors.length === 0"
+        class="mt-2 text-xs text-emerald-600 dark:text-emerald-400"
+      >
+        {{ t("portfolio.refreshDone", { count: prices.quoteResult.fetched }) }}
+      </p>
+      <p
+        v-if="prices.quoteResult && prices.quoteResult.errors.length > 0"
+        class="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+      >
+        {{ t("portfolio.refreshErrors", { errors: prices.quoteResult.errors.join("; ") }) }}
+      </p>
+    </section>
+
+    <!-- Allocation pie -->
+    <section
+      v-if="hasPie"
+      class="rounded-2xl bg-white p-3 shadow-sm dark:bg-gray-900"
+    >
+      <div class="px-1 pb-1 text-xs font-medium text-gray-500 dark:text-gray-400">
+        {{ t("portfolio.allocation") }}
+      </div>
+      <VChart :option="pieOption" autoresize class="h-52 w-full" />
+    </section>
+
+    <!-- Positions -->
+    <section v-if="portfolio.positions.length > 0" class="space-y-2">
+      <Searchbar rounded :value="search" :placeholder="t('portfolio.searchPositions')" @input="search = ($event.target as HTMLInputElement).value" />
+      <div class="overflow-hidden rounded-2xl bg-white shadow-sm dark:bg-gray-900">
+        <ul class="divide-y divide-gray-100 dark:divide-gray-800">
+          <li
+            v-for="pos in filteredPositions"
+            :key="pos.ticker"
+            class="flex cursor-pointer items-center justify-between gap-3 px-4 py-2.5"
+            @click="openDetail(pos)"
+          >
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="text-sm font-medium text-gray-900 dark:text-gray-100">
+                  {{ pos.ticker }}
+                </span>
+                <span
+                  v-if="pos.missing_price"
+                  class="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+                >
+                  {{ t("portfolio.noPrice") }}
+                </span>
+              </div>
+              <div class="truncate text-xs text-gray-500 dark:text-gray-400">
+                {{ formatAmount(pos.quantity, ui.localeTag) }} ×
+                {{ pos.price !== null ? formatMoney(pos.price, summaryCurrency, ui.localeTag) : "—" }}
+                <span v-if="weightText(pos)"> · {{ weightText(pos) }}</span>
+              </div>
+            </div>
+            <div class="shrink-0 text-right">
+              <div class="text-sm tabular-nums text-gray-900 dark:text-gray-100">
+                {{ pos.market_value !== null ? formatMoney(pos.market_value, summaryCurrency, ui.localeTag) : "—" }}
+              </div>
+              <div
+                v-if="pos.unrealized !== null"
+                class="text-xs tabular-nums"
+                :class="pctClass(pos.unrealized)"
+              >
+                {{ formatMoney(pos.unrealized, summaryCurrency, ui.localeTag) }}
+              </div>
+            </div>
+          </li>
+        </ul>
+        <p
+          v-if="filteredPositions.length === 0"
+          class="px-4 py-3 text-center text-xs text-gray-400"
+        >
+          {{ t("portfolio.noSearchResults") }}
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <!-- Position detail + manual price override -->
+  <Sheet :opened="detailOpen" @backdropclick="detailOpen = false">
+    <div v-if="detailPos" class="max-h-[85dvh] overflow-y-auto p-4">
+      <div class="flex items-baseline gap-2">
+        <h2 class="text-base font-semibold text-gray-900 dark:text-gray-100">
+          {{ detailPos.ticker }}
+        </h2>
+        <span class="truncate text-xs text-gray-500 dark:text-gray-400">
+          {{ detailPos.name ?? "" }}
+        </span>
+      </div>
+      <dl class="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+        <div class="flex justify-between gap-2">
+          <dt class="text-gray-500 dark:text-gray-400">{{ t("portfolio.quantity") }}</dt>
+          <dd class="tabular-nums text-gray-900 dark:text-gray-100">
+            {{ formatAmount(detailPos.quantity, ui.localeTag) }}
+          </dd>
+        </div>
+        <div class="flex justify-between gap-2">
+          <dt class="text-gray-500 dark:text-gray-400">{{ t("portfolio.avgPrice") }}</dt>
+          <dd class="tabular-nums text-gray-900 dark:text-gray-100">
+            {{ formatMoney(detailPos.average_price, summaryCurrency, ui.localeTag) }}
+          </dd>
+        </div>
+        <div class="flex justify-between gap-2">
+          <dt class="text-gray-500 dark:text-gray-400">{{ t("portfolio.cost") }}</dt>
+          <dd class="tabular-nums text-gray-900 dark:text-gray-100">
+            {{ formatMoney(detailPos.cost, summaryCurrency, ui.localeTag) }}
+          </dd>
+        </div>
+        <div class="flex justify-between gap-2">
+          <dt class="text-gray-500 dark:text-gray-400">{{ t("portfolio.marketValue") }}</dt>
+          <dd class="tabular-nums text-gray-900 dark:text-gray-100">
+            {{ detailPos.market_value !== null ? formatMoney(detailPos.market_value, summaryCurrency, ui.localeTag) : "—" }}
+          </dd>
+        </div>
+        <div class="flex justify-between gap-2">
+          <dt class="text-gray-500 dark:text-gray-400">{{ t("portfolio.unrealized") }}</dt>
+          <dd class="tabular-nums" :class="pctClass(detailPos.unrealized)">
+            {{ detailPos.unrealized !== null ? formatMoney(detailPos.unrealized, summaryCurrency, ui.localeTag) : "—" }}
+          </dd>
+        </div>
+        <div class="flex justify-between gap-2">
+          <dt class="text-gray-500 dark:text-gray-400">{{ t("portfolio.realized") }}</dt>
+          <dd class="tabular-nums text-gray-900 dark:text-gray-100">
+            {{ formatMoney(detailPos.realized, summaryCurrency, ui.localeTag) }}
+          </dd>
+        </div>
+        <div class="flex justify-between gap-2">
+          <dt class="text-gray-500 dark:text-gray-400">{{ t("portfolio.dividends") }}</dt>
+          <dd class="tabular-nums text-gray-900 dark:text-gray-100">
+            {{ formatMoney(detailPos.dividends, summaryCurrency, ui.localeTag) }}
+          </dd>
+        </div>
+      </dl>
+
+      <div class="mt-4 rounded-xl bg-gray-50 p-3 dark:bg-gray-800/60">
+        <div class="text-xs font-medium text-gray-500 dark:text-gray-400">
+          {{ t("portfolio.manualPrice") }}
+        </div>
+        <p v-if="detailPos.price_date" class="mt-1 text-xs text-gray-400">
+          {{ t("portfolio.lastPriceDate", { date: formatDate(detailPos.price_date, ui.localeTag) }) }}
+        </p>
+        <div class="mt-2 flex items-end gap-2">
+          <label class="flex flex-1 flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
+            {{ t("portfolio.overridePrice") }}
+            <input
+              v-model="overridePrice"
+              type="text"
+              inputmode="decimal"
+              class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+            />
+          </label>
+          <label class="flex flex-1 flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
+            {{ t("portfolio.overrideDate") }}
+            <input
+              v-model="overrideDate"
+              type="date"
+              class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+            />
+          </label>
+        </div>
+        <Button
+          small
+          filled
+          rounded
+          class="mt-3"
+          :disabled="overridePrice === ''"
+          @click="saveOverride"
+        >
+          {{ t("common.save") }}
+        </Button>
+      </div>
+    </div>
+  </Sheet>
+</template>

@@ -1,0 +1,39 @@
+@import "tailwindcss";
+@import "konsta/theme.css";
+
+/* Konsta builds component class strings inside node_modules (skipped by
+   Tailwind's automatic detection), so utilities like top-full,
+   -translate-y-full, safe-areas and md-surface colors are never emitted.
+   Register the package explicitly to generate them. */
+@source "../node_modules/konsta";
+
+/* Manual dark-mode toggle support (Tailwind v4 default is media-only). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Desktop web: centered app column (plan IA). Mobile: full width. */
+#app {
+  min-height: 100dvh;
+}
+
+@media (min-width: 768px) {
+  #app {
+    max-width: 480px;
+    margin: 0 auto;
+    box-shadow: 0 0 40px rgb(0 0 0 / 0.12);
+  }
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial,
+    sans-serif; /* system font stack (plan decision) */
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%; /* no orientation-change font scaling */
+}
+
+/* App-like taps: no double-tap zoom, no 300ms click delay. */
+button,
+a,
+input,
+label {
+  touch-action: manipulation;
+}

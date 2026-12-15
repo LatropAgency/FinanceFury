@@ -3,6 +3,7 @@ import { useEffect, useMemo } from "react";
 import { useSelector } from "react-redux";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
+import { BootGate } from "./app/BootGate";
 import { AppLayout } from "./components/AppLayout";
 import { CapitalPage } from "./pages/CapitalPage";
 import { DashboardPage } from "./pages/DashboardPage";
@@ -62,6 +63,7 @@ export const App = () => {
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
+      <BootGate>
       <BrowserRouter>
         <Routes>
           <Route element={<AppLayout />}>
@@ -82,6 +84,7 @@ export const App = () => {
           </Route>
         </Routes>
       </BrowserRouter>
+      </BootGate>
     </ThemeProvider>
   );
 };

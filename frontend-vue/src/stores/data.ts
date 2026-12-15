@@ -1,0 +1,368 @@
+/**
+ * Record store — the client-side replacement for the React app's RTK slices
+ * that fetched from the backend API. Owns the full ReadData in memory (Dexie
+ * is the durable store) and exposes CRUD actions that write through and
+ * reload the affected table. All domain builders (capital/portfolio/ledger)
+ * are pure over `readData`, so the page stores derive reactively from here.
+ *
+ * Money invariant: quantity/price/amount/haircut_pct/rub_per_unit/face_value
+ * are decimal STRINGS (see @core/db/records.ts).
+ */
+import { defineStore } from "pinia";
+import { computed, ref } from "vue";
+import { db } from "@core/db/schema";
+import type { ReadData } from "@core/domain/readData";
+import type {
+  AccountKind,
+  AccountRecord,
+  BalanceSnapshotRecord,
+  FxRateRecord,
+  ImportBatchRecord,
+  InstrumentRecord,
+  OperationRecord,
+  OperationType,
+  PriceRecord,
+} from "@core/db/records";
+import { newId, nowIso } from "@/utils/time";
+
+export interface AccountInput {
+  name: string;
+  kind: AccountKind;
+  currency: string;
+  include_in_capital?: boolean;
+  haircut_pct?: string;
+  note?: string | null;
+  formula?: string | null;
+  parent_id?: string | null;
+}
+
+export interface OperationInput {
+  account_id: string;
+  op_date: string;
+  op_time?: string | null;
+  type: OperationType;
+  /** Ticker resolved/created via ensureInstrument; ignored for cash-flow types. */
+  ticker?: string | null;
+  quantity?: string | null;
+  price?: string | null;
+  amount: string;
+  currency: string;
+  dividend_gross?: string | null;
+  tax?: string | null;
+  comment?: string | null;
+}
+
+export const useDataStore = defineStore("data", () => {
+  const accounts = ref<AccountRecord[]>([]);
+  const instruments = ref<InstrumentRecord[]>([]);
+  const operations = ref<OperationRecord[]>([]);
+  const importBatches = ref<ImportBatchRecord[]>([]);
+  const prices = ref<PriceRecord[]>([]);
+  const fxRates = ref<FxRateRecord[]>([]);
+  const balanceSnapshots = ref<BalanceSnapshotRecord[]>([]);
+  const loaded = ref(false);
+  const loading = ref(false);
+
+  /** Single source for the pure domain builders (@core/domain/*). */
+  const readData = computed<ReadData>(() => ({
+    accounts: accounts.value,
+    instruments: instruments.value,
+    operations: operations.value,
+    prices: prices.value,
+    fxRates: fxRates.value,
+    balances: balanceSnapshots.value,
+  }));
+
+  async function loadAll(): Promise<void> {
+    loading.value = true;
+    try {
+      const [a, i, o, b, p, f, s] = await Promise.all([
+        db.accounts.toArray(),
+        db.instruments.toArray(),
+        db.operations.toArray(),
+        db.import_batches.toArray(),
+        db.prices.toArray(),
+        db.fx_rates.toArray(),
+        db.balance_snapshots.toArray(),
+      ]);
+      accounts.value = a;
+      instruments.value = i;
+      operations.value = o;
+      importBatches.value = b;
+      prices.value = p;
+      fxRates.value = f;
+      balanceSnapshots.value = s;
+      loaded.value = true;
+    } finally {
+      loading.value = false;
+    }
+  }
+
+  // --- per-table reloads (after targeted writes) ---------------------------
+  async function reloadAccounts(): Promise<void> {
+    accounts.value = await db.accounts.toArray();
+  }
+  async function reloadInstruments(): Promise<void> {
+    instruments.value = await db.instruments.toArray();
+  }
+  async function reloadOperations(): Promise<void> {
+    operations.value = await db.operations.toArray();
+  }
+  async function reloadImportBatches(): Promise<void> {
+    importBatches.value = await db.import_batches.toArray();
+  }
+  async function reloadPrices(): Promise<void> {
+    prices.value = await db.prices.toArray();
+  }
+  async function reloadFxRates(): Promise<void> {
+    fxRates.value = await db.fx_rates.toArray();
+  }
+  async function reloadBalanceSnapshots(): Promise<void> {
+    balanceSnapshots.value = await db.balance_snapshots.toArray();
+  }
+
+  // --- derived lookups ------------------------------------------------------
+  const accountById = computed(
+    () => new Map(accounts.value.map((a) => [a.id, a] as const)),
+  );
+  /** Account ids that have at least one child (React's server-derived is_group). */
+  const groupAccountIds = computed(() => {
+    const set = new Set<string>();
+    for (const a of accounts.value) {
+      if (a.parent_id) set.add(a.parent_id);
+    }
+    return set;
+  });
+  /** Leaf brokers — React AppLayout filter `kind === "broker" && !is_group`. */
+  const brokerAccounts = computed(() =>
+    accounts.value.filter(
+      (a) => a.kind === "broker" && !groupAccountIds.value.has(a.id),
+    ),
+  );
+  const instrumentByTicker = computed(
+    () => new Map(instruments.value.map((i) => [i.ticker.toUpperCase(), i] as const)),
+  );
+
+  /** Parent-chain ids for an account, nearest first (for broker-scoped filters). */
+  function ancestorIds(accountId: string): string[] {
+    const chain: string[] = [];
+    let current = accountById.value.get(accountId);
+    while (current?.parent_id) {
+      chain.push(current.parent_id);
+      current = accountById.value.get(current.parent_id);
+    }
+    return chain;
+  }
+
+  // --- account CRUD ---------------------------------------------------------
+  async function upsertAccount(rec: AccountRecord): Promise<void> {
+    await db.accounts.put(rec);
+    await reloadAccounts();
+  }
+
+  async function createAccount(input: AccountInput): Promise<AccountRecord> {
+    const now = nowIso();
+    const rec: AccountRecord = {
+      id: newId(),
+      name: input.name.trim(),
+      kind: input.kind,
+      currency: input.currency.trim().toUpperCase() || "RUB",
+      include_in_capital: input.include_in_capital ?? true,
+      haircut_pct: input.haircut_pct ?? "0",
+      note: input.note ?? null,
+      formula: input.formula ?? null,
+      parent_id: input.parent_id ?? null,
+      created_at: now,
+      local_updated_at: now,
+    };
+    await upsertAccount(rec);
+    return rec;
+  }
+
+  /** Delete a leaf account and cascade its operations/balances/batches. */
+  async function deleteAccount(accountId: string): Promise<void> {
+    if (groupAccountIds.value.has(accountId)) {
+      throw new Error("Account has child accounts; delete children first");
+    }
+    await db.transaction(
+      "rw",
+      [db.accounts, db.operations, db.balance_snapshots, db.import_batches],
+      async () => {
+        await db.operations.where("account_id").equals(accountId).delete();
+        await db.balance_snapshots.where("account_id").equals(accountId).delete();
+        await db.import_batches.where("account_id").equals(accountId).delete();
+        await db.accounts.delete(accountId);
+      },
+    );
+    await Promise.all([
+      reloadAccounts(),
+      reloadOperations(),
+      reloadBalanceSnapshots(),
+      reloadImportBatches(),
+    ]);
+  }
+
+  // --- instrument helpers ----------------------------------------------------
+  /** Find-or-create a minimal instrument row by ticker (case-insensitive). */
+  async function ensureInstrument(
+    ticker: string | null | undefined,
+    currency = "RUB",
+  ): Promise<InstrumentRecord | null> {
+    const code = ticker?.trim().toUpperCase();
+    if (!code) return null;
+    const existing = instrumentByTicker.value.get(code);
+    if (existing) return existing;
+    const now = nowIso();
+    const rec: InstrumentRecord = {
+      id: newId(),
+      ticker: code,
+      name: null,
+      short_name: null,
+      lat_name: null,
+      issue_name: null,
+      isin: null,
+      reg_number: null,
+      type_name: null,
+      sec_type: null,
+      face_value: null,
+      list_level: null,
+      mic: null,
+      sector: null,
+      currency,
+      aliases: [],
+      moex_updated_at: null,
+      created_at: now,
+      local_updated_at: now,
+    };
+    await db.instruments.put(rec);
+    await reloadInstruments();
+    return rec;
+  }
+
+  // --- operation CRUD --------------------------------------------------------
+  async function createOperation(input: OperationInput): Promise<OperationRecord> {
+    const instrument = await ensureInstrument(input.ticker, input.currency);
+    const now = nowIso();
+    // seq keeps same-day ordering stable within an account.
+    const seq = operations.value
+      .filter((o) => o.account_id === input.account_id && o.op_date === input.op_date)
+      .reduce((max, o) => Math.max(max, o.seq), 0) + 1;
+    const rec: OperationRecord = {
+      id: newId(),
+      account_id: input.account_id,
+      op_date: input.op_date,
+      op_time: input.op_time ?? null,
+      seq,
+      type: input.type,
+      instrument_id: instrument?.id ?? null,
+      quantity: input.quantity ?? null,
+      price: input.price ?? null,
+      amount: input.amount,
+      currency: input.currency,
+      dividend_gross: input.dividend_gross ?? null,
+      tax: input.tax ?? null,
+      comment: input.comment ?? null,
+      source: "manual",
+      source_hash: null,
+      import_batch_id: null,
+      created_at: now,
+      local_updated_at: now,
+    };
+    await db.operations.put(rec);
+    await reloadOperations();
+    return rec;
+  }
+
+  async function updateOperation(
+    id: string,
+    patch: Partial<Omit<OperationRecord, "id" | "created_at">>,
+  ): Promise<void> {
+    const existing = operations.value.find((o) => o.id === id);
+    if (!existing) throw new Error(`Operation ${id} not found`);
+    const updated: OperationRecord = {
+      ...existing,
+      ...patch,
+      id: existing.id,
+      created_at: existing.created_at,
+      local_updated_at: nowIso(),
+    };
+    await db.operations.put(updated);
+    await reloadOperations();
+  }
+
+  async function deleteOperation(id: string): Promise<void> {
+    await db.operations.delete(id);
+    await reloadOperations();
+  }
+
+  /** Bulk upsert (Finam/balances import path, P4b). */
+  async function upsertOperations(recs: readonly OperationRecord[]): Promise<void> {
+    if (recs.length === 0) return;
+    await db.operations.bulkPut(recs as OperationRecord[]);
+    await reloadOperations();
+  }
+
+  // --- quotes / fx / balances --------------------------------------------------
+  async function upsertPrices(recs: readonly PriceRecord[]): Promise<void> {
+    if (recs.length === 0) return;
+    await db.prices.bulkPut(recs as PriceRecord[]);
+    await reloadPrices();
+  }
+
+  async function upsertFxRates(recs: readonly FxRateRecord[]): Promise<void> {
+    if (recs.length === 0) return;
+    await db.fx_rates.bulkPut(recs as FxRateRecord[]);
+    await reloadFxRates();
+  }
+
+  async function deleteFxRate(id: string): Promise<void> {
+    await db.fx_rates.delete(id);
+    await reloadFxRates();
+  }
+
+  async function upsertBalanceSnapshots(recs: readonly BalanceSnapshotRecord[]): Promise<void> {
+    if (recs.length === 0) return;
+    await db.balance_snapshots.bulkPut(recs as BalanceSnapshotRecord[]);
+    await reloadBalanceSnapshots();
+  }
+
+  async function upsertImportBatch(rec: ImportBatchRecord): Promise<void> {
+    await db.import_batches.put(rec);
+    await reloadImportBatches();
+  }
+
+  return {
+    // state
+    accounts,
+    instruments,
+    operations,
+    importBatches,
+    prices,
+    fxRates,
+    balanceSnapshots,
+    loaded,
+    loading,
+    readData,
+    // derived
+    accountById,
+    groupAccountIds,
+    brokerAccounts,
+    instrumentByTicker,
+    ancestorIds,
+    // actions
+    loadAll,
+    upsertAccount,
+    createAccount,
+    deleteAccount,
+    ensureInstrument,
+    createOperation,
+    updateOperation,
+    deleteOperation,
+    upsertOperations,
+    upsertPrices,
+    upsertFxRates,
+    deleteFxRate,
+    upsertBalanceSnapshots,
+    upsertImportBatch,
+  };
+});
