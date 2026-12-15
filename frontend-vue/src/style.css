@@ -259,6 +259,116 @@ body {
   transform: scale(0.92);
 }
 
+/* ---- Brand theme colors --------------------------------------------------- */
+
+/* konsta's colors plugin resolves md surfaces to a dull slate default; pin
+   the iOS system palette so buttons, segments, chips and tabbar share one
+   brand color. These are konsta's documented override hooks. */
+:root {
+  --k-color-primary: #007aff;
+  --k-color-md-light-primary: #007aff;
+  --k-color-md-light-on-primary: #ffffff;
+  --k-color-md-dark-primary: #0a84ff;
+  --k-color-md-dark-on-primary: #ffffff;
+}
+
+/* ---- Controls -------------------------------------------------------------- */
+
+/* Filled buttons: brand gradient + lift instead of the flat md fill. */
+button[filled] {
+  background: linear-gradient(145deg, #0a84ff, #5e5ce6);
+  box-shadow:
+    0 6px 16px -6px rgb(10 132 255 / 0.45),
+    inset 0 1px 0 rgb(255 255 255 / 0.25);
+  transition:
+    transform 150ms ease,
+    box-shadow 200ms ease,
+    filter 150ms ease;
+}
+button[filled]:active {
+  transform: scale(0.97);
+  filter: brightness(0.92);
+}
+button[filled][disabled] {
+  filter: saturate(0.35);
+  opacity: 0.55;
+  box-shadow: none;
+}
+
+/* Destructive filled buttons: konsta Button has no `color` prop, so the
+   `color="red"` attribute falls through to the DOM and acts as our hook. */
+button[filled][color="red"] {
+  background: linear-gradient(145deg, #ff453a, #d70015);
+  box-shadow:
+    0 6px 16px -6px rgb(255 69 58 / 0.45),
+    inset 0 1px 0 rgb(255 255 255 / 0.25);
+}
+
+/* Press feedback for non-filled konsta buttons (filled ones animate above).
+   konsta consumes the `outline` prop, so no DOM attribute remains to hook —
+   key off konsta's stable root class instead. */
+.k-button:not([filled]) {
+  transition:
+    transform 120ms ease,
+    background-color 150ms ease,
+    color 150ms ease,
+    border-color 150ms ease;
+}
+.k-button:not([filled]):active {
+  transform: scale(0.98);
+}
+
+/* Destructive outline buttons: konsta has no red variant, and it consumes the
+   `outline` prop (no DOM attribute), so hook the fall-through `color="red"`. */
+button[color="red"]:not([filled]) {
+  color: #ff3b30;
+  border-color: #ff3b30;
+}
+button[color="red"]:not([filled]):active {
+  background-color: rgb(255 59 48 / 0.08);
+}
+
+/* konsta's iOS toggle ships without an off-state track (transparent), so the
+   knob floats invisibly. Give it the system gray track + iOS green when on. */
+.k-toggle {
+  background: #e4e4e8;
+}
+.dark .k-toggle {
+  background: #393e48;
+}
+.k-toggle:has(input:checked) {
+  background: #34c759;
+}
+
+/* Searchbar: crisp bordered field instead of konsta's glass tint. */
+.k-searchbar > div {
+  background: #fff;
+  border: 1px solid rgb(15 23 42 / 0.08);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.04);
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+.k-searchbar > div:focus-within {
+  border-color: rgb(0 122 255 / 0.5);
+  box-shadow: 0 0 0 3px rgb(0 122 255 / 0.12);
+}
+.dark .k-searchbar > div {
+  background: #1c2431;
+  border-color: rgb(255 255 255 / 0.09);
+  box-shadow: none;
+}
+
+/* Native selects: custom chevron + pointer cursor, keeps the inputClass skin. */
+select {
+  appearance: none;
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%236b7280' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-position: right 10px center;
+  background-repeat: no-repeat;
+  padding-right: 28px;
+  cursor: pointer;
+}
+
 /* Respect OS-level motion preference: konsta sheets/ripples included. */
 @media (prefers-reduced-motion: reduce) {
   *,

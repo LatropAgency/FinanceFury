@@ -212,7 +212,7 @@ function weightText(pos: PositionOut): string | null {
           <Button
             v-if="prices.quoteStatus !== 'running'"
             small
-            outlined
+            outline
             rounded
             @click="prices.refreshQuotes()"
           >

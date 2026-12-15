@@ -37,7 +37,7 @@ const showTabbar = computed(() => route.name !== "not-found");
               </Transition>
             </router-view>
           </main>
-          <Tabbar v-if="showTabbar" icons labels class="sticky bottom-0 z-40">
+          <Tabbar v-if="showTabbar" icons labels class="sticky bottom-0 z-40 pb-safe">
             <TabbarLink
               v-for="tab in TABS"
               :key="tab.name"

@@ -242,9 +242,11 @@ function incomeLabel(key: string): string {
               {{ acc.name }}
             </FilterChip>
           </div>
-          <Button small filled rounded @click="openImporter">
-            {{ t("ops.importFinam") }}
-          </Button>
+          <div class="shrink-0">
+            <Button small filled rounded @click="openImporter">
+              {{ t("ops.importFinam") }}
+            </Button>
+          </div>
         </div>
 
         <Searchbar

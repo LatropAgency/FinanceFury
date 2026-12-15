@@ -348,10 +348,10 @@ function signOut(): void {
         </div>
 
         <div class="mt-3 flex flex-wrap gap-2">
-          <Button small outlined rounded @click="exportBalances">
+          <Button small outline rounded @click="exportBalances">
             {{ t("settings.exportBalances") }}
           </Button>
-          <Button small outlined rounded @click="downloadBalanceTemplate">
+          <Button small outline rounded @click="downloadBalanceTemplate">
             {{ t("settings.balancesTemplate") }}
           </Button>
         </div>
@@ -403,7 +403,7 @@ function signOut(): void {
             <span class="text-sm text-gray-900 dark:text-gray-100">
               {{ rate.currency }} · {{ rate.date }} · {{ rate.rub_per_unit }} ₽
             </span>
-            <Button small outlined rounded color="red" @click="prices.deleteFxRate(rate.id)">
+            <Button small outline rounded color="red" @click="prices.deleteFxRate(rate.id)">
               {{ t("common.delete") }}
             </Button>
           </li>
@@ -419,49 +419,55 @@ function signOut(): void {
           <div class="divide-y divide-gray-100 dark:divide-gray-800">
             <div class="px-4 py-3">
               <div class="w-full">
-                <div class="flex items-center justify-between gap-2">
-                  <div>
-                    <div class="text-sm text-gray-900 dark:text-gray-100">{{ t("settings.drive") }}</div>
-                    <div class="text-xs text-gray-500 dark:text-gray-400">
+                <div class="flex items-center justify-between gap-3">
+                  <div class="min-w-0">
+                    <div class="truncate text-sm text-gray-900 dark:text-gray-100">{{ t("settings.drive") }}</div>
+                    <div class="truncate text-xs text-gray-500 dark:text-gray-400">
                       {{ signedIn ? t("settings.connected") : t("settings.disconnected") }}
                     </div>
                   </div>
-                  <Button
-                    v-if="!signedIn"
-                    small filled rounded
-                    @click="() => void startSignIn()"
-                  >
-                    {{ t("settings.signIn") }}
-                  </Button>
-                  <Button v-else small outlined rounded @click="signOut">
-                    {{ t("settings.signOut") }}
-                  </Button>
+                  <div class="shrink-0">
+                    <Button
+                      v-if="!signedIn"
+                      small filled rounded
+                      @click="() => void startSignIn()"
+                    >
+                      {{ t("settings.signIn") }}
+                    </Button>
+                    <Button v-else small outline rounded @click="signOut">
+                      {{ t("settings.signOut") }}
+                    </Button>
+                  </div>
                 </div>
               </div>
             </div>
             <div class="px-4 py-3">
               <div class="w-full space-y-2">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-sm text-gray-900 dark:text-gray-100">{{ t("settings.backupNow") }}</span>
-                  <Button small filled rounded :disabled="busy" @click="backupNow">
-                    {{ t("settings.backupNow") }}
-                  </Button>
+                <div class="flex items-center justify-between gap-3">
+                  <span class="min-w-0 truncate text-sm text-gray-900 dark:text-gray-100">{{ t("settings.backupLabel") }}</span>
+                  <div class="shrink-0">
+                    <Button small filled rounded :disabled="busy" @click="backupNow">
+                      {{ t("settings.createBackup") }}
+                    </Button>
+                  </div>
                 </div>
-                <div class="flex items-center justify-between gap-2">
-                  <div>
+                <div class="flex items-center justify-between gap-3">
+                  <div class="min-w-0">
                     <div class="text-sm text-gray-900 dark:text-gray-100">{{ t("settings.autoBackup") }}</div>
                     <div class="text-xs text-gray-500 dark:text-gray-400">{{ t("settings.autoBackupHint") }}</div>
                   </div>
-                  <Toggle :checked="autoBackup" @change="onAutoBackupToggle" />
+                  <div class="shrink-0">
+                    <Toggle :checked="autoBackup" @change="onAutoBackupToggle" />
+                  </div>
                 </div>
-                <Button small outlined rounded class="w-full" :disabled="busy" @click="exportLocalEnc">
+                <Button small outline rounded class="w-full" :disabled="busy" @click="exportLocalEnc">
                   {{ t("settings.exportLocal") }}
                 </Button>
               </div>
             </div>
             <div class="px-4 py-3">
               <div class="w-full space-y-2">
-                <Button small outlined rounded class="w-full" @click="refreshSnapshots">
+                <Button small outline rounded class="w-full" @click="refreshSnapshots">
                   {{ t("settings.refreshSnapshots") }}
                 </Button>
                 <ul v-if="snapshots && snapshots.length > 0" class="space-y-1">
@@ -477,10 +483,10 @@ function signOut(): void {
                       </div>
                     </div>
                     <div class="flex shrink-0 gap-1">
-                      <Button small outlined rounded @click="restoreSnapshot(meta)">
+                      <Button small outline rounded @click="restoreSnapshot(meta)">
                         {{ t("settings.restoreSnapshot") }}
                       </Button>
-                      <Button small outlined rounded color="red" @click="deleteSnapshot(meta)">
+                      <Button small outline rounded color="red" @click="deleteSnapshot(meta)">
                         {{ t("common.delete") }}
                       </Button>
                     </div>
@@ -496,10 +502,10 @@ function signOut(): void {
                   {{ storedKeyFingerprint() }}
                 </div>
                 <div class="flex gap-2">
-                  <Button small outlined rounded class="flex-1" @click="exportRecoveryKey">
+                  <Button small outline rounded class="flex-1" @click="exportRecoveryKey">
                     {{ t("settings.exportKey") }}
                   </Button>
-                  <Button small outlined rounded class="flex-1" @click="pickKeyFile">
+                  <Button small outline rounded class="flex-1" @click="pickKeyFile">
                     {{ t("settings.importKey") }}
                   </Button>
                 </div>
@@ -567,8 +573,7 @@ function signOut(): void {
             <div class="mb-1 text-xs text-gray-500 dark:text-gray-400">{{ t("settings.displayCurrency") }}</div>
             <select
               :value="ui.displayCurrency"
-              class="w-32"
-              :class="inputClass"
+              class="w-36 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
               @change="ui.setDisplayCurrency(($event.target as HTMLSelectElement).value)"
             >
               <option v-for="c in ACCOUNT_CURRENCIES" :key="c" :value="c">{{ c }}</option>
@@ -620,7 +625,7 @@ function signOut(): void {
           </div>
           <label class="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
             {{ t("settings.accountCurrency") }}
-            <select v-model="accountForm.currency" class="w-32" :class="inputClass">
+            <select v-model="accountForm.currency" class="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100">
               <option v-for="c in ACCOUNT_CURRENCIES" :key="c" :value="c">{{ c }}</option>
             </select>
           </label>
@@ -629,7 +634,7 @@ function signOut(): void {
             <input v-model="accountForm.note" type="text" :class="inputClass" />
           </label>
           <template v-if="accountEdit">
-            <Button small outlined rounded class="w-full" @click="importBalancesFor(accountEdit.id)">
+            <Button small outline rounded class="w-full" @click="importBalancesFor(accountEdit.id)">
               {{ t("settings.importBalances") }}
             </Button>
             <Button v-if="!accountEdit.parent_id" color="red" filled rounded class="w-full" @click="deleteAccount">
@@ -637,7 +642,7 @@ function signOut(): void {
             </Button>
           </template>
           <div class="flex gap-2">
-            <Button outlined rounded class="flex-1" @click="accountSheetOpen = false">
+            <Button outline rounded class="flex-1" @click="accountSheetOpen = false">
               {{ t("common.cancel") }}
             </Button>
             <Button filled rounded class="flex-1" :disabled="!accountForm.name.trim()" @click="saveAccount">
