@@ -74,17 +74,22 @@ const allocTypeItems = computed(() => {
     .sort((a, b) => b.value - a.value);
 });
 
+// Availability is gated on the actual (scope-filtered) data, not on broker
+// counts: a single-broker scope yields a 1-slice account pie, which adds nothing.
 const availableModes = computed<AllocMode[]>(() => {
-  const modes: AllocMode[] = ["ticker"];
-  if (portfolio.brokers.length > 1 && allocAccountItems.value.length > 0) {
-    modes.push("account");
-  }
+  const modes: AllocMode[] = [];
+  if (allocTickerItems.value.length > 0) modes.push("ticker");
+  if (allocAccountItems.value.length > 1) modes.push("account");
   if (allocTypeItems.value.length > 1) modes.push("type");
   return modes;
 });
 
+// Fall back to the first data-backed mode so the card never hides a grouping
+// that does have slices (e.g. all prices missing → ticker empty, account usable).
 const effectiveAllocMode = computed<AllocMode>(() =>
-  availableModes.value.includes(allocMode.value) ? allocMode.value : "ticker",
+  availableModes.value.includes(allocMode.value)
+    ? allocMode.value
+    : (availableModes.value[0] ?? "ticker"),
 );
 
 const allocationData = computed(() =>
