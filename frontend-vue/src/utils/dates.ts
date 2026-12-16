@@ -29,3 +29,21 @@ export function formatMonthDay(iso: string | null | undefined, localeTag: string
   if (!iso) return "—";
   return isoToDate(iso).toLocaleDateString(localeTag, { day: "numeric", month: "short" });
 }
+
+/** ISO date `days` before today (calendar arithmetic — DST-safe). */
+export function daysAgoIso(days: number, now: Date = new Date()): string {
+  return todayIso(new Date(now.getFullYear(), now.getMonth(), now.getDate() - days));
+}
+
+/** List-row label for recent dates: Today/Yesterday, else formatDate. */
+export function formatSmartDate(
+  iso: string | null | undefined,
+  localeTag: string,
+  labels: { today: string; yesterday: string },
+): string {
+  if (!iso) return "—";
+  const today = todayIso();
+  if (iso === today) return labels.today;
+  if (iso === daysAgoIso(1)) return labels.yesterday;
+  return formatDate(iso, localeTag);
+}

@@ -52,6 +52,12 @@ export default {
     asOf: "As of",
     today: "Today",
   },
+  picker: {
+    yesterday: "Yesterday",
+    clear: "Clear",
+    from: "From",
+    to: "To",
+  },
   types: {
     buy: "Buy",
     sell: "Sell",

@@ -53,6 +53,12 @@ export default {
     asOf: "По данным на",
     today: "Сегодня",
   },
+  picker: {
+    yesterday: "Вчера",
+    clear: "Очистить",
+    from: "От",
+    to: "До",
+  },
   types: {
     buy: "Покупка",
     sell: "Продажа",

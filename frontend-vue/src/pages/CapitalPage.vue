@@ -11,9 +11,9 @@ import { useCapitalStore } from "@/stores/capital";
 import { useDataStore } from "@/stores/data";
 import { useUiStore } from "@/stores/ui";
 import { formatAmount, formatMoney, moneyDecimal } from "@/format/money";
-import { formatDate } from "@/utils/dates";
-import { compactClass } from "@/utils/inputStyles";
+import { formatSmartDate } from "@/utils/dates";
 import AsOfBar from "@/components/AsOfBar.vue";
+import DatePicker from "@/components/DatePicker.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import OperationSheet from "@/components/OperationSheet.vue";
 import SegmentedControl from "@/components/SegmentedControl.vue";
@@ -243,12 +243,14 @@ const recentOps = computed(() =>
     .slice(0, 3),
 );
 
-function onCustomFrom(event: Event): void {
-  capital.setCustomRange((event.target as HTMLInputElement).value || null, capital.customTo);
+function onCustomFrom(value: string | null): void {
+  capital.setCustomRange(value, capital.customTo);
 }
-function onCustomTo(event: Event): void {
-  capital.setCustomRange(capital.customFrom, (event.target as HTMLInputElement).value || null);
+function onCustomTo(value: string | null): void {
+  capital.setCustomRange(capital.customFrom, value);
 }
+
+const smartLabels = { today: t("view.today"), yesterday: t("picker.yesterday") };
 </script>
 
 <template>
@@ -321,19 +323,23 @@ function onCustomTo(event: Event): void {
         :options="rangeOptions"
         @update:model-value="capital.setHistoryRange($event)"
       />
-      <div v-if="capital.historyRange === 'custom'" class="flex items-center gap-2">
-        <input
-          type="date"
-          :value="capital.customFrom ?? ''"
-          @change="onCustomFrom"
-          :class="compactClass"
+      <div
+        v-if="capital.historyRange === 'custom'"
+        class="flex items-center justify-center gap-2"
+      >
+        <DatePicker
+          compact
+          :model-value="capital.customFrom"
+          placeholder="dd.mm.yyyy"
+          @update:model-value="onCustomFrom"
         />
         <span class="text-xs text-gray-400">–</span>
-        <input
-          type="date"
-          :value="capital.customTo ?? ''"
-          @change="onCustomTo"
-          :class="compactClass"
+        <DatePicker
+          compact
+          :model-value="capital.customTo"
+          :min="capital.customFrom"
+          placeholder="dd.mm.yyyy"
+          @update:model-value="onCustomTo"
         />
       </div>
 
@@ -386,7 +392,8 @@ function onCustomTo(event: Event): void {
             class="flex items-baseline justify-between gap-3 px-4 py-2.5"
           >
             <span class="min-w-0 truncate text-sm text-gray-900 dark:text-gray-100">
-              {{ formatDate(op.op_date, ui.localeTag) }} · {{ t(`types.${op.type}`, op.type) }}
+              {{ formatSmartDate(op.op_date, ui.localeTag, smartLabels) }} ·
+              {{ t(`types.${op.type}`, op.type) }}
               <span v-if="op.comment" class="text-xs text-gray-400">· {{ op.comment }}</span>
             </span>
             <span class="shrink-0 text-sm tabular-nums text-gray-900 dark:text-gray-100">

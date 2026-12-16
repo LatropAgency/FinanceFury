@@ -8,6 +8,7 @@ import type { OperationRecord, OperationType } from "@core/db/records";
 import { useDataStore } from "@/stores/data";
 import { todayIso } from "@/utils/dates";
 import BottomSheet from "@/components/BottomSheet.vue";
+import DatePicker from "@/components/DatePicker.vue";
 import FilterChip from "@/components/FilterChip.vue";
 import { inputClass } from "@/utils/inputStyles";
 
@@ -188,13 +189,16 @@ async function remove(): Promise<void> {
           </p>
         </label>
 
-        <!-- Date + Currency stack on phones: native date inputs have a large
-             intrinsic min-width and overlap their neighbor in a 2-col grid. -->
+        <!-- Date + Currency stack on phones: the picker trigger has a large
+             intrinsic min-width and would overlap its neighbor in a 2-col grid. -->
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <label class="flex min-w-0 flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
-            {{ t("ops.date") }}
-            <input v-model="form.op_date" type="date" :class="inputClass" />
-          </label>
+          <div class="flex min-w-0 flex-col gap-1">
+            <span class="text-xs text-gray-500 dark:text-gray-400">{{ t("ops.date") }}</span>
+            <DatePicker
+              :model-value="form.op_date || null"
+              @update:model-value="(v) => (form.op_date = v ?? '')"
+            />
+          </div>
           <label class="flex min-w-0 flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
             {{ t("ops.currency") }}
             <select v-model="form.currency" :class="inputClass">

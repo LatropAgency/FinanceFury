@@ -5,6 +5,7 @@ import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import { Button, Navbar, Searchbar } from "konsta/vue";
 import BottomSheet from "@/components/BottomSheet.vue";
+import DatePicker from "@/components/DatePicker.vue";
 import FilterChip from "@/components/FilterChip.vue";
 import VChart from "vue-echarts";
 import "@/charts/echarts";
@@ -467,8 +468,8 @@ function weightText(pos: PositionOut): string | null {
             <p v-if="detailPos.price_date" class="mt-1 text-xs text-gray-400">
               {{ t("portfolio.lastPriceDate", { date: formatDate(detailPos.price_date, ui.localeTag) }) }}
             </p>
-            <!-- Stacked on phones: long override prices and native date inputs
-                 overflow a two-across flex row at narrow widths. -->
+            <!-- Stacked on phones: long override prices and date-picker
+                 triggers overflow a two-across flex row at narrow widths. -->
             <div class="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
               <label class="flex min-w-0 flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
                 {{ t("portfolio.overridePrice") }}
@@ -479,14 +480,15 @@ function weightText(pos: PositionOut): string | null {
                   class="w-full min-w-0 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
                 />
               </label>
-              <label class="flex min-w-0 flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
-                {{ t("portfolio.overrideDate") }}
-                <input
-                  v-model="overrideDate"
-                  type="date"
-                  class="w-full min-w-0 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+              <div class="flex min-w-0 flex-col gap-1">
+                <span class="text-xs text-gray-500 dark:text-gray-400">
+                  {{ t("portfolio.overrideDate") }}
+                </span>
+                <DatePicker
+                  :model-value="overrideDate || null"
+                  @update:model-value="(v) => (overrideDate = v ?? '')"
                 />
-              </label>
+              </div>
             </div>
             <Button
               small

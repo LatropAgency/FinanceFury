@@ -12,7 +12,7 @@ import { usePortfolioStore } from "@/stores/portfolio";
 import { useDataStore } from "@/stores/data";
 import { useUiStore } from "@/stores/ui";
 import { formatAmount, formatMoney } from "@/format/money";
-import { formatDate, isoToDate as toLocalDate } from "@/utils/dates";
+import { formatSmartDate, isoToDate as toLocalDate } from "@/utils/dates";
 import { newId, nowIso } from "@/utils/time";
 import AsOfBar from "@/components/AsOfBar.vue";
 import EmptyState from "@/components/EmptyState.vue";
@@ -25,6 +25,8 @@ const ops = useOperationsStore();
 const portfolio = usePortfolioStore();
 const data = useDataStore();
 const ui = useUiStore();
+
+const smartLabels = { today: t("view.today"), yesterday: t("picker.yesterday") };
 
 type Segment = "ledger" | "income" | "realized";
 const segment = ref<Segment>("ledger");
@@ -276,7 +278,8 @@ function incomeLabel(key: string): string {
                     <span v-if="row.ticker" class="font-medium"> · {{ row.ticker }}</span>
                   </div>
                   <div class="truncate text-xs text-gray-500 dark:text-gray-400">
-                    {{ formatDate(row.op.op_date, ui.localeTag) }} · {{ row.accountName }}
+                    {{ formatSmartDate(row.op.op_date, ui.localeTag, smartLabels) }} ·
+                    {{ row.accountName }}
                     <span v-if="row.op.comment"> · {{ row.op.comment }}</span>
                   </div>
                 </div>
@@ -387,7 +390,7 @@ function incomeLabel(key: string): string {
                   {{ trade.ticker }}
                 </div>
                 <div class="text-xs text-gray-500 dark:text-gray-400">
-                  {{ formatDate(trade.op_date, ui.localeTag) }} ·
+                  {{ formatSmartDate(trade.op_date, ui.localeTag, smartLabels) }} ·
                   {{ formatAmount(trade.quantity, ui.localeTag) }} ×
                   {{ formatAmount(trade.price, ui.localeTag) }}
                 </div>
