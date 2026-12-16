@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** Global view bar: as-of date (non-persisted, defaults to today) + display currency. */
+/** Global view bar: as-of date (non-persisted, defaults to today). */
 import { useI18n } from "vue-i18n";
 import { useUiStore } from "@/stores/ui";
 import { todayIso } from "@/utils/dates";
@@ -8,15 +8,9 @@ import { compactClass } from "@/utils/inputStyles";
 const { t } = useI18n();
 const ui = useUiStore();
 
-const CURRENCIES = ["RUB", "USD", "EUR", "PLN", "BYN"] as const;
-
 function onDate(event: Event): void {
   const value = (event.target as HTMLInputElement).value;
   if (value) ui.setAsOf(value);
-}
-
-function onCurrency(event: Event): void {
-  ui.setDisplayCurrency((event.target as HTMLSelectElement).value);
 }
 </script>
 
@@ -41,13 +35,5 @@ function onCurrency(event: Event): void {
     >
       {{ t("view.today") }}
     </button>
-    <select
-      :value="ui.displayCurrency"
-      @change="onCurrency"
-      class="ml-auto"
-      :class="compactClass"
-    >
-      <option v-for="c in CURRENCIES" :key="c" :value="c">{{ c }}</option>
-    </select>
   </div>
 </template>

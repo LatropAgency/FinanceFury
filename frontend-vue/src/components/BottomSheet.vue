@@ -1,8 +1,10 @@
 <script setup lang="ts">
 /** Draggable bottom sheet with two detents: fully expanded (default) and a
  * partially hidden "peek" that leaves only the grabber + title on screen.
- * Drag the header down to hide, up to restore, or past the peek to dismiss.
- * Tapping the header toggles between the detents. Backdrop tap / Esc close. */
+ * Drag the header down to hide, up to restore. Once the panel is almost fully
+ * down (past the peek detent) it slides off-screen and closes, like a native
+ * mobile sheet. Tapping the header toggles between the detents.
+ * Backdrop tap / Esc close with the same slide-out. */
 import { nextTick, onBeforeUnmount, ref, watch } from "vue";
 
 const props = withDefaults(
@@ -22,6 +24,8 @@ const emit = defineEmits<{ close: [] }>();
 
 const panelRef = ref<HTMLElement | null>(null);
 const dragging = ref(false);
+/** True while the panel is sliding off-screen after a dismiss. */
+const closing = ref(false);
 const translate = ref(0);
 /** How far the panel travels down at the peek detent (panel height - header). */
 const peekPx = ref(0);
@@ -36,6 +40,8 @@ let lastT = 0;
 /** Smoothed pointer velocity in px/ms; positive = dragging down. */
 let velocity = 0;
 let dragDistance = 0;
+/** Pending slide-out -> close timer (see dismiss()). */
+let closeTimer = 0;
 
 function measure(): void {
   const el = panelRef.value;
@@ -53,11 +59,17 @@ watch(
     if (!opened) {
       document.body.style.overflow = "";
       window.removeEventListener("keydown", onKey);
+      // A dismiss may still be mid-slide-out when the parent hides the sheet:
+      // drop the pending close so it cannot fire against a hidden sheet.
+      window.clearTimeout(closeTimer);
+      closing.value = false;
       return;
     }
     // Lock background scroll while the sheet covers the screen.
     document.body.style.overflow = "hidden";
     window.addEventListener("keydown", onKey);
+    closing.value = false;
+    window.clearTimeout(closeTimer);
     await nextTick();
     // Start off-screen so the snap below animates as a slide-in.
     translate.value = panelRef.value?.offsetHeight ?? 0;
@@ -71,15 +83,17 @@ watch(
 );
 
 function onKey(e: KeyboardEvent): void {
-  if (e.key === "Escape") emit("close");
+  if (e.key === "Escape") dismiss();
 }
 
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", onKey);
+  window.clearTimeout(closeTimer);
   document.body.style.overflow = "";
 });
 
 function onPointerDown(e: PointerEvent): void {
+  if (closing.value) return;
   if (e.pointerType === "mouse" && e.button !== 0) return;
   dragging.value = true;
   dragDistance = 0;
@@ -92,7 +106,7 @@ function onPointerDown(e: PointerEvent): void {
 }
 
 function onPointerMove(e: PointerEvent): void {
-  if (!dragging.value) return;
+  if (!dragging.value || closing.value) return;
   const now = performance.now();
   const dt = now - lastT;
   if (dt > 0) {
@@ -110,22 +124,37 @@ function onPointerMove(e: PointerEvent): void {
   translate.value = target;
 }
 
+/** Slide the panel fully off-screen, then tell the parent to hide the sheet. */
+function dismiss(): void {
+  if (closing.value) return;
+  closing.value = true;
+  translate.value = (panelRef.value?.offsetHeight ?? 0) + 24;
+  closeTimer = window.setTimeout(() => emit("close"), 300);
+}
+
 function onPointerUp(): void {
   if (!dragging.value) return;
   dragging.value = false;
+  // A dismiss may already be sliding the panel out (e.g. Escape during a drag).
+  if (closing.value) return;
   const peek = peekPx.value;
   const moved = translate.value;
   const downFlick = velocity > 0.45;
   const upFlick = velocity < -0.45;
   if (upFlick) snapTo(0);
-  else if (moved >= peek + 28) emit("close");
-  else if (downFlick && moved >= peek * 0.6) snapTo(peek);
-  else snapTo(moved > peek / 2 ? peek : 0);
+  // Almost fully down (past the peek detent): hide like a native sheet.
+  else if (moved >= peek + 28) dismiss();
+  else if (downFlick) {
+    // A downward flick hides the sheet once it is at/past the peek detent,
+    // otherwise it just collapses to the peek.
+    if (moved >= peek) dismiss();
+    else snapTo(peek);
+  } else snapTo(moved > peek / 2 ? peek : 0);
 }
 
 /** A tap (not a drag) on the header toggles the detents. */
 function onHeaderClick(): void {
-  if (dragDistance > 6) return;
+  if (closing.value || dragDistance > 6) return;
   snapTo(translate.value > peekPx.value / 2 ? 0 : peekPx.value);
 }
 </script>
@@ -133,7 +162,11 @@ function onHeaderClick(): void {
 <template>
   <Teleport to="body">
     <template v-if="opened">
-      <div class="sheet-backdrop" @click="emit('close')" />
+      <div
+        class="sheet-backdrop"
+        :class="{ 'sheet-backdrop-fading': closing }"
+        @click="dismiss()"
+      />
       <div
         ref="panelRef"
         class="sheet-panel"
