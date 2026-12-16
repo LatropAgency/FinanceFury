@@ -3,7 +3,7 @@
     backups, advanced (recovery key, migration), appearance, about. */
 import { onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { Button, Navbar, Segmented, SegmentedButton, Sheet } from "konsta/vue";
+import { Button, Navbar, Segmented, SegmentedButton } from "konsta/vue";
 import type { AccountRecord } from "@core/db/records";
 import { BALANCES_TEMPLATE_CSV, balancesExportFilename, buildBalancesCsv, parseBalancesCsv } from "@core/domain/balancesCsv";
 import type { BalanceExportRow } from "@core/domain/balancesCsv";
@@ -25,6 +25,7 @@ import { usePricesStore } from "@/stores/prices";
 import { useUiStore } from "@/stores/ui";
 import { newId, nowIso } from "@/utils/time";
 import { todayIso } from "@/utils/dates";
+import BottomSheet from "@/components/BottomSheet.vue";
 import FilterChip from "@/components/FilterChip.vue";
 import SettingIcon from "@/components/SettingIcon.vue";
 
@@ -683,13 +684,13 @@ function signOut(): void {
     </main>
 
     <!-- Account create/edit sheet -->
-    <Teleport to="body">
-      <Sheet :opened="accountSheetOpen" @backdropclick="accountSheetOpen = false">
-        <div class="flex flex-col gap-3 p-4">
-          <h2 class="text-center text-base font-semibold text-gray-900 dark:text-gray-100">
-            {{ accountEdit ? t("settings.editAccount") : t("settings.addAccount") }}
-          </h2>
-          <label class="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
+    <BottomSheet
+      :opened="accountSheetOpen"
+      :title="accountEdit ? t('settings.editAccount') : t('settings.addAccount')"
+      @close="accountSheetOpen = false"
+    >
+      <div class="flex flex-col gap-3 p-4">
+        <label class="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
             {{ t("settings.accountName") }}
             <input v-model="accountForm.name" type="text" :class="inputClass" />
           </label>
@@ -729,8 +730,7 @@ function signOut(): void {
               {{ t("common.save") }}
             </Button>
           </div>
-        </div>
-      </Sheet>
-    </Teleport>
+      </div>
+    </BottomSheet>
   </div>
 </template>

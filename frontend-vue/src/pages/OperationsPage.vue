@@ -2,7 +2,7 @@
 /** Tab 3 — Operations: Ledger / Income / Realized segments + Finam CSV import. */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { Button, Navbar, Searchbar, Segmented, SegmentedButton, Sheet } from "konsta/vue";
+import { Button, Navbar, Searchbar, Segmented, SegmentedButton } from "konsta/vue";
 import FilterChip from "@/components/FilterChip.vue";
 import type { FinamParseResult } from "@core/domain/finam";
 import type { OperationRecord } from "@core/db/records";
@@ -16,6 +16,7 @@ import { formatDate, isoToDate as toLocalDate } from "@/utils/dates";
 import { newId, nowIso } from "@/utils/time";
 import AsOfBar from "@/components/AsOfBar.vue";
 import EmptyState from "@/components/EmptyState.vue";
+import BottomSheet from "@/components/BottomSheet.vue";
 import OperationSheet from "@/components/OperationSheet.vue";
 
 const { t } = useI18n();
@@ -409,14 +410,14 @@ function incomeLabel(key: string): string {
     <!-- Operation edit sheet -->
     <OperationSheet :opened="editOpen" :op="editOp" @close="editOpen = false" />
 
-    <!-- Finam import: account picker + file + result -->
-    <Teleport to="body">
-      <Sheet :opened="importSheetOpen" @backdropclick="importSheetOpen = false">
-        <div class="p-4">
-          <h2 class="text-center text-base font-semibold text-gray-900 dark:text-gray-100">
-            {{ t("ops.importFinam") }}
-          </h2>
-          <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+    <!-- Finam import: account picker + file -->
+    <BottomSheet
+      :opened="importSheetOpen"
+      :title="t('ops.importFinam')"
+      @close="importSheetOpen = false"
+    >
+      <div class="p-4">
+        <p class="text-xs text-gray-500 dark:text-gray-400">
             {{ t("ops.importHint") }}
           </p>
           <ul class="mt-3 divide-y divide-gray-100 dark:divide-gray-800">
@@ -437,17 +438,16 @@ function incomeLabel(key: string): string {
           </p>
           <input ref="fileInput" type="file" accept=".csv,text/csv" class="hidden" @change="onFile" />
         </div>
-      </Sheet>
-    </Teleport>
+    </BottomSheet>
 
     <!-- Import result toast-sheet -->
-    <Teleport to="body">
-      <Sheet :opened="importResult !== null" @backdropclick="importResult = null">
-        <div v-if="importResult" class="p-4 text-center">
-          <div class="text-sm font-medium text-gray-900 dark:text-gray-100">
-            {{ t("ops.importDone") }}
-          </div>
-          <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">
+    <BottomSheet
+      :opened="importResult !== null"
+      :title="t('ops.importDone')"
+      @close="importResult = null"
+    >
+      <div v-if="importResult" class="p-4 text-center">
+        <p class="text-sm text-gray-500 dark:text-gray-400">
             {{ t("ops.importStats", {
               inserted: importResult.rows_inserted,
               skipped: importResult.rows_skipped,
@@ -458,7 +458,6 @@ function incomeLabel(key: string): string {
             {{ t("common.close") }}
           </Button>
         </div>
-      </Sheet>
-    </Teleport>
+    </BottomSheet>
   </div>
 </template>
