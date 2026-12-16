@@ -18,6 +18,8 @@ import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { Button, Preloader } from "konsta/vue";
 
+import { inputClass } from "@/utils/inputStyles";
+
 import { getMeta, isDbEmpty, requestPersistence, setMeta } from "@core/db/schema";
 import {
   ReauthRequiredError,
@@ -283,7 +285,7 @@ async function onImportKey(): Promise<void> {
     >
       {{ phase.note }}
     </div>
-    <Button class="w-full" @click="onSignIn">{{ t("boot.signInButton") }}</Button>
+    <Button rounded class="w-full" @click="onSignIn">{{ t("boot.signInButton") }}</Button>
   </div>
 
   <div
@@ -294,7 +296,7 @@ async function onImportKey(): Promise<void> {
     <div class="rounded-xl bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950/60 dark:text-red-200">
       {{ phase.message }}
     </div>
-    <Button class="w-full" @click="() => void boot()">{{ t("common.retry") }}</Button>
+    <Button rounded class="w-full" @click="() => void boot()">{{ t("common.retry") }}</Button>
   </div>
 
   <div v-else class="mx-auto flex min-h-dvh w-full max-w-sm flex-col justify-center gap-4 p-6">
@@ -308,17 +310,19 @@ async function onImportKey(): Promise<void> {
       v-model="keyInput"
       :placeholder="t('boot.keyInputLabel')"
       rows="3"
-      class="w-full rounded-xl border border-slate-300 bg-white p-3 font-mono text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+      class="font-mono"
+      :class="inputClass"
     />
     <div class="flex gap-2">
       <Button
+        rounded
         class="flex-1"
         :disabled="!keyInput.trim()"
         @click="() => void onImportKey()"
       >
         {{ t("boot.keyImportButton") }}
       </Button>
-      <Button outline class="flex-1" @click="() => void boot()">{{ t("common.retry") }}</Button>
+      <Button outline rounded class="flex-1" @click="() => void boot()">{{ t("common.retry") }}</Button>
     </div>
   </div>
 </template>

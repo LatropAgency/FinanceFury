@@ -2,7 +2,7 @@
 /** Tab 3 — Operations: Ledger / Income / Realized segments + Finam CSV import. */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { Button, Navbar, Searchbar, Segmented, SegmentedButton } from "konsta/vue";
+import { Button, Navbar, Searchbar } from "konsta/vue";
 import FilterChip from "@/components/FilterChip.vue";
 import type { FinamParseResult } from "@core/domain/finam";
 import type { OperationRecord } from "@core/db/records";
@@ -18,6 +18,7 @@ import AsOfBar from "@/components/AsOfBar.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import BottomSheet from "@/components/BottomSheet.vue";
 import OperationSheet from "@/components/OperationSheet.vue";
+import SegmentedControl from "@/components/SegmentedControl.vue";
 
 const { t } = useI18n();
 const ops = useOperationsStore();
@@ -27,6 +28,12 @@ const ui = useUiStore();
 
 type Segment = "ledger" | "income" | "realized";
 const segment = ref<Segment>("ledger");
+
+const segmentOptions = computed<Array<{ value: Segment; label: string }>>(() => [
+  { value: "ledger", label: t("ops.ledger") },
+  { value: "income", label: t("ops.income") },
+  { value: "realized", label: t("ops.realized") },
+]);
 
 const search = ref("");
 const editOp = ref<OperationRecord | null>(null);
@@ -211,17 +218,7 @@ function incomeLabel(key: string): string {
 
     <main v-else class="stagger-in space-y-4 px-4 pb-8 pt-3">
       <!-- Ledger / Income / Realized segments -->
-      <Segmented sm>
-        <SegmentedButton :active="segment === 'ledger'" @click="segment = 'ledger'">
-          {{ t("ops.ledger") }}
-        </SegmentedButton>
-        <SegmentedButton :active="segment === 'income'" @click="segment = 'income'">
-          {{ t("ops.income") }}
-        </SegmentedButton>
-        <SegmentedButton :active="segment === 'realized'" @click="segment = 'realized'">
-          {{ t("ops.realized") }}
-        </SegmentedButton>
-      </Segmented>
+      <SegmentedControl v-model="segment" :options="segmentOptions" />
 
       <!-- ---------------- LEDGER ---------------- -->
       <template v-if="segment === 'ledger'">

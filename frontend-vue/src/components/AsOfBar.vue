@@ -3,6 +3,7 @@
 import { useI18n } from "vue-i18n";
 import { useUiStore } from "@/stores/ui";
 import { todayIso } from "@/utils/dates";
+import { compactClass } from "@/utils/inputStyles";
 
 const { t } = useI18n();
 const ui = useUiStore();
@@ -29,7 +30,7 @@ function onCurrency(event: Event): void {
         type="date"
         :value="ui.asOf"
         @change="onDate"
-        class="rounded-lg border border-gray-300 bg-white px-2 py-1 text-sm text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+        :class="compactClass"
       />
     </label>
     <button
@@ -43,7 +44,8 @@ function onCurrency(event: Event): void {
     <select
       :value="ui.displayCurrency"
       @change="onCurrency"
-      class="ml-auto rounded-lg border border-gray-300 bg-white px-2 py-1 text-sm text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+      class="ml-auto"
+      :class="compactClass"
     >
       <option v-for="c in CURRENCIES" :key="c" :value="c">{{ c }}</option>
     </select>

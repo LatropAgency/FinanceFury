@@ -3,7 +3,7 @@
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
-import { Button, Navbar, Searchbar, Segmented, SegmentedButton } from "konsta/vue";
+import { Button, Navbar, Searchbar } from "konsta/vue";
 import BottomSheet from "@/components/BottomSheet.vue";
 import FilterChip from "@/components/FilterChip.vue";
 import VChart from "vue-echarts";
@@ -17,6 +17,7 @@ import { formatAmount, formatMoney, moneyDecimal } from "@/format/money";
 import { formatDate, todayIso } from "@/utils/dates";
 import AsOfBar from "@/components/AsOfBar.vue";
 import EmptyState from "@/components/EmptyState.vue";
+import SegmentedControl from "@/components/SegmentedControl.vue";
 
 const { t } = useI18n();
 const router = useRouter();
@@ -91,6 +92,10 @@ const effectiveAllocMode = computed<AllocMode>(() =>
   availableModes.value.includes(allocMode.value)
     ? allocMode.value
     : (availableModes.value[0] ?? "ticker"),
+);
+
+const allocOptions = computed<Array<{ value: AllocMode; label: string }>>(() =>
+  availableModes.value.map((m) => ({ value: m, label: t(`portfolio.by_${m}`) })),
 );
 
 const allocationData = computed(() =>
@@ -321,16 +326,11 @@ function weightText(pos: PositionOut): string | null {
       <section v-if="hasPie" class="card p-3">
         <div class="label px-1 pb-1.5">{{ t("portfolio.allocation") }}</div>
         <div v-if="availableModes.length > 1" class="px-1 pb-2">
-          <Segmented sm>
-            <SegmentedButton
-              v-for="m in availableModes"
-              :key="m"
-              :active="effectiveAllocMode === m"
-              @click="allocMode = m"
-            >
-              {{ t(`portfolio.by_${m}`) }}
-            </SegmentedButton>
-          </Segmented>
+          <SegmentedControl
+            :model-value="effectiveAllocMode"
+            :options="allocOptions"
+            @update:model-value="allocMode = $event"
+          />
         </div>
         <div class="h-52 w-full">
           <VChart :option="pieOption" autoresize />
@@ -413,7 +413,9 @@ function weightText(pos: PositionOut): string | null {
       @close="detailOpen = false"
     >
       <div v-if="detailPos" class="p-4">
-        <dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+        <!-- Single column on phones: long labels + money values overflow the
+             two-across grid at narrow widths. -->
+        <dl class="grid grid-cols-1 gap-y-2 text-sm sm:grid-cols-2 sm:gap-x-4">
             <div class="flex justify-between gap-2">
               <dt class="text-gray-500 dark:text-gray-400">{{ t("portfolio.quantity") }}</dt>
               <dd class="tabular-nums text-gray-900 dark:text-gray-100">
@@ -465,22 +467,24 @@ function weightText(pos: PositionOut): string | null {
             <p v-if="detailPos.price_date" class="mt-1 text-xs text-gray-400">
               {{ t("portfolio.lastPriceDate", { date: formatDate(detailPos.price_date, ui.localeTag) }) }}
             </p>
-            <div class="mt-2 flex items-end gap-2">
-              <label class="flex flex-1 flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
+            <!-- Stacked on phones: long override prices and native date inputs
+                 overflow a two-across flex row at narrow widths. -->
+            <div class="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <label class="flex min-w-0 flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
                 {{ t("portfolio.overridePrice") }}
                 <input
                   v-model="overridePrice"
                   type="text"
                   inputmode="decimal"
-                  class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+                  class="w-full min-w-0 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
                 />
               </label>
-              <label class="flex flex-1 flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
+              <label class="flex min-w-0 flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
                 {{ t("portfolio.overrideDate") }}
                 <input
                   v-model="overrideDate"
                   type="date"
-                  class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+                  class="w-full min-w-0 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
                 />
               </label>
             </div>

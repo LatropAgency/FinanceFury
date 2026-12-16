@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /** Tab 4 — Settings: iOS-style grouped rows — data, prices & FX, sync &
     backups, advanced (recovery key, migration), appearance, about. */
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { Button, Navbar, Segmented, SegmentedButton } from "konsta/vue";
+import { Button, Navbar } from "konsta/vue";
 import type { AccountRecord } from "@core/db/records";
 import { BALANCES_TEMPLATE_CSV, balancesExportFilename, buildBalancesCsv, parseBalancesCsv } from "@core/domain/balancesCsv";
 import type { BalanceExportRow } from "@core/domain/balancesCsv";
@@ -22,11 +22,14 @@ import type { SnapshotMeta } from "@core/drive/api";
 import { migrateFromBackend } from "@core/migration/seed";
 import { useDataStore } from "@/stores/data";
 import { usePricesStore } from "@/stores/prices";
-import { useUiStore } from "@/stores/ui";
+import { useUiStore, type ThemeMode } from "@/stores/ui";
+import type { Locale } from "@/i18n";
 import { newId, nowIso } from "@/utils/time";
 import { todayIso } from "@/utils/dates";
+import { inputClass, selectClass } from "@/utils/inputStyles";
 import BottomSheet from "@/components/BottomSheet.vue";
 import FilterChip from "@/components/FilterChip.vue";
+import SegmentedControl from "@/components/SegmentedControl.vue";
 import SettingIcon from "@/components/SettingIcon.vue";
 
 const { t } = useI18n();
@@ -34,8 +37,16 @@ const data = useDataStore();
 const prices = usePricesStore();
 const ui = useUiStore();
 
-const inputClass =
-  "w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100";
+const themeOptions = computed<Array<{ value: ThemeMode; label: string }>>(() => [
+  { value: "system", label: t("settings.themeSystem") },
+  { value: "light", label: t("settings.themeLight") },
+  { value: "dark", label: t("settings.themeDark") },
+]);
+
+const localeOptions = computed<Array<{ value: Locale; label: string }>>(() => [
+  { value: "ru", label: "Русский" },
+  { value: "en", label: "English" },
+]);
 
 function downloadFile(name: string, content: string, mime = "text/plain"): void {
   const url = URL.createObjectURL(new Blob([content], { type: mime }));
@@ -635,32 +646,30 @@ function signOut(): void {
             <div class="settings-row settings-row-wrap">
               <SettingIcon name="theme" tone="purple" />
               <span class="settings-row-title flex-1">{{ t("settings.theme") }}</span>
-              <Segmented sm shrink-0>
-                <SegmentedButton :active="ui.themeMode === 'system'" @click="ui.setThemeMode('system')">
-                  {{ t("settings.themeSystem") }}
-                </SegmentedButton>
-                <SegmentedButton :active="ui.themeMode === 'light'" @click="ui.setThemeMode('light')">
-                  {{ t("settings.themeLight") }}
-                </SegmentedButton>
-                <SegmentedButton :active="ui.themeMode === 'dark'" @click="ui.setThemeMode('dark')">
-                  {{ t("settings.themeDark") }}
-                </SegmentedButton>
-              </Segmented>
+              <SegmentedControl
+                class="shrink-0"
+                :model-value="ui.themeMode"
+                :options="themeOptions"
+                @update:model-value="ui.setThemeMode($event)"
+              />
             </div>
             <div class="settings-row settings-row-wrap">
               <SettingIcon name="globe" tone="blue" />
               <span class="settings-row-title flex-1">{{ t("settings.language") }}</span>
-              <Segmented sm shrink-0>
-                <SegmentedButton :active="ui.locale === 'ru'" @click="ui.setLocaleValue('ru')">Русский</SegmentedButton>
-                <SegmentedButton :active="ui.locale === 'en'" @click="ui.setLocaleValue('en')">English</SegmentedButton>
-              </Segmented>
+              <SegmentedControl
+                class="shrink-0"
+                :model-value="ui.locale"
+                :options="localeOptions"
+                @update:model-value="ui.setLocaleValue($event)"
+              />
             </div>
             <div class="settings-row">
               <SettingIcon name="banknote" tone="green" />
               <span class="settings-row-title flex-1">{{ t("settings.displayCurrency") }}</span>
               <select
                 :value="ui.displayCurrency"
-                class="shrink-0 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+                class="shrink-0"
+                :class="selectClass"
                 @change="ui.setDisplayCurrency(($event.target as HTMLSelectElement).value)"
               >
                 <option v-for="c in ACCOUNT_CURRENCIES" :key="c" :value="c">{{ c }}</option>
@@ -706,7 +715,7 @@ function signOut(): void {
           </div>
           <label class="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
             {{ t("settings.accountCurrency") }}
-            <select v-model="accountForm.currency" class="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100">
+            <select v-model="accountForm.currency" :class="selectClass">
               <option v-for="c in ACCOUNT_CURRENCIES" :key="c" :value="c">{{ c }}</option>
             </select>
           </label>

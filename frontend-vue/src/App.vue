@@ -69,7 +69,7 @@ const showTabbar = computed(() => route.name !== "not-found");
               :aria-current="route.name === tab.name ? 'page' : undefined"
               @click="router.push(tab.to)"
             >
-              <TabIcon :name="tab.name" class="h-6 w-6" />
+              <TabIcon :name="tab.name" class="h-7 w-7" />
               <span class="icon-tab-dot" aria-hidden="true"></span>
             </button>
           </nav>

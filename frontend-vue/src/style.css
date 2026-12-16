@@ -340,18 +340,6 @@ button[color="red"]:not([filled]):active {
   background-color: rgb(255 59 48 / 0.08);
 }
 
-/* konsta's iOS toggle ships without an off-state track (transparent), so the
-   knob floats invisibly. Give it the system gray track + iOS green when on. */
-.k-toggle {
-  background: #e4e4e8;
-}
-.dark .k-toggle {
-  background: #393e48;
-}
-.k-toggle:has(input:checked) {
-  background: #34c759;
-}
-
 /* Searchbar: crisp bordered field instead of konsta's glass tint. */
 /* Konsta's bleed classes (-mx-2 w-[calc(100%+32px)]) stick 8px past the
    viewport, making the whole document horizontally scrollable on phones.
@@ -378,6 +366,62 @@ button[color="red"]:not([filled]):active {
   box-shadow: none;
 }
 
+/* Segmented control (iOS pill) — the single multi-toggle design: ops
+   ledger/income/realized, capital ranges, portfolio grouping, theme, language.
+   Unlayered so it beats stray utilities; no width is set, so it fills its block
+   context or hugs content with `shrink-0` in flex rows. When labels don't fit
+   (8 RU capital ranges at 390px) the track scrolls: labels stay whole, the page
+   never widens. */
+.segmented {
+  display: flex;
+  padding: 0.1875rem;
+  border-radius: 0.625rem;
+  background: rgb(120 120 128 / 0.12);
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+.segmented::-webkit-scrollbar {
+  display: none;
+}
+.dark .segmented {
+  background: rgb(120 120 128 / 0.24);
+}
+.segmented-btn {
+  flex: 1 0 auto;
+  white-space: nowrap;
+  padding: 0.375rem 0.625rem;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: rgb(60 60 67);
+  border-radius: 0.5rem;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease,
+    box-shadow 150ms ease;
+}
+.dark .segmented-btn {
+  color: #9ba3b0;
+}
+.segmented-btn-active {
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow:
+    0 1px 3px rgb(15 23 42 / 0.12),
+    0 1px 2px rgb(15 23 42 / 0.06);
+}
+.dark .segmented-btn-active {
+  background: #3a4352;
+  color: #f3f4f6;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.4);
+}
+
 /* Native selects: custom chevron + pointer cursor, keeps the inputClass skin. */
 select {
   appearance: none;
@@ -397,14 +441,14 @@ select {
 .icon-tabbar {
   align-items: stretch;
   justify-content: space-around;
-  background: rgb(255 255 255 / 0.85);
-  -webkit-backdrop-filter: blur(20px) saturate(1.6);
-  backdrop-filter: blur(20px) saturate(1.6);
+  /* Opaque background: backdrop-filter on a sticky bar repaints every scroll
+     frame on iOS (visible jitter) and leaves a hairline seam under the icons. */
+  background: #ffffff;
   border-top: 1px solid rgb(15 23 42 / 0.06);
-  padding: 0.375rem 0.5rem;
+  padding: 0.5rem 0.5rem;
 }
 .dark .icon-tabbar {
-  background: rgb(28 36 49 / 0.85);
+  background: #1c2431;
   border-top-color: rgb(255 255 255 / 0.07);
 }
 .icon-tab-link {
@@ -413,7 +457,7 @@ select {
   align-items: center;
   justify-content: center;
   gap: 0.125rem;
-  padding: 0.375rem 1.25rem;
+  padding: 0.5rem 1.25rem;
   border-radius: 0.75rem;
   color: rgb(100 116 139);
   cursor: pointer;

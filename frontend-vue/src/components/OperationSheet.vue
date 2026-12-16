@@ -9,6 +9,7 @@ import { useDataStore } from "@/stores/data";
 import { todayIso } from "@/utils/dates";
 import BottomSheet from "@/components/BottomSheet.vue";
 import FilterChip from "@/components/FilterChip.vue";
+import { inputClass } from "@/utils/inputStyles";
 
 const props = defineProps<{ opened: boolean; op: OperationRecord | null }>();
 const emit = defineEmits<{ close: [] }>();
@@ -139,8 +140,6 @@ async function save(): Promise<void> {
   }
 }
 
-const inputClass =
-  "w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100";
 async function remove(): Promise<void> {
   const op = props.op;
   if (!op) return;
@@ -189,12 +188,14 @@ async function remove(): Promise<void> {
           </p>
         </label>
 
-        <div class="grid grid-cols-2 gap-3">
-          <label class="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
+        <!-- Date + Currency stack on phones: native date inputs have a large
+             intrinsic min-width and overlap their neighbor in a 2-col grid. -->
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <label class="flex min-w-0 flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
             {{ t("ops.date") }}
             <input v-model="form.op_date" type="date" :class="inputClass" />
           </label>
-          <label class="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
+          <label class="flex min-w-0 flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
             {{ t("ops.currency") }}
             <select v-model="form.currency" :class="inputClass">
               <option v-for="c in CURRENCIES" :key="c" :value="c">{{ c }}</option>
@@ -214,11 +215,11 @@ async function remove(): Promise<void> {
         </label>
 
         <div v-if="isTrade" class="grid grid-cols-2 gap-3">
-          <label class="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
+          <label class="flex min-w-0 flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
             {{ t("ops.quantity") }}
             <input v-model="form.quantity" type="text" inputmode="decimal" :class="inputClass" />
           </label>
-          <label class="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
+          <label class="flex min-w-0 flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
             {{ t("ops.price") }}
             <input v-model="form.price" type="text" inputmode="decimal" :class="inputClass" />
           </label>

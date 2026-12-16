@@ -2,19 +2,21 @@
 /** Tab 1 — Capital dashboard: hero, range segments, history chart, allocation, accounts, recent ops. */
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { Fab, Navbar, Segmented, SegmentedButton } from "konsta/vue";
+import { Fab, Navbar } from "konsta/vue";
 import VChart from "vue-echarts";
 import "@/charts/echarts";
 import type { CapitalComponentOut } from "@core/domain/capital";
-import { HISTORY_RANGE_OPTIONS } from "@core/utils/dateRange";
+import { HISTORY_RANGE_OPTIONS, type HistoryRangePreset } from "@core/utils/dateRange";
 import { useCapitalStore } from "@/stores/capital";
 import { useDataStore } from "@/stores/data";
 import { useUiStore } from "@/stores/ui";
 import { formatAmount, formatMoney, moneyDecimal } from "@/format/money";
 import { formatDate } from "@/utils/dates";
+import { compactClass } from "@/utils/inputStyles";
 import AsOfBar from "@/components/AsOfBar.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import OperationSheet from "@/components/OperationSheet.vue";
+import SegmentedControl from "@/components/SegmentedControl.vue";
 
 const { t } = useI18n();
 const capital = useCapitalStore();
@@ -22,6 +24,10 @@ const data = useDataStore();
 const ui = useUiStore();
 
 const sheetOpen = ref(false);
+
+const rangeOptions = computed<Array<{ value: HistoryRangePreset; label: string }>>(() =>
+  HISTORY_RANGE_OPTIONS.map((opt) => ({ value: opt.value, label: t(`capital.range.${opt.value}`) })),
+);
 
 // --- hero delta over the selected history window -----------------------------
 const deltaPct = computed<string | null>(() => {
@@ -279,7 +285,7 @@ function onCustomTo(event: Event): void {
       >
         <div v-if="dayDelta !== null" class="card p-3">
           <div class="label">{{ t("capital.dayDelta") }}</div>
-          <div class="mt-1 flex items-center justify-between gap-1.5">
+          <div class="mt-1 flex flex-wrap items-center justify-between gap-1.5">
             <span class="text-sm font-semibold tabular-nums text-gray-900 dark:text-gray-100">
               {{ dayDelta.positive ? "+" : "" }}{{ formatMoney(dayDelta.amount, capital.summary?.currency ?? ui.displayCurrency, ui.localeTag) }}
             </span>
@@ -294,7 +300,7 @@ function onCustomTo(event: Event): void {
         </div>
         <div v-if="monthDelta !== null" class="card p-3">
           <div class="label">{{ t("capital.monthDelta") }}</div>
-          <div class="mt-1 flex items-center justify-between gap-1.5">
+          <div class="mt-1 flex flex-wrap items-center justify-between gap-1.5">
             <span class="text-sm font-semibold tabular-nums text-gray-900 dark:text-gray-100">
               {{ monthDelta.positive ? "+" : "" }}{{ formatMoney(monthDelta.amount, capital.summary?.currency ?? ui.displayCurrency, ui.localeTag) }}
             </span>
@@ -310,29 +316,24 @@ function onCustomTo(event: Event): void {
       </section>
 
       <!-- Range segments -->
-      <Segmented sm>
-        <SegmentedButton
-          v-for="opt in HISTORY_RANGE_OPTIONS"
-          :key="opt.value"
-          :active="capital.historyRange === opt.value"
-          @click="capital.setHistoryRange(opt.value)"
-        >
-          {{ t(`capital.range.${opt.value}`) }}
-        </SegmentedButton>
-      </Segmented>
+      <SegmentedControl
+        :model-value="capital.historyRange"
+        :options="rangeOptions"
+        @update:model-value="capital.setHistoryRange($event)"
+      />
       <div v-if="capital.historyRange === 'custom'" class="flex items-center gap-2">
         <input
           type="date"
           :value="capital.customFrom ?? ''"
           @change="onCustomFrom"
-          class="rounded-lg border border-gray-300 bg-white px-2 py-1 text-sm dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+          :class="compactClass"
         />
         <span class="text-xs text-gray-400">–</span>
         <input
           type="date"
           :value="capital.customTo ?? ''"
           @change="onCustomTo"
-          class="rounded-lg border border-gray-300 bg-white px-2 py-1 text-sm dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+          :class="compactClass"
         />
       </div>
 
@@ -398,7 +399,7 @@ function onCustomTo(event: Event): void {
 
     <Fab
       v-if="data.accounts.length > 0"
-      class="fixed right-4 z-30 bottom-[calc(4.5rem+env(safe-area-inset-bottom))]"
+      class="fixed right-4 z-30 bottom-[calc(5rem+env(safe-area-inset-bottom))]"
       @click="sheetOpen = true"
     >
       <span class="text-lg leading-none">+</span>
