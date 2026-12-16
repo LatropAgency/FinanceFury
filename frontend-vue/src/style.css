@@ -470,7 +470,7 @@ select {
 .icon-tabbar {
   align-items: stretch;
   justify-content: space-around;
-  /* Opaque background: backdrop-filter on a sticky bar repaints every scroll
+  /* Opaque background: backdrop-filter on the fixed bar repaints every scroll
      frame on iOS (visible jitter) and leaves a hairline seam under the icons. */
   background: #ffffff;
   border-top: 1px solid rgb(15 23 42 / 0.06);

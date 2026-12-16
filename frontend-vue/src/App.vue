@@ -50,14 +50,20 @@ const showTabbar = computed(() => route.name !== "not-found");
               </button>
             </nav>
           </aside>
-          <main class="min-w-0 flex-1">
+          <!-- pb reserves the fixed tabbar strip (66px + home-indicator inset)
+               so the last rows of every page clear it on mobile; the desktop
+               sidebar layout has no bar. -->
+          <main class="min-w-0 flex-1 pb-[calc(4.25rem_+_var(--k-safe-area-bottom))] md:pb-0">
             <router-view v-slot="{ Component }">
               <Transition name="page" mode="out-in">
                 <component :is="Component" />
               </Transition>
             </router-view>
           </main>
-          <nav v-if="showTabbar" class="icon-tabbar flex sticky bottom-0 z-40 pb-safe md:hidden">
+          <!-- fixed, not sticky: iOS Safari drops a sticky-bottom bar out of the
+               viewport while long lists scroll (it "flies in" from below);
+               fixed ignores any containing-block/overflow ancestor entirely. -->
+          <nav v-if="showTabbar" class="icon-tabbar flex fixed inset-x-0 bottom-0 z-40 pb-safe md:hidden">
             <button
               v-for="tab in TABS"
               :key="tab.name"
