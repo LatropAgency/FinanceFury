@@ -87,6 +87,21 @@ describe("helper parity", () => {
     );
   });
 
+  it("map corporate action types (frontend-only, backend never emits these)", () => {
+    expect(mapOperationType("Дробление акций", "Сплит")).toBe("split");
+    expect(mapOperationType("Split 1:10", "split")).toBe("split");
+    expect(mapOperationType("Спинофф", "Выдел бумаг")).toBe("spinoff");
+    expect(mapOperationType("Spin-off", "выпуск")).toBe("spinoff");
+    expect(mapOperationType("слияние акций", "Merge")).toBe("merge");
+    expect(mapOperationType("Консолидация акций", "обратный сплит?")).toBe("split"); // "сплит" checked first
+  });
+
+  it("backend keywords keep priority over corporate-action keywords", () => {
+    // corp-action branches run AFTER покупка: a buy row mentioning a split stays a buy.
+    expect(mapOperationType("Покупка акций при сплите", "Сплит")).toBe("buy");
+    expect(mapOperationType("Продажа в рамках спиноффа", "Спинофф")).toBe("sell");
+  });
+
   it("normalize ticker", () => {
     for (const [raw, expected] of fixtures.ticker_cases) {
       expect(normalizeTicker(raw)).toBe(expected);

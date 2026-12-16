@@ -358,7 +358,7 @@ export function buildPositions(
   data: ReadData,
   accountId: string,
   asOf: string,
-  opts: { currency?: string } = {},
+  opts: { currency?: string; showSold?: boolean } = {},
 ): PositionOut[] {
   const native = accountCurrency(data, accountId);
   const reporting = (opts.currency ?? native).toUpperCase();
@@ -396,7 +396,7 @@ export function buildPositions(
 
   const provisional: Provisional[] = [];
   for (const [ticker, lot] of state.positions) {
-    if (lot.quantity.v.isZero()) {
+    if (!opts.showSold && lot.quantity.v.isZero()) {
       continue;
     }
     const inst = instruments.get(ticker) ?? null;

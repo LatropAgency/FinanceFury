@@ -12,7 +12,12 @@ import DatePicker from "@/components/DatePicker.vue";
 import FilterChip from "@/components/FilterChip.vue";
 import { inputClass } from "@/utils/inputStyles";
 
-const props = defineProps<{ opened: boolean; op: OperationRecord | null }>();
+const props = defineProps<{
+  opened: boolean;
+  op: OperationRecord | null;
+  /** Quick-add entry point: preselect this type when creating (op=null). */
+  initialType?: OperationType;
+}>();
 const emit = defineEmits<{ close: [] }>();
 
 const { t } = useI18n();
@@ -26,8 +31,12 @@ const TYPES: OperationType[] = [
   "dividend",
   "fee",
   "tax",
+  "split",
+  "spinoff",
+  "merge",
 ];
 const TRADE_TYPES = new Set<OperationType>(["buy", "sell"]);
+const CORP_TYPES = new Set<OperationType>(["split", "spinoff", "merge"]);
 const CURRENCIES = ["RUB", "USD", "EUR", "PLN", "BYN"] as const;
 
 const form = reactive({
@@ -63,7 +72,7 @@ watch(
     form.currency = op?.currency ?? account?.currency ?? "RUB";
     if (form.account_id !== prevAccountId) suppressAccountCurrencySync = true;
     form.op_date = op?.op_date ?? todayIso();
-    form.type = op?.type ?? "buy";
+    form.type = op?.type ?? props.initialType ?? "buy";
     form.ticker = op?.instrument_id
       ? data.instruments.find((i) => i.id === op.instrument_id)?.ticker ?? ""
       : "";
@@ -89,9 +98,14 @@ watch(
 );
 
 const isTrade = computed(() => TRADE_TYPES.has(form.type));
+const isCorpAction = computed(() => CORP_TYPES.has(form.type));
 
-/** Buy/sell: amount derives from qty×price when both present (exact decimal). */
+/** Buy/sell: amount derives from qty×price when both present (exact decimal).
+ * Corporate actions: cash is untouched — amount is always "0". */
 function computedAmount(): string {
+  if (isCorpAction.value) {
+    return "0";
+  }
   if (isTrade.value && form.quantity !== "" && form.price !== "") {
     try {
       return new Decimal(form.quantity).mul(form.price).toString();
@@ -104,9 +118,30 @@ function computedAmount(): string {
   return form.amount;
 }
 
-const canSave = computed(() =>
-  Boolean(form.account_id && form.op_date && computedAmount() !== ""),
-);
+/** Strict decimal check: rejects free-text junk ("1,5", "1 000", "abc") and
+ * decimal.js's "NaN" acceptance, which would otherwise poison replay. */
+function strictDecimal(raw: string): Decimal | null {
+  try {
+    const d = new Decimal(raw.trim());
+    return d.isFinite() && !d.isNaN() ? d : null;
+  } catch {
+    return null;
+  }
+}
+
+const canSave = computed(() => {
+  if (!form.account_id || !form.op_date) return false;
+  // Corporate actions carry no amount — the credited quantity is the payload.
+  // Split/spinoff credit shares (must be positive); merge cancels them (may be
+  // negative). Zero quantity is meaningless (replay skips such rows).
+  if (isCorpAction.value) {
+    const qty = strictDecimal(form.quantity);
+    if (qty === null || qty.isZero()) return false;
+    if (form.type === "split" || form.type === "spinoff") return qty.isPositive();
+    return true; // merge: negative (cancellation) is valid
+  }
+  return computedAmount() !== "";
+});
 
 async function save(): Promise<void> {
   if (!canSave.value) return;
@@ -116,7 +151,8 @@ async function save(): Promise<void> {
     op_date: form.op_date,
     op_time: props.op?.op_time ?? null,
     type: form.type,
-    quantity: isTrade.value && form.quantity !== "" ? form.quantity : null,
+    quantity:
+      (isTrade.value || isCorpAction.value) && form.quantity !== "" ? form.quantity : null,
     price: isTrade.value && form.price !== "" ? form.price : null,
     amount: computedAmount(),
     currency: form.currency,
@@ -126,8 +162,11 @@ async function save(): Promise<void> {
   };
   try {
     if (props.op) {
+      // Mirror the create path: resolve-or-create the instrument so correcting
+      // the ticker to an unregistered symbol doesn't silently null it out and
+      // drop the operation from replay.
       const instrumentId = ticker
-        ? data.instruments.find((i) => i.ticker === ticker)?.id ?? null
+        ? (await data.ensureInstrument(ticker, form.currency))?.id ?? null
         : null;
       await data.updateOperation(props.op.id, { ...shared, instrument_id: instrumentId });
     } else {
@@ -165,7 +204,7 @@ async function remove(): Promise<void> {
   >
     <div class="flex flex-col gap-4 p-4">
 
-        <!-- Wrapping chips: 7 types never fit a segmented row on a phone. -->
+        <!-- Wrapping chips: 10 types never fit a segmented row on a phone. -->
         <div class="flex flex-wrap gap-2">
           <FilterChip
             v-for="type in TYPES"
@@ -228,17 +267,26 @@ async function remove(): Promise<void> {
             <input v-model="form.price" type="text" inputmode="decimal" :class="inputClass" />
           </label>
         </div>
+        <label
+          v-else-if="isCorpAction"
+          class="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400"
+        >
+          {{ t("ops.corpQuantity") }}
+          <input v-model="form.quantity" type="text" inputmode="decimal" :class="inputClass" />
+        </label>
 
-        <label class="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
-          {{ isTrade ? t("ops.amountDerived") : t("ops.amount") }}
+        <label v-if="!isTrade && !isCorpAction" class="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
+          {{ t("ops.amount") }}
           <input
-            v-if="!isTrade"
             v-model="form.amount"
             type="text"
             inputmode="decimal"
             :class="inputClass"
           />
-          <output v-else class="rounded-lg bg-gray-100 px-3 py-2 text-sm dark:bg-gray-800">
+        </label>
+        <label v-else-if="isTrade" class="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
+          {{ t("ops.amountDerived") }}
+          <output class="rounded-lg bg-gray-100 px-3 py-2 text-sm dark:bg-gray-800">
             {{ computedAmount() || "—" }}
           </output>
         </label>

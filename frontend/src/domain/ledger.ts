@@ -11,6 +11,7 @@ import type { OperationRecord } from "../db/records";
 import {
   type PyDecimal,
   pyAdd,
+  pyCmp,
   pyDiv,
   pyMul,
   pyNeg,
@@ -216,6 +217,26 @@ export function replay(
     } else if (op.type === "tax") {
       state.cash = pySub(state.cash, amount);
       state.taxes = pyAdd(state.taxes, amount);
+    } else if (op.type === "split" || op.type === "spinoff" || op.type === "merge") {
+      // Corporate actions (frontend-only): shares are credited/debited at zero
+      // cost — cash is untouched, average price moves. Skip rows without an
+      // instrument or without a quantity (amount may be any value, incl. 0).
+      if (ticker === null || !pyTruthy(qty)) {
+        continue;
+      }
+      let lot = state.positions.get(ticker);
+      if (!lot) {
+        lot = { quantity: ZERO, cost: ZERO };
+        state.positions.set(ticker, lot);
+      }
+      lot.quantity = pyAdd(lot.quantity, qty);
+      // Mirror the sell branch's cleanup: drop orphaned cost once the lot is
+      // (near-)empty, and clamp a negative merge on an empty/fully-sold book —
+      // corp-action lots carry no cost, so zeroing loses nothing.
+      if (lot.quantity.v.abs().lessThan(QTY_EPS.v) || pyCmp(lot.quantity, ZERO) < 0) {
+        lot.quantity = ZERO;
+        lot.cost = ZERO;
+      }
     }
   }
   return state;

@@ -80,6 +80,7 @@ export const usePortfolioStore = defineStore("portfolio", () => {
   const ui = useUiStore();
 
   const selectedBrokerId = persistedRef<string | null>("portfolio.selectedBrokerId", null);
+  const showSold = persistedRef<boolean>("portfolio.showSold", false);
   const year = ref<number | null>(null);
 
   const brokers = computed(() => data.brokerAccounts);
@@ -134,7 +135,10 @@ export const usePortfolioStore = defineStore("portfolio", () => {
 
   const positions = computed<PositionOut[]>(() =>
     scopeBrokerIds.value.flatMap((id) =>
-      buildPositions(data.readData, id, ui.asOf, { currency: ui.displayCurrency }),
+      buildPositions(data.readData, id, ui.asOf, {
+        currency: ui.displayCurrency,
+        showSold: showSold.value,
+      }),
     ),
   );
 
@@ -359,6 +363,7 @@ export const usePortfolioStore = defineStore("portfolio", () => {
 
   return {
     selectedBrokerId,
+    showSold,
     activeBrokerId,
     scopeBrokerIds,
     brokers,

@@ -20,6 +20,9 @@ export const OPERATION_TYPES: OperationType[] = [
   "dividend",
   "fee",
   "tax",
+  "split",
+  "spinoff",
+  "merge",
 ];
 
 export interface OperationRow {

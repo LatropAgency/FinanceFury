@@ -153,6 +153,16 @@ export function mapOperationType(operation: string, fullName: string): Operation
   if (blob.includes("покупка")) {
     return "buy";
   }
+  // Frontend-only corporate actions (backend does not emit these; parsed on import).
+  if (blob.includes("сплит") || blob.includes("дроблен") || blob.includes("split")) {
+    return "split";
+  }
+  if (blob.includes("спинофф") || blob.includes("spin-off") || blob.includes("spinoff")) {
+    return "spinoff";
+  }
+  if (blob.includes("слияни") || blob.includes("консолидац") || blob.includes("merge")) {
+    return "merge";
+  }
   throw new FinamError(`Unknown operation type: ${operation} / ${fullName}`);
 }
 

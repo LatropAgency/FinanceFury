@@ -5,12 +5,13 @@ import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import { Button, Navbar, Searchbar } from "konsta/vue";
-import BottomSheet from "@/components/BottomSheet.vue";
 import DatePicker from "@/components/DatePicker.vue";
 import FilterChip from "@/components/FilterChip.vue";
+import OperationSheet from "@/components/OperationSheet.vue";
 import VChart from "vue-echarts";
 import "@/charts/echarts";
 import type { PositionOut } from "@core/domain/portfolio";
+import type { OperationType } from "@core/db/records";
 import { HISTORY_RANGE_OPTIONS, type HistoryRangePreset } from "@core/utils/dateRange";
 import { useCalendarStore } from "@/stores/calendar";
 import { usePortfolioStore } from "@/stores/portfolio";
@@ -18,7 +19,7 @@ import { useDataStore } from "@/stores/data";
 import { usePricesStore } from "@/stores/prices";
 import { useUiStore } from "@/stores/ui";
 import { formatAmount, formatMoney, moneyDecimal } from "@/format/money";
-import { formatDate, isoToDate as toLocalDate, todayIso } from "@/utils/dates";
+import { isoToDate as toLocalDate } from "@/utils/dates";
 import AsOfBar from "@/components/AsOfBar.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import SegmentedControl from "@/components/SegmentedControl.vue";
@@ -31,8 +32,8 @@ const prices = usePricesStore();
 const ui = useUiStore();
 
 const search = ref("");
-const detailPos = ref<PositionOut | null>(null);
-const detailOpen = ref(false);
+const opSheetOpen = ref(false);
+const opInitialType = ref<OperationType>("buy");
 
 // --- broker chips -------------------------------------------------------------
 const brokerChips = computed(() =>
@@ -152,7 +153,7 @@ const hasMovers = computed(
 
 function openMover(ticker: string): void {
   const pos = portfolio.positions.find((p) => p.ticker === ticker);
-  if (pos) openDetail(pos);
+  if (pos) openAsset(pos);
 }
 
 // --- dividends (Snowball parity, phase 2) ----------------------------------------
@@ -382,25 +383,84 @@ function pctClass(value: string | null): string {
     : "text-red-600 dark:text-red-400";
 }
 
-// --- detail sheet: manual price override ------------------------------------------
-const overridePrice = ref("");
-const overrideDate = ref(todayIso());
+// --- sorting, quick-add, asset navigation (Snowball parity, phase 3) -------------
+type SortKey = "market_value" | "cost" | "unrealized" | "div_yield" | "name";
+const sortKey = ref<SortKey>("market_value");
 
-function openDetail(pos: PositionOut): void {
-  detailPos.value = pos;
-  overridePrice.value = pos.price ?? "";
-  overrideDate.value = ui.asOf;
-  detailOpen.value = true;
+/** dividends / remaining cost, as a percent string ("12.34") or null when undefined. */
+function divYieldOf(pos: PositionOut): string | null {
+  const cost = moneyDecimal(pos.cost);
+  if (cost.isZero()) return null;
+  return moneyDecimal(pos.dividends).div(cost).mul(100).toFixed(2);
 }
 
-async function saveOverride(): Promise<void> {
-  const pos = detailPos.value;
-  if (!pos || overridePrice.value === "" || overrideDate.value === "") return;
-  const inst = data.instrumentByTicker.get(pos.ticker.toUpperCase());
-  if (!inst) return;
-  await prices.setManualPrice(inst.id, overrideDate.value, overridePrice.value.trim());
-  detailOpen.value = false;
+const sortedPositions = computed(() => {
+  const list = [...filteredPositions.value];
+  if (sortKey.value === "name") {
+    list.sort((a, b) => (a.name ?? a.ticker).localeCompare(b.name ?? b.ticker));
+    return list;
+  }
+  if (sortKey.value === "div_yield") {
+    // Null yields (zero cost) sort last in both directions.
+    list.sort((a, b) => {
+      const ay = divYieldOf(a);
+      const by = divYieldOf(b);
+      if (ay === null && by === null) return 0;
+      if (ay === null) return 1;
+      if (by === null) return -1;
+      return moneyDecimal(by).minus(moneyDecimal(ay)).toNumber();
+    });
+    return list;
+  }
+  // Numeric columns: nulls last, descending (money columns default desc).
+  const pick = (p: PositionOut): string | null =>
+    sortKey.value === "market_value"
+      ? p.market_value
+      : sortKey.value === "cost"
+        ? p.cost
+        : p.unrealized;
+  list.sort((a, b) => {
+    const av = pick(a);
+    const bv = pick(b);
+    if (av === null && bv === null) return 0;
+    if (av === null) return 1;
+    if (bv === null) return -1;
+    return moneyDecimal(bv).minus(moneyDecimal(av)).toNumber();
+  });
+  return list;
+});
+
+function quickAdd(type: OperationType): void {
+  opInitialType.value = type;
+  opSheetOpen.value = true;
 }
+
+function openAsset(pos: PositionOut): void {
+  router.push(`/asset/${encodeURIComponent(pos.isin ?? pos.ticker)}`);
+}
+
+/** Display-currency toggle: every currency actually in use, plus the current pick. */
+const currencyOptions = computed<Array<{ value: string; label: string }>>(() => {
+  const set = new Set<string>(data.brokerAccounts.map((a) => a.currency));
+  set.add(ui.displayCurrency);
+  return [...set].sort().map((c) => ({ value: c, label: c }));
+});
+
+const sortOptions = computed<Array<{ value: SortKey; label: string }>>(() => [
+  { value: "market_value", label: t("portfolio.sortMarketValue") },
+  { value: "cost", label: t("portfolio.sortCost") },
+  { value: "unrealized", label: t("portfolio.sortUnrealized") },
+  { value: "div_yield", label: t("portfolio.sortDivYield") },
+  { value: "name", label: t("portfolio.sortName") },
+]);
+
+const quickAddTypes = computed<Array<{ value: OperationType; label: string }>>(() => [
+  { value: "buy", label: t("portfolio.quickBuy") },
+  { value: "sell", label: t("portfolio.quickSell") },
+  { value: "dividend", label: t("portfolio.quickDividend") },
+  { value: "deposit", label: t("portfolio.quickDeposit") },
+  { value: "withdrawal", label: t("portfolio.quickWithdrawal") },
+]);
 
 function weightText(pos: PositionOut): string | null {
   if (pos.weight === null) return null;
@@ -691,14 +751,46 @@ function weightText(pos: PositionOut): string | null {
 
       <!-- Positions -->
       <section v-if="portfolio.positions.length > 0" class="space-y-2">
+        <!-- Quick-add (Snowball parity, phase 3): preselected operation sheet -->
+        <div class="flex gap-2 overflow-x-auto px-1 py-0.5">
+          <FilterChip
+            v-for="q in quickAddTypes"
+            :key="q.value"
+            :active="false"
+            @click="quickAdd(q.value)"
+          >
+            {{ q.label }}
+          </FilterChip>
+        </div>
         <Searchbar rounded :value="search" :placeholder="t('portfolio.searchPositions')" @input="search = ($event.target as HTMLInputElement).value" />
+        <!-- Sort + display currency + show-sold toggle -->
+        <div class="flex flex-wrap items-center gap-2 px-1">
+          <div class="min-w-0 flex-1 basis-full sm:basis-auto">
+            <SegmentedControl
+              :model-value="sortKey"
+              :options="sortOptions"
+              @update:model-value="sortKey = $event"
+            />
+          </div>
+          <SegmentedControl
+            :model-value="ui.displayCurrency"
+            :options="currencyOptions"
+            @update:model-value="ui.setDisplayCurrency($event)"
+          />
+          <FilterChip
+            :active="portfolio.showSold"
+            @click="portfolio.showSold = !portfolio.showSold"
+          >
+            {{ t("portfolio.showSold") }}
+          </FilterChip>
+        </div>
         <div class="card overflow-hidden">
           <ul class="divide-y divide-gray-100 dark:divide-gray-800">
             <li
-              v-for="pos in filteredPositions"
+              v-for="pos in sortedPositions"
               :key="pos.ticker"
               class="flex cursor-pointer items-center justify-between gap-3 px-4 py-2.5 transition-colors duration-150 hover:bg-gray-50 active:bg-gray-100 dark:hover:bg-white/[0.04] dark:active:bg-white/[0.07]"
-              @click="openDetail(pos)"
+              @click="openAsset(pos)"
             >
               <div class="min-w-0">
                 <div class="flex items-center gap-2">
@@ -733,7 +825,7 @@ function weightText(pos: PositionOut): string | null {
             </li>
           </ul>
           <p
-            v-if="filteredPositions.length === 0"
+            v-if="sortedPositions.length === 0"
             class="px-4 py-3 text-center text-xs text-gray-400"
           >
             {{ t("portfolio.noSearchResults") }}
@@ -757,102 +849,12 @@ function weightText(pos: PositionOut): string | null {
       </section>
     </main>
 
-    <!-- Position detail + manual price override -->
-    <BottomSheet
-      :opened="detailOpen"
-      :title="detailPos?.ticker ?? ''"
-      :subtitle="detailPos?.name ?? ''"
-      @close="detailOpen = false"
-    >
-      <div v-if="detailPos" class="p-4">
-        <!-- Single column on phones: long labels + money values overflow the
-             two-across grid at narrow widths. -->
-        <dl class="grid grid-cols-1 gap-y-2 text-sm sm:grid-cols-2 sm:gap-x-4">
-            <div class="flex justify-between gap-2">
-              <dt class="text-gray-500 dark:text-gray-400">{{ t("portfolio.quantity") }}</dt>
-              <dd class="tabular-nums text-gray-900 dark:text-gray-100">
-                {{ formatAmount(detailPos.quantity, ui.localeTag) }}
-              </dd>
-            </div>
-            <div class="flex justify-between gap-2">
-              <dt class="text-gray-500 dark:text-gray-400">{{ t("portfolio.avgPrice") }}</dt>
-              <dd class="tabular-nums text-gray-900 dark:text-gray-100">
-                {{ formatMoney(detailPos.average_price, summaryCurrency, ui.localeTag) }}
-              </dd>
-            </div>
-            <div class="flex justify-between gap-2">
-              <dt class="text-gray-500 dark:text-gray-400">{{ t("portfolio.cost") }}</dt>
-              <dd class="tabular-nums text-gray-900 dark:text-gray-100">
-                {{ formatMoney(detailPos.cost, summaryCurrency, ui.localeTag) }}
-              </dd>
-            </div>
-            <div class="flex justify-between gap-2">
-              <dt class="text-gray-500 dark:text-gray-400">{{ t("portfolio.marketValue") }}</dt>
-              <dd class="tabular-nums text-gray-900 dark:text-gray-100">
-                {{ detailPos.market_value !== null ? formatMoney(detailPos.market_value, summaryCurrency, ui.localeTag) : "—" }}
-              </dd>
-            </div>
-            <div class="flex justify-between gap-2">
-              <dt class="text-gray-500 dark:text-gray-400">{{ t("portfolio.unrealized") }}</dt>
-              <dd class="tabular-nums" :class="pctClass(detailPos.unrealized)">
-                {{ detailPos.unrealized !== null ? formatMoney(detailPos.unrealized, summaryCurrency, ui.localeTag) : "—" }}
-              </dd>
-            </div>
-            <div class="flex justify-between gap-2">
-              <dt class="text-gray-500 dark:text-gray-400">{{ t("portfolio.realized") }}</dt>
-              <dd class="tabular-nums text-gray-900 dark:text-gray-100">
-                {{ formatMoney(detailPos.realized, summaryCurrency, ui.localeTag) }}
-              </dd>
-            </div>
-            <div class="flex justify-between gap-2">
-              <dt class="text-gray-500 dark:text-gray-400">{{ t("portfolio.dividends") }}</dt>
-              <dd class="tabular-nums text-gray-900 dark:text-gray-100">
-                {{ formatMoney(detailPos.dividends, summaryCurrency, ui.localeTag) }}
-              </dd>
-            </div>
-          </dl>
-
-          <div class="mt-4 rounded-xl bg-gray-50 p-3 dark:bg-gray-800/60">
-            <div class="text-xs font-medium text-gray-500 dark:text-gray-400">
-              {{ t("portfolio.manualPrice") }}
-            </div>
-            <p v-if="detailPos.price_date" class="mt-1 text-xs text-gray-400">
-              {{ t("portfolio.lastPriceDate", { date: formatDate(detailPos.price_date, ui.localeTag) }) }}
-            </p>
-            <!-- Stacked on phones: long override prices and date-picker
-                 triggers overflow a two-across flex row at narrow widths. -->
-            <div class="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <label class="flex min-w-0 flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
-                {{ t("portfolio.overridePrice") }}
-                <input
-                  v-model="overridePrice"
-                  type="text"
-                  inputmode="decimal"
-                  class="w-full min-w-0 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
-                />
-              </label>
-              <div class="flex min-w-0 flex-col gap-1">
-                <span class="text-xs text-gray-500 dark:text-gray-400">
-                  {{ t("portfolio.overrideDate") }}
-                </span>
-                <DatePicker
-                  :model-value="overrideDate || null"
-                  @update:model-value="(v) => (overrideDate = v ?? '')"
-                />
-              </div>
-            </div>
-            <Button
-              small
-              filled
-              rounded
-              class="mt-3"
-              :disabled="overridePrice === ''"
-              @click="saveOverride"
-            >
-              {{ t("common.save") }}
-            </Button>
-          </div>
-      </div>
-    </BottomSheet>
+    <!-- Quick-add: preselected operation type from the button pressed -->
+    <OperationSheet
+      :opened="opSheetOpen"
+      :op="null"
+      :initial-type="opInitialType"
+      @close="opSheetOpen = false"
+    />
   </div>
 </template>

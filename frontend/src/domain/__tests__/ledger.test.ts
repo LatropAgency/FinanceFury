@@ -222,6 +222,92 @@ describe("replay — asOf cutoff and ordering", () => {
   });
 });
 
+describe("replay — corporate actions (split/spinoff/merge, frontend-only)", () => {
+  it("split credits quantity at zero cost: cash and realized untouched", () => {
+    const state = replay(
+      [
+        op({ id: "b1", op_date: "2024-01-10", type: "buy", instrument_id: "SBER", quantity: "100", price: "10.00", amount: "1000.00" }),
+        op({ id: "sp1", op_date: "2024-02-10", type: "split", instrument_id: "SBER", quantity: "100", amount: "0" }),
+      ],
+      tickerOf,
+    );
+    const lot = state.positions.get("SBER")!;
+    expect(pyStr(lot.quantity)).toBe("200");
+    expect(pyStr(lot.cost)).toBe("1000.00"); // zero-cost credit
+    expect(moneyStr(lotAverage(lot))).toBe("5.00"); // 1000.00 / 200
+    expect(pyStr(state.cash)).toBe("-1000.00");
+    expect(pyStr(state.realized)).toBe("0");
+    expect(state.realized_trades).toHaveLength(0);
+  });
+
+  it("spinoff credits quantity like a split", () => {
+    const state = replay(
+      [
+        op({ id: "b1", op_date: "2024-01-10", type: "buy", instrument_id: "GAZP", quantity: "50", amount: "5000.00" }),
+        op({ id: "so1", op_date: "2024-03-01", type: "spinoff", instrument_id: "GAZP", quantity: "10", amount: "0" }),
+      ],
+      tickerOf,
+    );
+    const lot = state.positions.get("GAZP")!;
+    expect(pyStr(lot.quantity)).toBe("60");
+    expect(pyStr(lot.cost)).toBe("5000.00");
+    expect(pyStr(state.cash)).toBe("-5000.00");
+  });
+
+  it("merge with negative quantity debits the lot (consolidation)", () => {
+    const state = replay(
+      [
+        op({ id: "b1", op_date: "2024-01-10", type: "buy", instrument_id: "AFKS", quantity: "1000", price: "10.00", amount: "10000.00" }),
+        op({ id: "mg1", op_date: "2024-05-01", type: "merge", instrument_id: "AFKS", quantity: "-900", amount: "0" }),
+      ],
+      tickerOf,
+    );
+    const lot = state.positions.get("AFKS")!;
+    expect(pyStr(lot.quantity)).toBe("100");
+    expect(pyStr(lot.cost)).toBe("10000.00"); // cost unchanged, avg rises to 100.00
+    expect(moneyStr(lotAverage(lot))).toBe("100.00");
+    expect(pyStr(state.cash)).toBe("-10000.00");
+  });
+
+  it("corp actions without an instrument or with zero quantity are skipped", () => {
+    const state = replay(
+      [
+        op({ id: "sp1", op_date: "2024-01-10", type: "split", quantity: "100", amount: "0" }),
+        op({ id: "sp2", op_date: "2024-01-11", type: "split", instrument_id: "SBER", amount: "0" }),
+        op({ id: "sp3", op_date: "2024-01-12", type: "split", instrument_id: "SBER", quantity: "0", amount: "0" }),
+      ],
+      tickerOf,
+    );
+    expect(state.positions.size).toBe(0);
+    expect(pyStr(state.cash)).toBe("0");
+  });
+
+  it("corp action on an empty book opens a lot at zero cost", () => {
+    const state = replay(
+      [op({ id: "so1", op_date: "2024-03-01", type: "spinoff", instrument_id: "NEW", quantity: "5", amount: "0" })],
+      tickerOf,
+    );
+    const lot = state.positions.get("NEW")!;
+    expect(pyStr(lot.quantity)).toBe("5");
+    expect(pyStr(lot.cost)).toBe("0");
+  });
+
+  it("negative merge that over-debits clamps the lot to zero (no negative position)", () => {
+    const state = replay(
+      [
+        op({ id: "b1", op_date: "2024-01-10", type: "buy", instrument_id: "SBER", quantity: "100", price: "10.00", amount: "1000.00" }),
+        op({ id: "s1", op_date: "2024-02-01", type: "sell", instrument_id: "SBER", quantity: "100", price: "12.00", amount: "1200.00" }),
+        op({ id: "mg1", op_date: "2024-03-01", type: "merge", instrument_id: "SBER", quantity: "-100", amount: "0" }),
+      ],
+      tickerOf,
+    );
+    const lot = state.positions.get("SBER")!;
+    expect(pyStr(lot.quantity)).toBe("0"); // clamped, not -100
+    expect(pyStr(lot.cost)).toBe("0"); // no orphaned cost inflating remaining_cost
+    expect(pyStr(state.cash)).toBe("200.00"); // corp action leaves cash untouched
+  });
+});
+
 describe("moneyStr serialization", () => {
   it("round-trips scale-preserving strings", () => {
     const state = replay(

@@ -24,7 +24,10 @@ export type OperationType =
   | "withdrawal"
   | "dividend"
   | "fee"
-  | "tax";
+  | "tax"
+  | "split"
+  | "spinoff"
+  | "merge";
 
 export type Account = {
   id: string;

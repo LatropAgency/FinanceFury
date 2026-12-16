@@ -23,7 +23,10 @@ export type OperationType =
   | "withdrawal"
   | "dividend"
   | "fee"
-  | "tax";
+  | "tax"
+  | "split"
+  | "spinoff"
+  | "merge";
 
 export type OperationSource = "manual" | "finam_csv";
 export type FxSource = "cbr" | "manual";

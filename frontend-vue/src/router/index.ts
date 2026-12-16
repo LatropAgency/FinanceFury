@@ -5,6 +5,7 @@ const router = createRouter({
   routes: [
     { path: "/", name: "capital", component: () => import("@/pages/CapitalPage.vue") },
     { path: "/portfolio", name: "portfolio", component: () => import("@/pages/PortfolioPage.vue") },
+    { path: "/asset/:isin", name: "asset", component: () => import("@/pages/AssetPage.vue") },
     { path: "/calendar", name: "calendar", component: () => import("@/pages/CalendarPage.vue") },
     { path: "/operations", name: "operations", component: () => import("@/pages/OperationsPage.vue") },
     { path: "/settings", name: "settings", component: () => import("@/pages/SettingsPage.vue") },
