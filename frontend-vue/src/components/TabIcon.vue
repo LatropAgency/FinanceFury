@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** Minimal inline SVG tab icons (no icon dependency in the bundle). */
-defineProps<{ name: "capital" | "portfolio" | "calendar" | "operations" | "settings" }>();
+defineProps<{ name: "capital" | "portfolio" | "calendar" | "goals" | "operations" | "settings" }>();
 </script>
 
 <template>
@@ -41,6 +41,15 @@ defineProps<{ name: "capital" | "portfolio" | "calendar" | "operations" | "setti
     <path d="M4 6h16" />
     <path d="M4 12h16" />
     <path d="M4 18h10" />
+  </svg>
+  <svg
+    v-else-if="name === 'goals'"
+    width="24" height="24" viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
+  >
+    <circle cx="12" cy="12" r="9" />
+    <circle cx="12" cy="12" r="5" />
+    <circle cx="12" cy="12" r="1.2" />
   </svg>
   <svg
     v-else

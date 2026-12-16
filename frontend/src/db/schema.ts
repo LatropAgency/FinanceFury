@@ -3,13 +3,14 @@ import type {
   AccountRecord,
   BalanceSnapshotRecord,
   FxRateRecord,
+  GoalRecord,
   ImportBatchRecord,
   InstrumentRecord,
   OperationRecord,
   PriceRecord,
 } from "./records";
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 /** Key-value meta store: schemaVersion, lastBackupAt, drive config, auth tokens. */
 export interface MetaEntry {
@@ -25,10 +26,11 @@ export class CapitalDb extends Dexie {
   prices!: Table<PriceRecord, string>;
   fx_rates!: Table<FxRateRecord, string>;
   balance_snapshots!: Table<BalanceSnapshotRecord, string>;
+  goals!: Table<GoalRecord, string>;
   meta!: Table<MetaEntry, string>;
 
-  constructor() {
-    super("capital-app");
+  constructor(name = "capital-app") {
+    super(name);
     this.version(SCHEMA_VERSION).stores({
       accounts: "id, kind, parent_id, name",
       instruments: "id, &ticker", // ticker unique — cannot list plain + &ticker (same index name)
@@ -38,6 +40,7 @@ export class CapitalDb extends Dexie {
       prices: "id, instrument_id, date, [instrument_id+date]",
       fx_rates: "id, currency, date, [currency+date]",
       balance_snapshots: "id, account_id, date, [account_id+date]",
+      goals: "id, target_date",
       meta: "key",
     });
   }

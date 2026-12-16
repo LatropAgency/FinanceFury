@@ -17,6 +17,8 @@ import type {
   AccountRecord,
   BalanceSnapshotRecord,
   FxRateRecord,
+  GoalRecord,
+  GoalType,
   ImportBatchRecord,
   InstrumentRecord,
   OperationRecord,
@@ -52,6 +54,18 @@ export interface OperationInput {
   comment?: string | null;
 }
 
+/** Savings goal (local-only table; not part of ReadData/SnapshotPayload). */
+export interface GoalInput {
+  name: string;
+  type: GoalType;
+  /** Target amount, decimal string. */
+  amount: string;
+  target_date: string;
+  /** Monthly contribution, decimal string ("0" = none). */
+  monthly_topup?: string;
+  note?: string | null;
+}
+
 export const useDataStore = defineStore("data", () => {
   const accounts = ref<AccountRecord[]>([]);
   const instruments = ref<InstrumentRecord[]>([]);
@@ -60,6 +74,7 @@ export const useDataStore = defineStore("data", () => {
   const prices = ref<PriceRecord[]>([]);
   const fxRates = ref<FxRateRecord[]>([]);
   const balanceSnapshots = ref<BalanceSnapshotRecord[]>([]);
+  const goals = ref<GoalRecord[]>([]);
   const loaded = ref(false);
   const loading = ref(false);
 
@@ -76,7 +91,7 @@ export const useDataStore = defineStore("data", () => {
   async function loadAll(): Promise<void> {
     loading.value = true;
     try {
-      const [a, i, o, b, p, f, s] = await Promise.all([
+      const [a, i, o, b, p, f, s, g] = await Promise.all([
         db.accounts.toArray(),
         db.instruments.toArray(),
         db.operations.toArray(),
@@ -84,6 +99,7 @@ export const useDataStore = defineStore("data", () => {
         db.prices.toArray(),
         db.fx_rates.toArray(),
         db.balance_snapshots.toArray(),
+        db.goals.toArray(),
       ]);
       accounts.value = a;
       instruments.value = i;
@@ -92,6 +108,7 @@ export const useDataStore = defineStore("data", () => {
       prices.value = p;
       fxRates.value = f;
       balanceSnapshots.value = s;
+      goals.value = g;
       loaded.value = true;
     } finally {
       loading.value = false;
@@ -119,6 +136,9 @@ export const useDataStore = defineStore("data", () => {
   }
   async function reloadBalanceSnapshots(): Promise<void> {
     balanceSnapshots.value = await db.balance_snapshots.toArray();
+  }
+  async function reloadGoals(): Promise<void> {
+    goals.value = await db.goals.toArray();
   }
 
   // --- derived lookups ------------------------------------------------------
@@ -331,6 +351,47 @@ export const useDataStore = defineStore("data", () => {
     await reloadImportBatches();
   }
 
+  // --- goal CRUD (local-only; excluded from ReadData and Drive snapshots) -----
+  async function createGoal(input: GoalInput): Promise<GoalRecord> {
+    const now = nowIso();
+    const rec: GoalRecord = {
+      id: newId(),
+      name: input.name.trim(),
+      type: input.type,
+      amount: input.amount,
+      target_date: input.target_date,
+      monthly_topup: input.monthly_topup ?? "0",
+      note: input.note ?? null,
+      created_at: now,
+      local_updated_at: now,
+    };
+    await db.goals.put(rec);
+    await reloadGoals();
+    return rec;
+  }
+
+  async function updateGoal(
+    id: string,
+    patch: Partial<Omit<GoalRecord, "id" | "created_at">>,
+  ): Promise<void> {
+    const existing = goals.value.find((g) => g.id === id);
+    if (!existing) throw new Error(`Goal ${id} not found`);
+    const updated: GoalRecord = {
+      ...existing,
+      ...patch,
+      id: existing.id,
+      created_at: existing.created_at,
+      local_updated_at: nowIso(),
+    };
+    await db.goals.put(updated);
+    await reloadGoals();
+  }
+
+  async function deleteGoal(id: string): Promise<void> {
+    await db.goals.delete(id);
+    await reloadGoals();
+  }
+
   return {
     // state
     accounts,
@@ -340,6 +401,7 @@ export const useDataStore = defineStore("data", () => {
     prices,
     fxRates,
     balanceSnapshots,
+    goals,
     loaded,
     loading,
     readData,
@@ -364,5 +426,8 @@ export const useDataStore = defineStore("data", () => {
     deleteFxRate,
     upsertBalanceSnapshots,
     upsertImportBatch,
+    createGoal,
+    updateGoal,
+    deleteGoal,
   };
 });

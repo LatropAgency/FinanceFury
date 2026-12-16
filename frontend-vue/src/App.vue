@@ -18,6 +18,7 @@ const TABS = [
   { name: "capital", to: "/", labelKey: "tabs.capital" },
   { name: "portfolio", to: "/portfolio", labelKey: "tabs.portfolio" },
   { name: "calendar", to: "/calendar", labelKey: "tabs.calendar" },
+  { name: "goals", to: "/goals", labelKey: "tabs.goals" },
   { name: "operations", to: "/operations", labelKey: "tabs.operations" },
   { name: "settings", to: "/settings", labelKey: "tabs.settings" },
 ] as const;

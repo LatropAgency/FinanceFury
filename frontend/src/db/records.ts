@@ -132,6 +132,25 @@ export interface BalanceSnapshotRecord {
   local_updated_at: string;
 }
 
+export type GoalType = "capital" | "dividends";
+
+/** Savings goal (Phase 4). Local-only: NOT part of SnapshotPayload, which mirrors
+ * the backend sync whitelist — the backend has no goals table. */
+export interface GoalRecord {
+  id: string;
+  name: string;
+  /** "capital" = target net worth; "dividends" = target annual dividend income. */
+  type: GoalType;
+  /** Target amount, decimal string (display currency of the app at entry time). */
+  amount: string;
+  target_date: string; // YYYY-MM-DD
+  /** Monthly contribution feeding the "с пополнениями" scenario, decimal string ("0" = none). */
+  monthly_topup: string;
+  note: string | null;
+  created_at: string;
+  local_updated_at: string;
+}
+
 /** Snapshot envelope — SyncExportPayload shape plus import_batches, minus nothing
  * (prices/fx are included locally but excluded from Drive snapshots at the sync layer). */
 export interface SnapshotPayload {

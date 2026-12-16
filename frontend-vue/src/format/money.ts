@@ -42,6 +42,16 @@ export function formatMoney(
   }).format(d.toNumber());
 }
 
+/** ISO currency code → display symbol for the locale (e.g. "₽" for RUB). */
+export function currencySymbol(currency: string, localeTag: string): string {
+  const parts = new Intl.NumberFormat(localeTag, {
+    style: "currency",
+    currency,
+    currencyDisplay: "symbol",
+  }).formatToParts(0);
+  return parts.find((p) => p.type === "currency")?.value ?? currency;
+}
+
 /** Null → em-dash (missing price / missing rate), never "0". */
 export function formatMoneyOrNull(
   value: string | number | null | undefined,
