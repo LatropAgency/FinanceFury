@@ -226,7 +226,7 @@ function incomeLabel(key: string): string {
       <template v-if="segment === 'ledger'">
         <!-- Account chips + import -->
         <div class="flex items-center gap-2">
-          <div class="-mx-1 flex flex-1 gap-2 overflow-x-auto px-1 py-1">
+          <div class="flex flex-1 gap-2 overflow-x-auto px-1 py-1">
             <FilterChip
               :active="ops.effectiveAccountFilter === null"
               @click="ops.setAccount(null)"
@@ -297,7 +297,7 @@ function incomeLabel(key: string): string {
 
       <!-- ---------------- INCOME ---------------- -->
       <template v-else-if="segment === 'income'">
-        <div class="-mx-1 flex gap-2 overflow-x-auto px-1 py-1">
+        <div class="flex gap-2 overflow-x-auto px-1 py-1">
           <FilterChip
             :active="portfolio.year === null"
             @click="portfolio.setYear(null)"
@@ -357,7 +357,7 @@ function incomeLabel(key: string): string {
 
       <!-- ---------------- REALIZED ---------------- -->
       <template v-else>
-        <div class="-mx-1 flex gap-2 overflow-x-auto px-1 py-1">
+        <div class="flex gap-2 overflow-x-auto px-1 py-1">
           <FilterChip
             :active="portfolio.year === null"
             @click="portfolio.setYear(null)"

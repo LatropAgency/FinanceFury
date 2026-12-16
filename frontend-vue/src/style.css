@@ -15,18 +15,15 @@
   min-height: 100dvh;
 }
 
-/* Mobile PWA: kill horizontal page-pan and iOS rubber-band. One stray child
-   (e.g. a chip row bleeding past the viewport) would make the whole document
-   scrollable sideways, "moving" the app away from its borders. `clip` keeps
-   document scroll containers non-scrollable so sticky/absolute children and
-   Konsta popovers keep working (unlike `hidden`, which would make <html> a
-   scroll container and break viewport-relative sticky positioning). */
+/* Mobile PWA: disable the iOS rubber-band so the app can't be dragged away
+   from its borders. Deliberately NO overflow rule here — overflow-x on
+   html/body breaks position: sticky on iOS Safari (the sticky tabbar would
+   drop out of the viewport and become untappable). Horizontal panning is
+   prevented at the source instead: chip rows must not bleed past the
+   viewport (see -mx-1 removal in the pages). */
 html,
 body {
-  max-width: 100%;
-  overflow-x: hidden; /* fallback for older engines */
-  overflow-x: clip;
-  overscroll-behavior: none; /* no iOS rubber-band / swipe navigation */
+  overscroll-behavior: none;
 }
 
 /* Desktop layout: the App.vue sidebar replaces the old 480px phone frame;
@@ -356,6 +353,13 @@ button[color="red"]:not([filled]):active {
 }
 
 /* Searchbar: crisp bordered field instead of konsta's glass tint. */
+/* Konsta's bleed classes (-mx-2 w-[calc(100%+32px)]) stick 8px past the
+   viewport, making the whole document horizontally scrollable on phones.
+   Unlayered rules beat Tailwind utilities, so contain it here. */
+.k-searchbar {
+  margin-inline: 0;
+  max-width: 100%;
+}
 .k-searchbar > div {
   background: #fff;
   border: 1px solid rgb(15 23 42 / 0.08);

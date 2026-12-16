@@ -197,7 +197,7 @@ function weightText(pos: PositionOut): string | null {
 
     <main v-else class="stagger-in space-y-4 px-4 pb-8 pt-3">
       <!-- Broker chips -->
-      <div class="-mx-1 flex gap-2 overflow-x-auto px-1 py-1">
+      <div class="flex gap-2 overflow-x-auto px-1 py-1">
         <FilterChip
           :active="portfolio.activeBrokerId === null"
           @click="portfolio.setBroker(null)"
