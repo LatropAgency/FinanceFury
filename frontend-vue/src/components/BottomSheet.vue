@@ -139,6 +139,7 @@ function onPointerUp(): void {
   if (closing.value) return;
   const peek = peekPx.value;
   const moved = translate.value;
+  const startedAtPeek = startTranslate >= peek - 8;
   const downFlick = velocity > 0.45;
   const upFlick = velocity < -0.45;
   if (upFlick) snapTo(0);
@@ -149,7 +150,11 @@ function onPointerUp(): void {
     // otherwise it just collapses to the peek.
     if (moved >= peek) dismiss();
     else snapTo(peek);
-  } else snapTo(moved > peek / 2 ? peek : 0);
+  }
+  // Dragging further down while already sitting at the peek detent hides the
+  // sheet instead of sticking there.
+  else if (startedAtPeek && moved >= peek + 12) dismiss();
+  else snapTo(moved > peek / 2 ? peek : 0);
 }
 
 /** A tap (not a drag) on the header toggles the detents. */
