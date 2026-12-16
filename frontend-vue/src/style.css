@@ -672,6 +672,76 @@ button.settings-row-action:disabled {
   background: rgb(148 163 184 / 0.45);
 }
 
+/* Trailing icon action buttons: round tinted 36px tap targets (aria-label
+    carries the meaning; SVG glyphs inline in the page templates). */
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 9999px;
+  border: 0;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background-color 120ms ease, transform 120ms ease;
+}
+.icon-btn svg {
+  width: 1.0625rem;
+  height: 1.0625rem;
+}
+@media (hover: hover) {
+  .icon-btn:hover {
+    filter: brightness(0.96);
+  }
+}
+.icon-btn:active {
+  transform: scale(0.9);
+}
+.icon-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.icon-btn-blue { background: rgb(10 132 255 / 0.12); color: #0a84ff; }
+.icon-btn-gray { background: rgb(100 116 139 / 0.12); color: #64748b; }
+.dark .icon-btn-blue { background: rgb(10 132 255 / 0.2); color: #6cb2ff; }
+.dark .icon-btn-gray { background: rgb(148 163 184 / 0.15); color: #94a3b8; }
+.dark .icon-btn:hover {
+  filter: brightness(1.1);
+}
+
+/* iOS-style switch shown inside tappable settings rows (row is the control). */
+.ios-switch {
+  position: relative;
+  display: inline-block;
+  width: 3.125rem;
+  height: 1.875rem;
+  border-radius: 9999px;
+  background: rgb(120 132 148 / 0.32);
+  flex-shrink: 0;
+  transition: background-color 200ms ease;
+}
+.ios-switch-on {
+  background: #34c759;
+}
+.dark .ios-switch {
+  background: rgb(120 132 148 / 0.4);
+}
+.ios-switch-knob {
+  position: absolute;
+  top: 0.0625rem;
+  left: 0.0625rem;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 9999px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.25), 0 3px 8px rgb(0 0 0 / 0.12);
+  transition: transform 200ms ease;
+}
+.ios-switch-on .ios-switch-knob {
+  transform: translateX(1.25rem);
+}
+
 /* Inline result text + banners under grouped cards. */
 .settings-msg {
   margin: 0.5rem 0.25rem 0;

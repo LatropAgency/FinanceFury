@@ -3,7 +3,7 @@
     backups, advanced (recovery key, migration), appearance, about. */
 import { onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { Button, Navbar, Segmented, SegmentedButton, Sheet, Toggle } from "konsta/vue";
+import { Button, Navbar, Segmented, SegmentedButton, Sheet } from "konsta/vue";
 import type { AccountRecord } from "@core/db/records";
 import { BALANCES_TEMPLATE_CSV, balancesExportFilename, buildBalancesCsv, parseBalancesCsv } from "@core/domain/balancesCsv";
 import type { BalanceExportRow } from "@core/domain/balancesCsv";
@@ -195,8 +195,8 @@ onMounted(async () => {
   autoBackup.value = await isAutoBackupEnabled();
 });
 
-async function onAutoBackupToggle(event: Event): Promise<void> {
-  const enabled = (event.target as HTMLInputElement).checked;
+async function onAutoBackupTap(): Promise<void> {
+  const enabled = !autoBackup.value;
   setAutoBackupEnabled(enabled);
   autoBackup.value = enabled;
 }
@@ -387,13 +387,22 @@ function signOut(): void {
                 <div class="settings-row-title">{{ t("settings.syncCbrTitle") }}</div>
                 <div class="settings-row-sub">{{ t("settings.syncCbrHint") }}</div>
               </div>
-              <Button
-                small outline rounded inline shrink-0 whitespace-nowrap
+              <button
+                type="button"
+                class="icon-btn icon-btn-blue"
                 :disabled="prices.cbrStatus === 'running'"
+                :aria-label="t('settings.syncCbr')"
                 @click="prices.syncCbrRates()"
               >
-                {{ t("settings.syncCbr") }}
-              </Button>
+                <svg
+                  viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+                  :class="{ 'animate-spin': prices.cbrStatus === 'running' }"
+                >
+                  <polyline points="23 4 23 10 17 10" />
+                  <polyline points="1 20 1 14 7 14" />
+                  <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.65 4.36A9 9 0 0 0 20.49 15" />
+                </svg>
+              </button>
             </div>
             <div v-if="prices.cbrResult" class="px-4 pb-3">
               <p
@@ -472,29 +481,47 @@ function signOut(): void {
                   {{ signedIn ? t("settings.connected") : t("settings.disconnected") }}
                 </div>
               </div>
-              <Button
+              <button
                 v-if="!signedIn"
-                small filled rounded inline shrink-0
+                type="button"
+                class="icon-btn icon-btn-blue"
+                :aria-label="t('settings.signIn')"
                 @click="() => void startSignIn()"
               >
-                {{ t("settings.signIn") }}
-              </Button>
-              <Button v-else small outline rounded inline shrink-0 @click="signOut">
-                {{ t("settings.signOut") }}
-              </Button>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+                  <polyline points="10 17 15 12 10 7" />
+                  <line x1="15" y1="12" x2="3" y2="12" />
+                </svg>
+              </button>
+              <button v-else type="button" class="icon-btn icon-btn-gray" :aria-label="t('settings.signOut')" @click="signOut">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                  <polyline points="16 17 21 12 16 7" />
+                  <line x1="21" y1="12" x2="9" y2="12" />
+                </svg>
+              </button>
             </div>
             <button type="button" class="settings-row settings-row-action" :disabled="busy" @click="backupNow">
               <SettingIcon name="cloudDown" tone="teal" />
               <span class="settings-row-title">{{ t("settings.createBackup") }}</span>
             </button>
-            <div class="settings-row">
+            <button
+              type="button"
+              class="settings-row settings-row-action"
+              role="switch"
+              :aria-checked="autoBackup"
+              @click="onAutoBackupTap"
+            >
               <SettingIcon name="repeat" tone="purple" />
-              <div class="min-w-0 flex-1">
-                <div class="settings-row-title">{{ t("settings.autoBackup") }}</div>
-                <div class="settings-row-sub">{{ t("settings.autoBackupHint") }}</div>
-              </div>
-              <Toggle shrink-0 :checked="autoBackup" @change="onAutoBackupToggle" />
-            </div>
+              <span class="min-w-0 flex-1">
+                <span class="settings-row-title block">{{ t("settings.autoBackup") }}</span>
+                <span class="settings-row-sub block">{{ t("settings.autoBackupHint") }}</span>
+              </span>
+              <span class="ios-switch" :class="{ 'ios-switch-on': autoBackup }" aria-hidden="true">
+                <span class="ios-switch-knob"></span>
+              </span>
+            </button>
             <button type="button" class="settings-row settings-row-action" :disabled="busy" @click="exportLocalEnc">
               <SettingIcon name="file" tone="indigo" />
               <span class="settings-row-title">{{ t("settings.exportLocal") }}</span>
@@ -650,10 +677,6 @@ function signOut(): void {
             <SettingIcon name="info" tone="brand" />
             <span class="settings-row-title flex-1">{{ t("settings.version") }}</span>
             <span class="settings-row-value">v{{ APP_VERSION }}</span>
-          </div>
-          <div class="settings-row">
-            <SettingIcon name="info" tone="gray" />
-            <div class="min-w-0 flex-1 settings-row-sub">{{ t("settings.installHint") }}</div>
           </div>
         </div>
       </section>

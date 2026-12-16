@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { parseMoexMarketdata } from "../moex";
 import { parseOkxTicker } from "../okx";
-import { parseCbrDaily } from "../cbr";
+import { parseCbrDaily, parseCbrDailyJson } from "../cbr";
 import { routeTickers, refreshUnitCount } from "../engine";
 
 describe("parseMoexMarketdata", () => {
@@ -162,6 +162,53 @@ describe("parseCbrDaily", () => {
   it("returns null when the feed date is missing or the body is not a daily feed", () => {
     expect(parseCbrDaily("<html><body>denied</body></html>")).toBeNull();
     expect(parseCbrDaily("<ValCurs><Valute><CharCode>USD</CharCode></Valute></ValCurs>")).toBeNull();
+  });
+});
+
+describe("parseCbrDailyJson", () => {
+  const SAMPLE = JSON.stringify({
+    Date: "2026-12-16T11:30:00+03:00",
+    PreviousDate: "2026-12-15T11:30:00+03:00",
+    Valute: {
+      USD: { ID: "R01235", NumCode: "840", CharCode: "USD", Nominal: 1, Name: "Доллар США", Value: 83.3603, Previous: 83.2 },
+      EUR: { ID: "R01239", NumCode: "978", CharCode: "EUR", Nominal: 1, Name: "Евро", Value: 92.15, Previous: 92.0 },
+      PLN: { ID: "R01090", NumCode: "985", CharCode: "PLN", Nominal: 1, Name: "Злотый", Value: 22.4, Previous: 22.3 },
+      BYN: { ID: "R0331", NumCode: "933", CharCode: "BYN", Nominal: 1, Name: "Белорусский рубль", Value: 24.8, Previous: 24.7 },
+      GBP: { ID: "R01720", NumCode: "826", CharCode: "GBP", Nominal: 1, Name: "Фунт стерлингов", Value: 104.5, Previous: 104.4 },
+    },
+  });
+
+  it("extracts the ISO date from the Date timestamp", () => {
+    expect(parseCbrDailyJson(SAMPLE)?.date).toBe("2026-12-16");
+  });
+
+  it("keeps only tracked currencies, Value ÷ Nominal as decimal strings", () => {
+    const daily = parseCbrDailyJson(SAMPLE);
+    expect(daily?.rates).toEqual([
+      { currency: "USD", rub_per_unit: "83.3603" },
+      { currency: "EUR", rub_per_unit: "92.15" },
+      { currency: "PLN", rub_per_unit: "22.4" },
+      { currency: "BYN", rub_per_unit: "24.8" },
+    ]);
+  });
+
+  it("divides Value by Nominal when Nominal is greater than one", () => {
+    const json = JSON.stringify({
+      Date: "2024-03-01T11:30:00+03:00",
+      Valute: {
+        EUR: { Nominal: 10, Value: 864.501 },
+        PLN: { Nominal: 100, Value: 1987.65 },
+      },
+    });
+    expect(parseCbrDailyJson(json)?.rates).toEqual([
+      { currency: "EUR", rub_per_unit: "86.4501" },
+      { currency: "PLN", rub_per_unit: "19.8765" },
+    ]);
+  });
+
+  it("returns null when the body is not a daily_json feed", () => {
+    expect(parseCbrDailyJson("<!doctype html><html>denied</html>")).toBeNull();
+    expect(parseCbrDailyJson('{"foo":1}')).toBeNull();
   });
 });
 

@@ -216,6 +216,5 @@ export default {
     language: "Language",
     displayCurrency: "Display currency",
     version: "Version",
-    installHint: "On iPhone: Share button → “Add to Home Screen”.",
   },
 };

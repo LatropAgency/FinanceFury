@@ -1,12 +1,14 @@
 /**
- * CBR daily FX client — https://www.cbr.ru/scripts/XML_daily.asp.
+ * CBR daily FX client.
  *
- * CBR sends no CORS headers, so browser fetches only work through the quote
- * proxy (quote-proxy/server.mjs routes /cbr/* server-side). With no proxy
- * configured the direct fetch fails and the error surfaces in the UI; the
- * parser is unchanged either way (the proxy is a passthrough of the raw body).
+ * www.cbr.ru sends no CORS headers, so direct browser fetches of
+ * XML_daily.asp are blocked. The primary feed is the official-rates JSON
+ * mirror https://www.cbr-xml-daily.ru/daily_json.js, which serves CORS `*`
+ * — the static PWA works with no backend. When a quote proxy is configured
+ * (quote-proxy/server.mjs routes /cbr/* server-side) and the mirror fails,
+ * we fall back to the proxied raw XML.
  *
- * The daily XML is windows-1251 encoded with comma decimals (`53,7257`):
+ * The XML feed is windows-1251 encoded with comma decimals (`53,7257`):
  * the root is `<ValCurs Date="DD.MM.YYYY">`, and each <Valute> carries both
  * `Value` RUB per `Nominal` units and a precomputed `VunitRate` (= Value ÷
  * Nominal). VunitRate is used when present, else Value ÷ Nominal is computed
@@ -17,7 +19,7 @@ import { pyDecimal, pyDiv, pyStr } from "@core/domain/decimal";
 import { errMessage } from "./moex";
 import { hasQuoteProxy, proxyUrl } from "./proxy";
 
-const BASE = "https://www.cbr.ru";
+const MIRROR = "https://www.cbr-xml-daily.ru";
 const TIMEOUT_MS = 10_000;
 
 /** Currencies we track from CBR — RUB excluded (it is the base currency). */
@@ -42,6 +44,12 @@ const NOMINAL = /<Nominal>\s*(\d+(?:\.\d+)?)\s*<\/Nominal>/;
 const VALUE = /<Value>\s*([\d.,]+)\s*<\/Value>/;
 /** VunitRate may carry scientific notation (e.g. "4,13856E-05" for IRR). */
 const VUNIT_RATE = /<VunitRate>\s*([\d.,]+(?:[eE][+-]?\d+)?)\s*<\/VunitRate>/;
+
+/** JSON mirror shapes: `"Date":"2026-12-16T11:30:00+03:00"`, `"USD":{...}` blocks. */
+const JSON_DATE = /"Date"\s*:\s*"(\d{4}-\d{2}-\d{2})/;
+const JSON_VALUTE = /"([A-Z]{3})"\s*:\s*\{([^{}]*)\}/g;
+const JSON_VALUE = /"Value"\s*:\s*(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/;
+const JSON_NOMINAL = /"Nominal"\s*:\s*(\d+(?:\.\d+)?)/;
 
 /**
  * Pure parser — regex/string based, no DOMParser (vitest env is "node", and
@@ -73,18 +81,60 @@ export function parseCbrDaily(xml: string): CbrDaily | null {
   return { date, rates };
 }
 
+/**
+ * Pure parser for the JSON mirror (`daily_json.js`) — regex/string based,
+ * same pattern as parseCbrDaily (vitest env is "node"). `Value` is RUB per
+ * `Nominal` units; rub_per_unit = Value ÷ Nominal. Returns null when the
+ * response isn't a recognizable daily_json feed.
+ */
+export function parseCbrDailyJson(json: string): CbrDaily | null {
+  const dateMatch = JSON_DATE.exec(json);
+  if (dateMatch === null) return null;
+  const date = dateMatch[1] as string;
+
+  const tracked = new Set<string>(CBR_CURRENCIES);
+  const rates: CbrRate[] = [];
+  for (const block of json.matchAll(JSON_VALUTE)) {
+    const code = block[1]?.toUpperCase();
+    if (!code || !tracked.has(code)) continue;
+    const body = block[2] ?? "";
+    const value = JSON_VALUE.exec(body)?.[1];
+    const nominal = JSON_NOMINAL.exec(body)?.[1];
+    if (value && nominal) {
+      rates.push({ currency: code, rub_per_unit: pyStr(pyDiv(pyDecimal(value), pyDecimal(nominal))) });
+    }
+  }
+  return { date, rates };
+}
+
 /** Fetch today's CBR daily rates for the tracked currencies. Never throws. */
 export async function fetchCbrDaily(): Promise<{ daily: CbrDaily | null; error: string | null }> {
-  const path = "/scripts/XML_daily.asp";
-  // Proxy first: CBR blocks direct browser fetches (no CORS), so there is
-  // nothing to gain from trying direct when the proxy is configured.
-  const url = hasQuoteProxy() ? proxyUrl("cbr", path) : `${BASE}${path}`;
+  // Mirror first: CORS-enabled JSON of the official CBR daily rates, so the
+  // static PWA works without any backend. If a proxy is configured and the
+  // mirror fails, fall back to the proxied raw XML feed.
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const res = await fetch(`${MIRROR}/daily_json.js`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const daily = parseCbrDailyJson(await res.text());
+    if (daily === null) throw new Error("unrecognized feed");
+    return { daily, error: null };
+  } catch (err) {
+    const viaProxy = hasQuoteProxy() ? await fetchCbrViaProxy() : null;
+    if (viaProxy !== null) return viaProxy;
+    return { daily: null, error: `CBR: ${errMessage(err)}` };
+  }
+}
+
+/** Proxied XML_daily.asp passthrough (windows-1251). Returns null on failure. */
+async function fetchCbrViaProxy(): Promise<{ daily: CbrDaily | null; error: string | null } | null> {
+  try {
+    const res = await fetch(proxyUrl("cbr", "/scripts/XML_daily.asp"), {
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!res.ok) return null;
     const xml = new TextDecoder("windows-1251").decode(await res.arrayBuffer());
     return { daily: parseCbrDaily(xml), error: null };
-  } catch (err) {
-    return { daily: null, error: `CBR: ${errMessage(err)}` };
+  } catch {
+    return null;
   }
 }
