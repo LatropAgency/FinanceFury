@@ -8,9 +8,12 @@
  * Access-Control-Allow-Origin for the Pages origin — verified empirically).
  *
  * Uses the TQBR board marketdata endpoint filtered by `securities=` — one batched
- * request per chunk returns SECID/LAST/LCLOSEPRICE. Quote = last close
- * (LCLOSEPRICE), falling back to LAST for instruments whose close is unavailable.
- * No history, no date windows — current quotes only (plan rev. 4).
+ * request per chunk returns SECID/LAST/LCLOSEPRICE(/LASTCHANGEPRCNT). Quote = last
+ * close (LCLOSEPRICE), falling back to LAST for instruments whose close is
+ * unavailable. No history for instrument quotes — current quotes only (plan rev. 4).
+ *
+ * Additionally: IMOEX index history (fetchImoexHistory) for the portfolio
+ * benchmark overlay — paged 100-rows/request over the history endpoint.
  */
 
 import { hasQuoteProxy, proxyUrl } from "./proxy";
@@ -34,6 +37,12 @@ export interface MoexQuote {
   ticker: string;
   /** Decimal string, > 0. */
   price: string;
+  /**
+   * LASTCHANGEPRCNT (% vs previous close) — transient: never persisted into
+   * PriceRecord (the schema has no change field). Absent when the column is
+   * missing or the value is not a finite number.
+   */
+  change?: number;
 }
 
 interface MarketdataJson {
@@ -50,6 +59,7 @@ export function parseMoexMarketdata(json: MarketdataJson): MoexQuote[] {
   const iSec = md.columns.indexOf("SECID");
   const iLast = md.columns.indexOf("LAST");
   const iClose = md.columns.indexOf("LCLOSEPRICE");
+  const iChange = md.columns.indexOf("LASTCHANGEPRCNT");
   if (iSec < 0) return [];
   const out: MoexQuote[] = [];
   for (const row of md.data) {
@@ -59,14 +69,28 @@ export function parseMoexMarketdata(json: MarketdataJson): MoexQuote[] {
     const last = iLast >= 0 ? row[iLast] : null;
     const price = positiveNumber(close) ?? positiveNumber(last);
     if (price === null) continue; // suspended / no trading yet → no quote
-    out.push({ ticker: ticker.toUpperCase(), price });
+    const change = iChange >= 0 ? finiteNumber(row[iChange]) : null;
+    // Conditional spread: omit the key when absent so `toEqual` assertions on
+    // {ticker, price} objects stay valid for responses without the column.
+    out.push({ ticker: ticker.toUpperCase(), price, ...(change !== null ? { change } : {}) });
   }
   return out;
 }
 
-function positiveNumber(v: string | number | null): string | null {
-  if (typeof v === "number" && Number.isFinite(v) && v > 0) return String(v);
+/** LASTCHANGEPRCNT may arrive as number or numeric string; non-finite → null. */
+function finiteNumber(v: string | number | null): number | null {
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (typeof v === "string" && v !== "") {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
   return null;
+}
+
+/** Price columns may arrive as number or numeric string; must be > 0. */
+function positiveNumber(v: string | number | null): string | null {
+  const n = finiteNumber(v);
+  return n !== null && n > 0 ? String(n) : null;
 }
 
 export function moexChunkCount(tickerCount: number): number {
@@ -79,7 +103,7 @@ export async function fetchMoexChunk(
 ): Promise<{ quotes: MoexQuote[]; error: string | null }> {
   const path =
     `/engines/stock/markets/shares/boards/TQBR/securities.json` +
-    `?iss.only=marketdata&marketdata.columns=SECID,LAST,LCLOSEPRICE` +
+    `?iss.only=marketdata&marketdata.columns=SECID,LAST,LCLOSEPRICE,LASTCHANGEPRCNT` +
     `&securities=${encodeURIComponent(tickers.join(","))}`;
   // Proxy first when configured: direct attempts fail TLS on untrusted
   // devices, so there is nothing to gain from trying them first.
@@ -95,4 +119,76 @@ export async function fetchMoexChunk(
 
 export function errMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+// --- IMOEX index history (benchmark overlay) ---
+
+export interface ImoexPoint {
+  /** ISO date (YYYY-MM-DD). */
+  date: string;
+  /** Decimal string, > 0. */
+  close: string;
+}
+
+interface ImoexHistoryJson {
+  history?: {
+    columns?: string[];
+    data?: Array<Array<string | number | null>>;
+  };
+}
+
+/** Rows per request — ISS history endpoint returns at most 100 per page. */
+export const IMOEX_PAGE_SIZE = 100;
+
+/** Pure parser — column-index based (MOEX column order is per-request). */
+export function parseImoexHistory(json: ImoexHistoryJson): ImoexPoint[] {
+  const h = json.history;
+  if (!h || !Array.isArray(h.columns) || !Array.isArray(h.data)) return [];
+  const iDate = h.columns.indexOf("TRADEDATE");
+  const iClose = h.columns.indexOf("CLOSE");
+  if (iDate < 0 || iClose < 0) return [];
+  const out: ImoexPoint[] = [];
+  for (const row of h.data) {
+    const date = row[iDate];
+    if (typeof date !== "string" || date === "") continue;
+    const close = positiveNumber(row[iClose]);
+    if (close !== null) out.push({ date, close });
+  }
+  return out;
+}
+
+/**
+ * Fetch IMOEX daily closes from `from` to `till` (inclusive; `till` defaults to
+ * now), paging 100 rows per request. Never throws — failures land in `error`
+ * (partial points collected before the failure are still returned). Rows are
+ * oldest-first, matching the endpoint's ordering.
+ */
+export async function fetchImoexHistory(
+  from: string,
+  till?: string,
+): Promise<{ points: ImoexPoint[]; error: string | null }> {
+  const points: ImoexPoint[] = [];
+  let start = 0;
+  for (;;) {
+    const path =
+      `/history/engines/stock/markets/index/securities/IMOEX.json` +
+      `?iss.only=history&history.columns=TRADEDATE,CLOSE` +
+      `&from=${encodeURIComponent(from)}` +
+      `${till ? `&till=${encodeURIComponent(till)}` : ""}` +
+      `&start=${start}`;
+    const url = hasQuoteProxy() ? proxyUrl("moex", path) : `${BASE}${path}`;
+    let json: ImoexHistoryJson;
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      json = (await res.json()) as ImoexHistoryJson;
+    } catch (err) {
+      return { points, error: `IMOEX: ${errMessage(err)}` };
+    }
+    points.push(...parseImoexHistory(json));
+    const rows = json.history?.data ?? [];
+    if (rows.length < IMOEX_PAGE_SIZE) break; // last page reached
+    start += IMOEX_PAGE_SIZE;
+  }
+  return { points, error: null };
 }

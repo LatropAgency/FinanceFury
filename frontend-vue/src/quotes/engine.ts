@@ -26,6 +26,13 @@ export interface QuoteRefreshOutcome {
   errors: string[];
   /** Number of price rows produced. */
   fetched: number;
+  /**
+   * Transient %-change per uppercase ticker (MOEX LASTCHANGEPRCNT). Never
+   * persisted — PriceRecord has no change field; consumers (movers UI) read
+   * it straight from the refresh outcome. Absent for tickers whose quote
+   * carried no finite change.
+   */
+  changes: Record<string, number>;
 }
 
 export function routeTickers(tickers: readonly string[]): { moex: string[]; okx: string[] } {
@@ -50,7 +57,7 @@ export async function runQuoteRefresh(
   onProgress: (done: number, total: number) => void,
 ): Promise<QuoteRefreshOutcome> {
   const errors: string[] = [];
-  const byTicker = new Map<string, { price: string; source: PriceSource }>();
+  const byTicker = new Map<string, { price: string; source: PriceSource; change?: number }>();
 
   const { moex, okx } = routeTickers(targets.map((t) => t.ticker));
   const total = moexChunkCount(moex.length) + okx.length;
@@ -62,7 +69,12 @@ export async function runQuoteRefresh(
     const chunk = moex.slice(i, i + MOEX_CHUNK_SIZE);
     const { quotes, error } = await fetchMoexChunk(chunk);
     if (error) errors.push(error);
-    for (const q of quotes) byTicker.set(q.ticker, { price: q.price, source: "moex" });
+    for (const q of quotes) {
+      byTicker.set(
+        q.ticker,
+        q.change !== undefined ? { price: q.price, source: "moex", change: q.change } : { price: q.price, source: "moex" },
+      );
+    }
     done += 1;
     onProgress(done, total);
   }
@@ -90,7 +102,11 @@ export async function runQuoteRefresh(
       local_updated_at: nowIso(),
     });
   }
-  return { records, errors, fetched: records.length };
+  const changes: Record<string, number> = {};
+  for (const [ticker, hit] of byTicker) {
+    if (hit.change !== undefined) changes[ticker] = hit.change;
+  }
+  return { records, errors, fetched: records.length, changes };
 }
 
 export function refreshErrorMessage(err: unknown): string {

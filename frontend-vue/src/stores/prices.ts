@@ -25,11 +25,23 @@ export interface LatestQuote {
   price: string;
   date: string;
   source: PriceRecord["source"];
+  /**
+   * Transient %-change from the latest quote refresh (MOEX LASTCHANGEPRCNT) —
+   * never persisted. Absent when the last refresh carried no change for the
+   * ticker (or no refresh ran yet).
+   */
+  change?: number;
 }
 
 export const usePricesStore = defineStore("prices", () => {
   const data = useDataStore();
   const ui = useUiStore();
+
+  /**
+   * Transient %-change per uppercase ticker from the last quote refresh —
+   * reactive side-channel merged into quotesByTicker (never persisted).
+   */
+  const quoteChanges = ref<Record<string, number>>({});
 
   /** Ticker → newest quote on-or-before as_of (position pages mark missing). */
   const quotesByTicker = computed<Map<string, LatestQuote>>(() => {
@@ -37,11 +49,14 @@ export const usePricesStore = defineStore("prices", () => {
     for (const inst of data.instruments) {
       const rec = priceAsOf(data.readData, inst.id, ui.asOf);
       if (rec === null) continue;
-      map.set(inst.ticker.toUpperCase(), {
+      const ticker = inst.ticker.toUpperCase();
+      const change = quoteChanges.value[ticker];
+      map.set(ticker, {
         ticker: inst.ticker,
         price: rec.price,
         date: rec.date,
         source: rec.source,
+        ...(change !== undefined ? { change } : {}),
       });
     }
     return map;
@@ -154,6 +169,7 @@ export const usePricesStore = defineStore("prices", () => {
     if (quoteStatus.value === "running") return;
     quoteStatus.value = "running";
     quoteResult.value = null;
+    quoteChanges.value = {}; // transient: stale changes must not survive a failed refresh
     try {
       const today = todayIso();
       const manualToday = new Set(
@@ -166,6 +182,7 @@ export const usePricesStore = defineStore("prices", () => {
         quoteProgress.value = { done, total };
       });
       await data.upsertPrices(outcome.records);
+      quoteChanges.value = outcome.changes;
       quoteResult.value = { fetched: outcome.fetched, errors: outcome.errors };
     } catch (err) {
       quoteResult.value = {
@@ -220,6 +237,7 @@ export const usePricesStore = defineStore("prices", () => {
   return {
     quotesByTicker,
     latestQuote,
+    quoteChanges,
     rateFor,
     rateText,
     currenciesNeedingRate,

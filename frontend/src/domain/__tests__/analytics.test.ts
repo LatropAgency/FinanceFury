@@ -1,0 +1,423 @@
+/**
+ * Tests for analytics.ts (Snowball-parity derivations).
+ *
+ * Fixtures follow the ledger.test.ts `op()` pattern; ReadData is assembled
+ * from minimal record helpers. Value math is verified step-by-step with the
+ * decimal-string contract (pyStr output), e.g. 100 × 11 → "1100".
+ */
+import { describe, it, expect } from "vitest";
+import type {
+  AccountRecord,
+  FxRateRecord,
+  InstrumentRecord,
+  OperationRecord,
+  PriceRecord,
+} from "../../db/records";
+import type { ReadData } from "../readData";
+import {
+  buildValueHistory,
+  buildDividendForecast,
+  buildBenchmarkOverlay,
+  indexToHundred,
+  splitMovers,
+} from "../analytics";
+
+let nextId = 0;
+
+function account(partial: Partial<AccountRecord> & Pick<AccountRecord, "id" | "currency">): AccountRecord {
+  return {
+    name: partial.id,
+    kind: "broker",
+    include_in_capital: true,
+    haircut_pct: "0",
+    note: null,
+    formula: null,
+    parent_id: null,
+    created_at: "2024-01-01",
+    local_updated_at: "2024-01-01",
+    ...partial,
+  };
+}
+
+function instrument(partial: Partial<InstrumentRecord> & Pick<InstrumentRecord, "id" | "ticker">): InstrumentRecord {
+  return {
+    name: null,
+    short_name: null,
+    lat_name: null,
+    issue_name: null,
+    isin: null,
+    reg_number: null,
+    type_name: null,
+    sec_type: null,
+    face_value: null,
+    list_level: null,
+    mic: null,
+    sector: null,
+    currency: "RUB",
+    aliases: [],
+    moex_updated_at: null,
+    created_at: "2024-01-01",
+    local_updated_at: "2024-01-01",
+    ...partial,
+  };
+}
+
+function op(partial: Partial<OperationRecord> & Pick<OperationRecord, "op_date" | "type">): OperationRecord {
+  nextId += 1;
+  return {
+    id: `op-${nextId}`,
+    account_id: "acc-1",
+    op_time: null,
+    seq: 0,
+    instrument_id: null,
+    quantity: null,
+    price: null,
+    amount: "0",
+    currency: "RUB",
+    dividend_gross: null,
+    tax: null,
+    comment: null,
+    source: "manual",
+    source_hash: null,
+    import_batch_id: null,
+    created_at: "2024-01-01",
+    local_updated_at: "2024-01-01",
+    ...partial,
+  };
+}
+
+function price(instrumentId: string, date: string, value: string): PriceRecord {
+  nextId += 1;
+  return {
+    id: `price-${nextId}`,
+    instrument_id: instrumentId,
+    date,
+    price: value,
+    source: "manual",
+    local_updated_at: "2024-01-01",
+  };
+}
+
+function fx(currency: string, date: string, rubPerUnit: string): FxRateRecord {
+  return {
+    id: `fx-${currency}-${date}-${nextId++}`,
+    currency,
+    date,
+    rub_per_unit: rubPerUnit,
+    source: "manual",
+    local_updated_at: "2024-01-01",
+  };
+}
+
+function data(partial: Partial<ReadData>): ReadData {
+  return {
+    accounts: [],
+    instruments: [],
+    operations: [],
+    prices: [],
+    fxRates: [],
+    balances: [],
+    ...partial,
+  };
+}
+
+describe("buildValueHistory", () => {
+  it("replays on change days, backfills earliest price, forward-fills to asOf", () => {
+    const d = data({
+      accounts: [account({ id: "acc-1", currency: "RUB" })],
+      instruments: [instrument({ id: "SBER", ticker: "SBER" })],
+      operations: [
+        op({ op_date: "2024-01-10", type: "buy", instrument_id: "SBER", quantity: "100", price: "10", amount: "1000" }),
+      ],
+      prices: [
+        price("SBER", "2024-01-15", "11"),
+        price("SBER", "2024-02-10", "12"),
+      ],
+    });
+    const pts = buildValueHistory(d, ["acc-1"], "RUB", "2024-03-01");
+
+    // Change days: 01-10 (op), 01-15, 02-10 (prices); plus asOf 03-01.
+    // 01-10 has no price ≤ date → backfill earliest row (11) → 1100.
+    expect(pts).toEqual([
+      { date: "2024-01-10", value: "1100" },
+      { date: "2024-01-15", value: "1100" },
+      { date: "2024-02-10", value: "1200" },
+      { date: "2024-03-01", value: "1200" }, // forward-filled, FX identity (RUB)
+    ]);
+  });
+
+  it("converts foreign-account value per date via cx", () => {
+    const d = data({
+      accounts: [account({ id: "acc-1", currency: "USD" })],
+      instruments: [instrument({ id: "AAPL", ticker: "AAPL", currency: "USD" })],
+      operations: [
+        op({ op_date: "2024-01-10", type: "buy", instrument_id: "AAPL", quantity: "10", price: "100", amount: "1000", currency: "USD" }),
+      ],
+      prices: [price("AAPL", "2024-02-10", "120")],
+      fxRates: [fx("USD", "2024-02-10", "90")],
+    });
+    const pts = buildValueHistory(d, ["acc-1"], "RUB", "2024-02-10");
+
+    // 02-10: 10 × 120 USD = 1200 → ×90 = 108000 RUB.
+    expect(pts.at(-1)).toEqual({ date: "2024-02-10", value: "108000" });
+    // 01-10: backfill 120 USD → 1200 × 90... but no rate ≤ 01-10 → ZERO →
+    // trimmed as a leading zero point.
+    expect(pts).toEqual([{ date: "2024-02-10", value: "108000" }]);
+  });
+
+  it("aggregates accounts with different change days (forward-fill across union)", () => {
+    const d = data({
+      accounts: [
+        account({ id: "acc-1", currency: "RUB" }),
+        account({ id: "acc-2", currency: "RUB" }),
+      ],
+      instruments: [
+        instrument({ id: "SBER", ticker: "SBER" }),
+        instrument({ id: "GAZP", ticker: "GAZP" }),
+      ],
+      operations: [
+        op({ op_date: "2024-01-10", type: "buy", instrument_id: "SBER", quantity: "10", amount: "1000" }),
+        op({ account_id: "acc-2", op_date: "2024-01-20", type: "buy", instrument_id: "GAZP", quantity: "5", amount: "1000" }),
+      ],
+      prices: [
+        price("SBER", "2024-02-01", "100"),
+        price("GAZP", "2024-02-01", "200"),
+      ],
+    });
+    const pts = buildValueHistory(d, ["acc-1", "acc-2"], "RUB", "2024-02-01");
+
+    // 01-10: only acc-1 active (backfill 100 → 1000); acc-2 not yet → 0.
+    expect(pts[0]).toEqual({ date: "2024-01-10", value: "1000" });
+    // 01-20: acc-1 forward-fills 1000, acc-2 backfills 200 × 5 = 1000.
+    expect(pts[1]).toEqual({ date: "2024-01-20", value: "2000" });
+    // 02-01: 10×100 + 5×200 = 2000.
+    expect(pts.at(-1)).toEqual({ date: "2024-02-01", value: "2000" });
+  });
+
+  it("skips zero-quantity positions and instruments without price rows", () => {
+    const d = data({
+      accounts: [account({ id: "acc-1", currency: "RUB" })],
+      instruments: [
+        instrument({ id: "SBER", ticker: "SBER" }),
+        instrument({ id: "NOFX", ticker: "NOFX" }),
+      ],
+      operations: [
+        op({ op_date: "2024-01-10", type: "buy", instrument_id: "SBER", quantity: "100", amount: "1000" }),
+        op({ op_date: "2024-01-11", type: "sell", instrument_id: "SBER", quantity: "100", amount: "1100" }),
+        op({ op_date: "2024-01-12", type: "buy", instrument_id: "NOFX", quantity: "10", amount: "500" }),
+      ],
+      prices: [price("SBER", "2024-01-10", "10")],
+    });
+    // NOFX has no price rows → skipped; SBER fully sold → 0 at asOf.
+    const pts = buildValueHistory(d, ["acc-1"], "RUB", "2024-01-12");
+    expect(pts.at(-1)).toEqual({ date: "2024-01-12", value: "0" });
+  });
+
+  it("trims leading zero points before the first funded position", () => {
+    const d = data({
+      accounts: [account({ id: "acc-1", currency: "RUB" })],
+      instruments: [instrument({ id: "SBER", ticker: "SBER" })],
+      operations: [
+        op({ op_date: "2024-01-20", type: "buy", instrument_id: "SBER", quantity: "10", amount: "1000" }),
+      ],
+      prices: [
+        price("SBER", "2024-01-10", "10"), // price-only day before any position → 0
+        price("SBER", "2024-01-20", "10"),
+      ],
+    });
+    const pts = buildValueHistory(d, ["acc-1"], "RUB", "2024-01-25");
+    // 01-10 trimmed; timeline starts at the first op.
+    expect(pts).toEqual([
+      { date: "2024-01-20", value: "100" },
+      { date: "2024-01-25", value: "100" },
+    ]);
+  });
+
+  it("keeps an all-zero series unchanged (nothing to trim against)", () => {
+    const d = data({
+      accounts: [account({ id: "acc-1", currency: "RUB" })],
+      instruments: [instrument({ id: "NOFX", ticker: "NOFX" })],
+      operations: [
+        op({ op_date: "2024-01-10", type: "buy", instrument_id: "NOFX", quantity: "10", amount: "500" }),
+      ],
+      prices: [], // no price rows → position skipped → value 0 everywhere
+    });
+    const pts = buildValueHistory(d, ["acc-1"], "RUB", "2024-01-12");
+    expect(pts).toEqual([
+      { date: "2024-01-10", value: "0" },
+      { date: "2024-01-12", value: "0" },
+    ]);
+  });
+
+  it("returns [] when no account has trading activity", () => {
+    const d = data({
+      accounts: [account({ id: "acc-1", currency: "RUB" })],
+      operations: [op({ op_date: "2024-01-10", type: "deposit", amount: "5000" })],
+    });
+    expect(buildValueHistory(d, ["acc-1"], "RUB", "2024-03-01")).toEqual([]);
+  });
+});
+
+describe("buildDividendForecast", () => {
+  it("averages per-share income across distinct dates × current quantity", () => {
+    const d = data({
+      accounts: [account({ id: "acc-1", currency: "RUB" })],
+      instruments: [instrument({ id: "SBER", ticker: "SBER" })],
+      operations: [
+        op({ op_date: "2024-01-01", type: "buy", instrument_id: "SBER", quantity: "100", amount: "1000" }),
+        op({ op_date: "2024-03-01", type: "dividend", instrument_id: "SBER", amount: "500" }),
+        op({ op_date: "2024-06-01", type: "dividend", instrument_id: "SBER", amount: "300" }),
+      ],
+    });
+    // per-share: 500/100 = 5, 300/100 = 3 → avg 4 × 100 = 400.
+    expect(buildDividendForecast(d, ["acc-1"], "RUB", "2024-06-01")).toEqual({
+      items: [{ ticker: "SBER", forecast: "400" }],
+      total: "400",
+    });
+  });
+
+  it("uses quantity-at-payment-date per sample", () => {
+    const d = data({
+      accounts: [account({ id: "acc-1", currency: "RUB" })],
+      instruments: [instrument({ id: "SBER", ticker: "SBER" })],
+      operations: [
+        op({ op_date: "2024-01-01", type: "buy", instrument_id: "SBER", quantity: "100", amount: "1000" }),
+        op({ op_date: "2024-03-01", type: "dividend", instrument_id: "SBER", amount: "500" }), // qty 100 → 5/sh
+        op({ op_date: "2024-04-01", type: "sell", instrument_id: "SBER", quantity: "50", amount: "600" }),
+        op({ op_date: "2024-06-01", type: "dividend", instrument_id: "SBER", amount: "600" }), // qty 50 → 12/sh
+      ],
+    });
+    // avg (5 + 12) / 2 = 8.5 × 50 = 425.0 (Python-parity scale: 8.5e-1 × 50e0).
+    expect(buildDividendForecast(d, ["acc-1"], "RUB", "2024-06-01")).toEqual({
+      items: [{ ticker: "SBER", forecast: "425.0" }],
+      total: "425.0",
+    });
+  });
+
+  it("skips samples paid with no position and zero-qty tickers at asOf", () => {
+    const d = data({
+      accounts: [account({ id: "acc-1", currency: "RUB" })],
+      instruments: [instrument({ id: "SBER", ticker: "SBER" })],
+      operations: [
+        op({ op_date: "2024-01-01", type: "buy", instrument_id: "SBER", quantity: "100", amount: "1000" }),
+        op({ op_date: "2024-04-01", type: "sell", instrument_id: "SBER", quantity: "100", amount: "1100" }),
+        op({ op_date: "2024-06-01", type: "dividend", instrument_id: "SBER", amount: "500" }), // qty 0 → no sample
+      ],
+    });
+    expect(buildDividendForecast(d, ["acc-1"], "RUB", "2024-06-01")).toEqual({
+      items: [],
+      total: "0",
+    });
+  });
+
+  it("sorts items desc and sums totals across tickers", () => {
+    const d = data({
+      accounts: [account({ id: "acc-1", currency: "RUB" })],
+      instruments: [
+        instrument({ id: "SBER", ticker: "SBER" }),
+        instrument({ id: "GAZP", ticker: "GAZP" }),
+      ],
+      operations: [
+        op({ op_date: "2024-01-01", type: "buy", instrument_id: "SBER", quantity: "10", amount: "1000" }),
+        op({ op_date: "2024-01-01", type: "buy", instrument_id: "GAZP", quantity: "100", amount: "1000" }),
+        op({ op_date: "2024-03-01", type: "dividend", instrument_id: "SBER", amount: "200" }), // 20/sh × 10 = 200
+        op({ op_date: "2024-03-01", type: "dividend", instrument_id: "GAZP", amount: "100" }), // 1/sh × 100 = 100
+      ],
+    });
+    const out = buildDividendForecast(d, ["acc-1"], "RUB", "2024-03-01");
+    expect(out.items).toEqual([
+      { ticker: "SBER", forecast: "200" },
+      { ticker: "GAZP", forecast: "100" },
+    ]);
+    expect(out.total).toBe("300");
+  });
+
+  it("converts foreign-currency dividends via cx at the op date", () => {
+    const d = data({
+      accounts: [account({ id: "acc-1", currency: "USD" })],
+      instruments: [instrument({ id: "AAPL", ticker: "AAPL", currency: "USD" })],
+      operations: [
+        op({ op_date: "2024-01-01", type: "buy", instrument_id: "AAPL", quantity: "10", amount: "1000", currency: "USD" }),
+        op({ op_date: "2024-03-01", type: "dividend", instrument_id: "AAPL", amount: "10", currency: "USD" }),
+      ],
+      fxRates: [fx("USD", "2024-03-01", "90")],
+    });
+    // 10 USD / 10 shares = 1 USD/sh × 10 = 10 USD → ×90 = 900 RUB.
+    expect(buildDividendForecast(d, ["acc-1"], "RUB", "2024-03-01")).toEqual({
+      items: [{ ticker: "AAPL", forecast: "900" }],
+      total: "900",
+    });
+  });
+
+  it("returns empty when there are no dividend ops", () => {
+    const d = data({
+      accounts: [account({ id: "acc-1", currency: "RUB" })],
+      operations: [op({ op_date: "2024-01-01", type: "buy", instrument_id: null, amount: "1000" })],
+    });
+    expect(buildDividendForecast(d, ["acc-1"], "RUB", "2024-03-01")).toEqual({
+      items: [],
+      total: "0",
+    });
+  });
+});
+
+describe("buildBenchmarkOverlay", () => {
+  const dates = ["2024-01-01", "2024-02-01", "2024-03-01"];
+
+  it("forward-fills closes onto portfolio dates and indexes to 100", () => {
+    const overlay = buildBenchmarkOverlay(dates, [
+      { date: "2023-12-15", close: "100" },
+      { date: "2024-02-01", close: "110" },
+      { date: "2024-03-01", close: "121" },
+    ]);
+    expect(overlay).toEqual([
+      { date: "2024-01-01", value: "100" }, // backfilled from 2023-12-15
+      { date: "2024-02-01", value: "110" },
+      { date: "2024-03-01", value: "121" },
+    ]);
+  });
+
+  it("returns null when history doesn't reach the first portfolio date", () => {
+    expect(
+      buildBenchmarkOverlay(dates, [{ date: "2024-02-01", close: "110" }]),
+    ).toBeNull();
+  });
+
+  it("returns null for empty inputs", () => {
+    expect(buildBenchmarkOverlay([], [{ date: "2024-01-01", close: "100" }])).toBeNull();
+    expect(buildBenchmarkOverlay(dates, [])).toBeNull();
+  });
+});
+
+describe("indexToHundred", () => {
+  it("rebases the series to 100 at the first point", () => {
+    expect(indexToHundred(["1000", "2000", "500"])).toEqual(["100", "200", "50"]);
+  });
+
+  it("returns null for empty series or non-positive base", () => {
+    expect(indexToHundred([])).toBeNull();
+    expect(indexToHundred(["0", "100"])).toBeNull();
+  });
+});
+
+describe("splitMovers", () => {
+  it("gainers desc, losers asc, zero-change excluded", () => {
+    const items = [
+      { ticker: "A", change: 2 },
+      { ticker: "B", change: -1 },
+      { ticker: "C", change: 0 },
+      { ticker: "D", change: 5 },
+      { ticker: "E", change: -3.5 },
+    ];
+    expect(splitMovers(items)).toEqual({
+      gainers: [
+        { ticker: "D", change: 5 },
+        { ticker: "A", change: 2 },
+      ],
+      losers: [
+        { ticker: "E", change: -3.5 },
+        { ticker: "B", change: -1 },
+      ],
+    });
+  });
+});

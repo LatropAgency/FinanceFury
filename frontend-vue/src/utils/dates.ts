@@ -35,6 +35,12 @@ export function daysAgoIso(days: number, now: Date = new Date()): string {
   return todayIso(new Date(now.getFullYear(), now.getMonth(), now.getDate() - days));
 }
 
+/** ISO date shifted by `days` calendar days (negative = past). DST-safe. */
+export function shiftIsoDays(iso: string, days: number): string {
+  const d = isoToDate(iso);
+  return todayIso(new Date(d.getFullYear(), d.getMonth(), d.getDate() + days));
+}
+
 /** List-row label for recent dates: Today/Yesterday, else formatDate. */
 export function formatSmartDate(
   iso: string | null | undefined,

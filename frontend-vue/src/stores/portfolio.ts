@@ -4,6 +4,10 @@
  * all leaf brokers. Per-broker read models come from @core/domain/portfolio;
  * aggregation sums decimal strings exactly (decimal.js). xirr is only defined
  * for a single broker (cash-flow replay is per-account).
+ *
+ * Snowball-parity analytics (shared @core/domain/analytics): value history
+ * with IMOEX benchmark overlay (cached in Dexie meta), dividend forecast +
+ * passive-yield stat, and transient movers from the last quote refresh.
  */
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
@@ -20,9 +24,25 @@ import type {
   PositionOut,
   RealizedTradeOut,
 } from "@core/domain/portfolio";
+import {
+  buildBenchmarkOverlay,
+  buildDividendForecast,
+  buildValueHistory,
+  indexToHundred,
+  splitMovers,
+  type BenchmarkPoint,
+  type DividendForecastOut,
+  type ValueHistoryPoint,
+} from "@core/domain/analytics";
+import { pyCmp, pyDecimal, pyDiv, pyMul, pySub, pyStr } from "@core/domain/decimal";
+import { getMeta, setMeta } from "@core/db/schema";
+import { resolvePresetRange, type HistoryRangePreset } from "@core/utils/dateRange";
+import { errMessage, fetchImoexHistory, type ImoexPoint } from "@/quotes/moex";
 import Decimal from "decimal.js";
+import { shiftIsoDays, todayIso } from "@/utils/dates";
 import { persistedRef } from "@/utils/prefs";
 import { useDataStore } from "./data";
+import { usePricesStore } from "./prices";
 import { useUiStore } from "./ui";
 
 /** Money fields of BrokerSummaryOut that sum meaningfully across brokers. */
@@ -160,6 +180,175 @@ export const usePortfolioStore = defineStore("portfolio", () => {
     return [...set].sort((a, b) => b - a);
   });
 
+  // -------------------------------------------------------------------------
+  // Snowball-parity analytics
+  // -------------------------------------------------------------------------
+
+  /** Range selector for the value chart (mirrors the capital store pattern). */
+  const historyRange = persistedRef<HistoryRangePreset>("portfolio.historyRange", "1y");
+  const customFrom = ref<string | null>(null);
+  const customTo = ref<string | null>(null);
+
+  const range = computed<{ from?: string; to?: string }>(() =>
+    historyRange.value === "custom"
+      ? { from: customFrom.value ?? undefined, to: customTo.value ?? undefined }
+      : resolvePresetRange(historyRange.value, ui.asOf),
+  );
+
+  function setHistoryRange(preset: HistoryRangePreset): void {
+    historyRange.value = preset;
+  }
+
+  function setCustomRange(from: string | null, to: string | null): void {
+    customFrom.value = from;
+    customTo.value = to;
+    historyRange.value = "custom";
+  }
+
+  /** Securities-only value timeline (reporting currency), full history. */
+  const valueHistory = computed<ValueHistoryPoint[]>(() =>
+    buildValueHistory(data.readData, scopeBrokerIds.value, ui.displayCurrency, ui.asOf),
+  );
+
+  /** Value history filtered to the selected range. */
+  const rangeHistory = computed<ValueHistoryPoint[]>(() => {
+    const { from, to } = range.value;
+    return valueHistory.value.filter(
+      (p) => (from === undefined || p.date >= from) && (to === undefined || p.date <= to),
+    );
+  });
+
+  /** Chart series: portfolio value rebased to 100 (null when unusable). */
+  const portfolioIndexed = computed<string[] | null>(() =>
+    indexToHundred(rangeHistory.value.map((p) => p.value)),
+  );
+
+  /** IMOEX closes from the last fetch (cached in Dexie meta, same-day TTL). */
+  const imoexCloses = ref<Array<{ date: string; close: string }>>([]);
+  const benchmarkStatus = ref<"idle" | "loading" | "error">("idle");
+  const benchmarkError = ref<string | null>(null);
+
+  /** Benchmark overlay aligned to the range's portfolio dates (null = none). */
+  const benchmarkSeries = computed<BenchmarkPoint[] | null>(() =>
+    buildBenchmarkOverlay(
+      rangeHistory.value.map((p) => p.date),
+      imoexCloses.value,
+    ),
+  );
+
+  /**
+   * Load IMOEX history from 14 days before the range's first portfolio date
+   * (fallback: range start) so a trading-day close ≤ the anchor always exists.
+   * Same-day results are cached per fetch date in Dexie meta; refetches only
+   * when the anchor date changes or the cache is stale. Never throws.
+   */
+  // Anchor of the in-flight fetch: a range change during loading must not be
+  // dropped — it re-triggers ensureBenchmark after the current load settles.
+  let benchmarkFetchAnchor: string | null = null;
+  let benchmarkDirty = false;
+
+  async function ensureBenchmark(): Promise<void> {
+    const from = rangeHistory.value[0]?.date ?? range.value.from;
+    if (from === undefined) return; // nothing to anchor the overlay to
+    if (benchmarkStatus.value === "loading") {
+      if (benchmarkFetchAnchor !== from) benchmarkDirty = true;
+      return;
+    }
+    const today = todayIso();
+    // Fetch 14 days before the anchor: the anchor may be a weekend/holiday
+    // with no IMOEX close ≤ it, which would leave the overlay without a base.
+    // The cache key tracks the actual fetch date so stale-anchor entries miss.
+    const fetchFrom = shiftIsoDays(from, -14);
+    const key = `imoex.${fetchFrom}`;
+    benchmarkFetchAnchor = from;
+    benchmarkStatus.value = "loading";
+    benchmarkError.value = null;
+    try {
+      let points: ImoexPoint[] | null = null;
+      const cached = await getMeta(key);
+      if (cached !== undefined) {
+        const parsed = JSON.parse(cached) as { fetchedAt?: string; points?: ImoexPoint[] };
+        if (parsed.fetchedAt === today && Array.isArray(parsed.points) && parsed.points.length > 0) {
+          points = parsed.points;
+        }
+      }
+      if (points === null) {
+        const res = await fetchImoexHistory(fetchFrom);
+        points = res.points;
+        // Cache only fully successful non-empty results; a failed/partial fetch
+        // must stay retryable (same-day TTL would otherwise poison the cache).
+        if (res.error === null && points.length > 0) {
+          await setMeta(key, JSON.stringify({ fetchedAt: today, points }));
+        }
+        if (res.error !== null) {
+          benchmarkError.value = res.error;
+          benchmarkStatus.value = "error";
+          return;
+        }
+      }
+      imoexCloses.value = points;
+      benchmarkStatus.value = "idle";
+    } catch (err) {
+      benchmarkError.value = errMessage(err);
+      benchmarkStatus.value = "error";
+    } finally {
+      benchmarkFetchAnchor = null;
+      if (benchmarkDirty) {
+        benchmarkDirty = false;
+        await ensureBenchmark();
+      }
+    }
+  }
+
+  /** Dividend forecast in the reporting currency (items + total). */
+  const forecast = computed<DividendForecastOut>(() =>
+    buildDividendForecast(data.readData, scopeBrokerIds.value, ui.displayCurrency, ui.asOf),
+  );
+
+  /** Profit = equity − net deposits (deposits − withdrawals). */
+  const profit = computed<string>(() =>
+    pyStr(
+      pySub(
+        pyDecimal(totals.value.equity),
+        pySub(pyDecimal(totals.value.deposits), pyDecimal(totals.value.withdrawals)),
+      ),
+    ),
+  );
+
+  /** Passive income % = forecast total ÷ market value × 100 (null: no value). */
+  const passiveYieldPct = computed<string | null>(() => {
+    const mv = pyDecimal(totals.value.market_value);
+    if (pyCmp(mv, pyDecimal("0")) <= 0) return null;
+    return pyStr(pyDiv(pyMul(pyDecimal(forecast.value.total), pyDecimal("100")), mv));
+  });
+
+  const prices = usePricesStore();
+
+  /**
+   * Top gainers/losers among in-scope positions with a transient %-change from
+   * the last MOEX refresh (max 10 each side; positions without change excluded).
+   */
+  const movers = computed(() => {
+    // Dedupe by uppercase ticker: a ticker held in two accounts must not
+    // occupy two slots (same change % on both rows).
+    const byTicker = new Map<string, { ticker: string; name: string; price: string; change: number }>();
+    for (const pos of positions.value) {
+      if (pos.price === null) continue;
+      const t = pos.ticker.toUpperCase();
+      if (byTicker.has(t)) continue;
+      const change = prices.quotesByTicker.get(t)?.change;
+      if (change === undefined) continue;
+      byTicker.set(t, {
+        ticker: pos.ticker,
+        name: pos.short_name ?? pos.name ?? pos.ticker,
+        price: pos.price,
+        change,
+      });
+    }
+    const { gainers, losers } = splitMovers([...byTicker.values()]);
+    return { gainers: gainers.slice(0, 10), losers: losers.slice(0, 10) };
+  });
+
   function setBroker(brokerId: string | null): void {
     selectedBrokerId.value = brokerId;
   }
@@ -181,7 +370,25 @@ export const usePortfolioStore = defineStore("portfolio", () => {
     positions,
     income,
     realized,
+    historyRange,
+    customFrom,
+    customTo,
+    range,
+    valueHistory,
+    rangeHistory,
+    portfolioIndexed,
+    imoexCloses,
+    benchmarkSeries,
+    benchmarkStatus,
+    benchmarkError,
+    ensureBenchmark,
+    forecast,
+    profit,
+    passiveYieldPct,
+    movers,
     setBroker,
     setYear,
+    setHistoryRange,
+    setCustomRange,
   };
 });

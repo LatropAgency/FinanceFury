@@ -17,6 +17,7 @@ onMounted(() => ui.initTheme());
 const TABS = [
   { name: "capital", to: "/", labelKey: "tabs.capital" },
   { name: "portfolio", to: "/portfolio", labelKey: "tabs.portfolio" },
+  { name: "calendar", to: "/calendar", labelKey: "tabs.calendar" },
   { name: "operations", to: "/operations", labelKey: "tabs.operations" },
   { name: "settings", to: "/settings", labelKey: "tabs.settings" },
 ] as const;

@@ -2,7 +2,7 @@
  * P5 quote module tests — pure parsers and routing only (no network).
  */
 import { describe, expect, it } from "vitest";
-import { parseMoexMarketdata } from "../moex";
+import { parseMoexMarketdata, parseImoexHistory } from "../moex";
 import { parseOkxTicker } from "../okx";
 import { parseCbrDaily, parseCbrDailyJson } from "../cbr";
 import { routeTickers, refreshUnitCount } from "../engine";
@@ -66,6 +66,97 @@ describe("parseMoexMarketdata", () => {
     expect(parseMoexMarketdata({})).toEqual([]);
     expect(
       parseMoexMarketdata({ marketdata: { columns: ["SECID"], data: [["SBER"]] } }),
+    ).toEqual([]);
+  });
+
+  it("carries LASTCHANGEPRCNT when the column is present", () => {
+    const quotes = parseMoexMarketdata({
+      marketdata: {
+        columns: ["SECID", "LAST", "LCLOSEPRICE", "LASTCHANGEPRCNT"],
+        data: [
+          ["SBER", 310.5, 309.9, 1.23],
+          ["GAZP", 160.2, 158.5, -2.5],
+          ["TRN3", 100, 99.9, null],
+          ["ABC", 10, 10, "0"],
+        ],
+      },
+    });
+    expect(quotes).toEqual([
+      { ticker: "SBER", price: "309.9", change: 1.23 },
+      { ticker: "GAZP", price: "158.5", change: -2.5 },
+      { ticker: "TRN3", price: "99.9" },
+      { ticker: "ABC", price: "10", change: 0 },
+    ]);
+  });
+
+  it("omits the change key when the column is absent (toEqual parity)", () => {
+    const quotes = parseMoexMarketdata({
+      marketdata: {
+        columns: ["SECID", "LAST"],
+        data: [["SBER", 310.5]],
+      },
+    });
+    expect(quotes).toEqual([{ ticker: "SBER", price: "310.5" }]);
+    expect(Object.keys(quotes[0]!).sort()).toEqual(["price", "ticker"]);
+  });
+
+  it("ignores non-finite LASTCHANGEPRCNT values", () => {
+    const quotes = parseMoexMarketdata({
+      marketdata: {
+        columns: ["SECID", "LAST", "LASTCHANGEPRCNT"],
+        data: [
+          ["BAD", 10, "abc"],
+          ["NAN", 11, Number.NaN],
+          ["STR", 12, "1.5"],
+        ],
+      },
+    });
+    expect(quotes).toEqual([
+      { ticker: "BAD", price: "10" },
+      { ticker: "NAN", price: "11" },
+      { ticker: "STR", price: "12", change: 1.5 },
+    ]);
+  });
+});
+
+describe("parseImoexHistory", () => {
+  it("parses column-indexed TRADEDATE/CLOSE rows", () => {
+    const points = parseImoexHistory({
+      history: {
+        columns: ["TRADEDATE", "CLOSE"],
+        data: [
+          ["2026-12-14", 3000.5],
+          ["2026-12-15", 3010.25],
+        ],
+      },
+    });
+    expect(points).toEqual([
+      { date: "2026-12-14", close: "3000.5" },
+      { date: "2026-12-15", close: "3010.25" },
+    ]);
+  });
+
+  it("handles reordered columns and skips malformed rows", () => {
+    const points = parseImoexHistory({
+      history: {
+        columns: ["CLOSE", "TRADEDATE"],
+        data: [
+          [2900, "2026-12-13"],
+          [null, "2026-12-12"],
+          [-1, "2026-12-11"],
+          [0, "2026-12-10"],
+          [2950.5, ""],
+        ],
+      },
+    });
+    expect(points).toEqual([{ date: "2026-12-13", close: "2900" }]);
+  });
+
+  it("returns an empty list for missing or malformed blocks", () => {
+    expect(parseImoexHistory({})).toEqual([]);
+    expect(parseImoexHistory({ history: { columns: ["TRADEDATE"] } })).toEqual([]);
+    expect(
+      parseImoexHistory({ history: { columns: ["TRADEDATE", "CLOSE"], data: null as never } }),
     ).toEqual([]);
   });
 });
