@@ -217,7 +217,5 @@ export default {
     language: "Язык",
     displayCurrency: "Валюта отображения",
     version: "Версия",
-    installHint:
-      "На iPhone: кнопка «Поделиться» → «Добавить на экран «Домой»».",
   },
 };

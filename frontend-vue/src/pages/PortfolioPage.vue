@@ -3,7 +3,8 @@
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
-import { Button, Navbar, Searchbar, Segmented, SegmentedButton, Sheet } from "konsta/vue";
+import { Button, Navbar, Searchbar, Segmented, SegmentedButton } from "konsta/vue";
+import BottomSheet from "@/components/BottomSheet.vue";
 import FilterChip from "@/components/FilterChip.vue";
 import VChart from "vue-echarts";
 import "@/charts/echarts";
@@ -215,94 +216,105 @@ function weightText(pos: PositionOut): string | null {
       </div>
 
       <!-- Summary card -->
-      <section class="hero-card p-4">
-        <div class="label">{{ t("portfolio.equity") }}</div>
-        <div class="mt-1 text-2xl font-semibold tabular-nums tracking-tight text-gray-900 dark:text-gray-100">
-          {{ formatMoney(portfolio.totals.equity, summaryCurrency, ui.localeTag) }}
+      <section class="card overflow-hidden">
+        <div class="flex items-start justify-between gap-2 px-4 pt-3.5">
+          <div class="min-w-0">
+            <div class="label">{{ t("portfolio.equity") }}</div>
+            <div class="mt-0.5 text-2xl font-semibold tabular-nums tracking-tight text-gray-900 dark:text-gray-100">
+              {{ formatMoney(portfolio.totals.equity, summaryCurrency, ui.localeTag) }}
+            </div>
+          </div>
+          <!-- Quote refresh (MOEX/OKX direct fetch, plan P5) -->
+          <button
+            v-if="prices.quoteTargets.length > 0"
+            type="button"
+            class="icon-btn icon-btn-blue shrink-0"
+            :disabled="prices.quoteStatus === 'running'"
+            :aria-label="t('portfolio.refreshPrices')"
+            @click="prices.refreshQuotes()"
+          >
+            <svg
+              viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+              :class="{ 'animate-spin': prices.quoteStatus === 'running' }"
+            >
+              <polyline points="23 4 23 10 17 10" />
+              <polyline points="1 20 1 14 7 14" />
+              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.65 4.36A9 9 0 0 0 20.49 15" />
+            </svg>
+          </button>
         </div>
-        <dl class="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
-          <div class="flex justify-between gap-2">
+        <p
+          v-if="prices.quoteStatus === 'running' && prices.quoteProgress"
+          class="px-4 pt-1.5 text-xs text-gray-500 dark:text-gray-400"
+        >
+          {{
+            t("portfolio.refreshing", {
+              done: prices.quoteProgress.done,
+              total: prices.quoteProgress.total,
+            })
+          }}
+        </p>
+        <dl class="mt-3 divide-y divide-gray-100 px-4 text-sm dark:divide-gray-800">
+          <div class="flex items-baseline justify-between gap-3 py-2">
             <dt class="text-gray-500 dark:text-gray-400">{{ t("portfolio.cash") }}</dt>
-            <dd class="tabular-nums text-gray-900 dark:text-gray-100">
+            <dd class="tabular-nums text-right text-gray-900 dark:text-gray-100">
               {{ formatMoney(portfolio.totals.cash, summaryCurrency, ui.localeTag) }}
             </dd>
           </div>
-          <div class="flex justify-between gap-2">
+          <div class="flex items-baseline justify-between gap-3 py-2">
             <dt class="text-gray-500 dark:text-gray-400">{{ t("portfolio.marketValue") }}</dt>
-            <dd class="tabular-nums text-gray-900 dark:text-gray-100">
+            <dd class="tabular-nums text-right text-gray-900 dark:text-gray-100">
               {{ formatMoney(portfolio.totals.market_value, summaryCurrency, ui.localeTag) }}
             </dd>
           </div>
-          <div class="flex justify-between gap-2">
+          <div class="flex items-baseline justify-between gap-3 py-2">
             <dt class="text-gray-500 dark:text-gray-400">{{ t("portfolio.unrealized") }}</dt>
-            <dd class="tabular-nums" :class="pctClass(unrealizedPct)">
+            <dd class="tabular-nums text-right" :class="pctClass(unrealizedPct)">
               {{ formatMoney(portfolio.totals.unrealized, summaryCurrency, ui.localeTag) }}
               <span v-if="unrealizedPct !== null">
                 ({{ moneyDecimal(unrealizedPct).gt(0) ? "+" : "" }}{{ formatAmount(unrealizedPct, ui.localeTag) }}%)
               </span>
             </dd>
           </div>
-          <div class="flex justify-between gap-2">
+          <div class="flex items-baseline justify-between gap-3 py-2">
             <dt class="text-gray-500 dark:text-gray-400">{{ t("portfolio.realized") }}</dt>
-            <dd class="tabular-nums" :class="pctClass(portfolio.totals.realized)">
+            <dd class="tabular-nums text-right" :class="pctClass(portfolio.totals.realized)">
               {{ formatMoney(portfolio.totals.realized, summaryCurrency, ui.localeTag) }}
             </dd>
           </div>
-          <div v-if="portfolio.xirr !== null" class="flex justify-between gap-2">
+          <div v-if="portfolio.xirr !== null" class="flex items-baseline justify-between gap-3 py-2">
             <dt class="text-gray-500 dark:text-gray-400">XIRR</dt>
-            <dd class="tabular-nums" :class="pctClass(String(portfolio.xirr * 100))">
+            <dd class="tabular-nums text-right" :class="pctClass(String(portfolio.xirr * 100))">
               {{ formatAmount((portfolio.xirr * 100).toFixed(1), ui.localeTag) }}%
             </dd>
           </div>
-          <div class="flex justify-between gap-2">
+          <div class="flex items-baseline justify-between gap-3 py-2">
             <dt class="text-gray-500 dark:text-gray-400">{{ t("portfolio.dividends") }}</dt>
-            <dd class="tabular-nums text-gray-900 dark:text-gray-100">
+            <dd class="tabular-nums text-right text-gray-900 dark:text-gray-100">
               {{ formatMoney(portfolio.totals.dividends, summaryCurrency, ui.localeTag) }}
             </dd>
           </div>
         </dl>
-        <p
-          v-if="portfolio.totals.missing_prices.length > 0"
-          class="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
-        >
-          {{ t("portfolio.missingPrices", { tickers: portfolio.totals.missing_prices.join(", ") }) }}
-        </p>
-
-        <!-- Quote refresh (MOEX/OKX direct fetch, plan P5) -->
-        <div v-if="prices.quoteTargets.length > 0" class="mt-3 flex items-center gap-2">
-          <Button
-            v-if="prices.quoteStatus !== 'running'"
-            small
-            outline
-            rounded
-            @click="prices.refreshQuotes()"
+        <div class="px-4 pb-3.5">
+          <p
+            v-if="portfolio.totals.missing_prices.length > 0"
+            class="mt-2.5 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
           >
-            {{ t("portfolio.refreshPrices") }}
-          </Button>
-          <span
-            v-else-if="prices.quoteProgress"
-            class="text-xs text-gray-500 dark:text-gray-400"
+            {{ t("portfolio.missingPrices", { tickers: portfolio.totals.missing_prices.join(", ") }) }}
+          </p>
+          <p
+            v-if="prices.quoteResult && prices.quoteResult.fetched > 0 && prices.quoteResult.errors.length === 0"
+            class="mt-2.5 text-xs text-emerald-600 dark:text-emerald-400"
           >
-            {{
-              t("portfolio.refreshing", {
-                done: prices.quoteProgress.done,
-                total: prices.quoteProgress.total,
-              })
-            }}
-          </span>
+            {{ t("portfolio.refreshDone", { count: prices.quoteResult.fetched }) }}
+          </p>
+          <p
+            v-if="prices.quoteResult && prices.quoteResult.errors.length > 0"
+            class="mt-2.5 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+          >
+            {{ t("portfolio.refreshErrors", { errors: prices.quoteResult.errors.join("; ") }) }}
+          </p>
         </div>
-        <p
-          v-if="prices.quoteResult && prices.quoteResult.fetched > 0 && prices.quoteResult.errors.length === 0"
-          class="mt-2 text-xs text-emerald-600 dark:text-emerald-400"
-        >
-          {{ t("portfolio.refreshDone", { count: prices.quoteResult.fetched }) }}
-        </p>
-        <p
-          v-if="prices.quoteResult && prices.quoteResult.errors.length > 0"
-          class="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
-        >
-          {{ t("portfolio.refreshErrors", { errors: prices.quoteResult.errors.join("; ") }) }}
-        </p>
       </section>
 
       <!-- Allocation pie with grouping modes -->
@@ -394,18 +406,14 @@ function weightText(pos: PositionOut): string | null {
     </main>
 
     <!-- Position detail + manual price override -->
-    <Teleport to="body">
-      <Sheet :opened="detailOpen" @backdropclick="detailOpen = false">
-        <div v-if="detailPos" class="max-h-[85dvh] overflow-y-auto p-4">
-          <div class="flex items-baseline gap-2">
-            <h2 class="text-base font-semibold text-gray-900 dark:text-gray-100">
-              {{ detailPos.ticker }}
-            </h2>
-            <span class="truncate text-xs text-gray-500 dark:text-gray-400">
-              {{ detailPos.name ?? "" }}
-            </span>
-          </div>
-          <dl class="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+    <BottomSheet
+      :opened="detailOpen"
+      :title="detailPos?.ticker ?? ''"
+      :subtitle="detailPos?.name ?? ''"
+      @close="detailOpen = false"
+    >
+      <div v-if="detailPos" class="p-4">
+        <dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
             <div class="flex justify-between gap-2">
               <dt class="text-gray-500 dark:text-gray-400">{{ t("portfolio.quantity") }}</dt>
               <dd class="tabular-nums text-gray-900 dark:text-gray-100">
@@ -487,8 +495,7 @@ function weightText(pos: PositionOut): string | null {
               {{ t("common.save") }}
             </Button>
           </div>
-        </div>
-      </Sheet>
-    </Teleport>
+      </div>
+    </BottomSheet>
   </div>
 </template>

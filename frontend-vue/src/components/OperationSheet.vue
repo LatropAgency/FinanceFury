@@ -2,11 +2,12 @@
 /** Bottom-sheet manual operation entry — create (op=null) or edit (op set). */
 import { reactive, ref, watch, computed } from "vue";
 import { useI18n } from "vue-i18n";
-import { Button, Sheet } from "konsta/vue";
+import { Button } from "konsta/vue";
 import { Decimal } from "decimal.js";
 import type { OperationRecord, OperationType } from "@core/db/records";
 import { useDataStore } from "@/stores/data";
 import { todayIso } from "@/utils/dates";
+import BottomSheet from "@/components/BottomSheet.vue";
 import FilterChip from "@/components/FilterChip.vue";
 
 const props = defineProps<{ opened: boolean; op: OperationRecord | null }>();
@@ -156,14 +157,13 @@ async function remove(): Promise<void> {
 </script>
 
 <template>
-  <!-- Teleported to <body> so the sheet and its backdrop paint above the
-       sticky tabbar (konsta overlays share z-40 and rely on DOM order). -->
-  <Teleport to="body">
-    <Sheet :opened="props.opened" @backdropclick="emit('close')">
-      <div class="flex max-h-[85dvh] flex-col gap-4 overflow-y-auto p-4">
-        <h2 class="text-center text-base font-semibold text-gray-900 dark:text-gray-100">
-          {{ props.op ? t("ops.editOperation") : t("ops.newOperation") }}
-        </h2>
+  <!-- BottomSheet teleports itself to <body>, painting above the sticky tabbar. -->
+  <BottomSheet
+    :opened="props.opened"
+    :title="props.op ? t('ops.editOperation') : t('ops.newOperation')"
+    @close="emit('close')"
+  >
+    <div class="flex flex-col gap-4 p-4">
 
         <!-- Wrapping chips: 7 types never fit a segmented row on a phone. -->
         <div class="flex flex-wrap gap-2">
@@ -259,6 +259,5 @@ async function remove(): Promise<void> {
           </div>
         </div>
       </div>
-    </Sheet>
-  </Teleport>
+  </BottomSheet>
 </template>
