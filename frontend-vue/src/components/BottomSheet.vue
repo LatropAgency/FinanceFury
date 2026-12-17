@@ -1,26 +1,23 @@
 <script setup lang="ts">
-/** Draggable bottom sheet with two detents: fully expanded (default) and a
- * partially hidden "peek" that leaves only the grabber + title on screen.
- * Drag the header down to hide, up to restore. Once the panel is almost fully
- * down (past the peek detent) it slides off-screen and closes, like a native
- * mobile sheet. Tapping the header toggles between the detents.
+/** Draggable bottom sheet: drag the header down to close, like a native
+ * mobile sheet. A pull past ~35% of the panel (or a decisive downward flick)
+ * slides it off-screen and closes; a shorter pull springs back to fully open.
+ * There is no sticky "peek" detent — the sheet is either open or closed.
  * Backdrop tap / Esc close with the same slide-out.
  *
  * On md+ viewports the SAME popup renders as a centered modal dialog instead:
- * no grabber, no drag detents — fade/scale in and out, backdrop/Esc close. */
+ * no grabber, no drag — fade/scale in and out, backdrop/Esc close. */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 const props = withDefaults(
   defineProps<{
     opened: boolean;
-    /** Detent the sheet opens at (true = fully expanded). */
-    expanded?: boolean;
-    /** Centered header title; the grabber always renders. */
+    /** Centered header title. */
     title?: string;
     /** Optional subtitle under the title. */
     subtitle?: string;
   }>(),
-  { expanded: true, title: "", subtitle: "" },
+  { title: "", subtitle: "" },
 );
 
 const emit = defineEmits<{ close: [] }>();
@@ -36,15 +33,10 @@ function onMqChange(e: MediaQueryListEvent): void {
     translate.value = 0;
     return;
   }
-  // Back to mobile: re-measure the detents (a sheet only ever opened on
-  // desktop never measured them) and re-take the slide path. A dismiss in
-  // flight switches from fade-out to the slide-out so the exit stays coherent.
-  measure();
-  if (closing.value) {
-    translate.value = (panelRef.value?.offsetHeight ?? 0) + 24;
-  } else {
-    snapTo(props.expanded ? 0 : peekPx.value);
-  }
+  // Back to mobile: cache the resting height (drag thresholds read it) and
+  // hand an in-flight dismiss back to the slide-out path.
+  panelH.value = panelRef.value?.offsetHeight ?? 0;
+  translate.value = closing.value ? panelH.value + 24 : 0;
 }
 onMounted(() => mq.addEventListener("change", onMqChange));
 
@@ -53,16 +45,13 @@ const dragging = ref(false);
 /** True while the panel is sliding off-screen after a dismiss. */
 const closing = ref(false);
 const translate = ref(0);
-/** How far the panel travels down at the peek detent (panel height - header). */
-const peekPx = ref(0);
+/** Resting panel height, cached on open (drag thresholds + dismiss travel). */
+const panelH = ref(0);
 
 /** Desktop dialogs are center-positioned via transform; mobile slides. */
 const panelTransform = computed(() =>
   isDesktop.value ? "translate(-50%, -50%)" : `translateY(${translate.value}px)`,
 );
-
-/** Rendered height of the header block (grabber pill + title/subtitle). */
-const HEADER_H = 58;
 
 let startY = 0;
 let startTranslate = 0;
@@ -70,15 +59,8 @@ let lastY = 0;
 let lastT = 0;
 /** Smoothed pointer velocity in px/ms; positive = dragging down. */
 let velocity = 0;
-let dragDistance = 0;
 /** Pending slide-out -> close timer (see dismiss()). */
 let closeTimer = 0;
-
-function measure(): void {
-  const el = panelRef.value;
-  if (!el) return;
-  peekPx.value = Math.max(0, el.offsetHeight - HEADER_H);
-}
 
 function snapTo(target: number): void {
   translate.value = Math.max(0, target);
@@ -109,12 +91,10 @@ watch(
       return;
     }
     // Start off-screen so the snap below animates as a slide-in.
-    translate.value = panelRef.value?.offsetHeight ?? 0;
+    panelH.value = panelRef.value?.offsetHeight ?? 0;
+    translate.value = panelH.value;
     requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        measure();
-        snapTo(props.expanded ? 0 : peekPx.value);
-      });
+      requestAnimationFrame(() => snapTo(0));
     });
   },
 );
@@ -135,7 +115,6 @@ function onPointerDown(e: PointerEvent): void {
   if (closing.value) return;
   if (e.pointerType === "mouse" && e.button !== 0) return;
   dragging.value = true;
-  dragDistance = 0;
   startY = e.clientY;
   startTranslate = translate.value;
   lastY = e.clientY;
@@ -154,9 +133,9 @@ function onPointerMove(e: PointerEvent): void {
     lastT = now;
   }
   const delta = e.clientY - startY;
-  dragDistance = Math.max(dragDistance, Math.abs(delta));
-  // Rubber-band past the detents; below the peek this is the dismiss zone.
-  const ceiling = peekPx.value + 72;
+  // Rubber-band past half the panel: the panel keeps tracking the finger but
+  // resists, signalling "release here to close".
+  const ceiling = panelH.value * 0.5;
   let target = startTranslate + delta;
   if (target < 0) target *= 0.25;
   else if (target > ceiling) target = ceiling + (target - ceiling) * 0.25;
@@ -180,30 +159,16 @@ function onPointerUp(): void {
   dragging.value = false;
   // A dismiss may already be sliding the panel out (e.g. Escape during a drag).
   if (closing.value) return;
-  const peek = peekPx.value;
   const moved = translate.value;
-  const startedAtPeek = startTranslate >= peek - 8;
   const downFlick = velocity > 0.45;
   const upFlick = velocity < -0.45;
-  if (upFlick) snapTo(0);
-  // Almost fully down (past the peek detent): hide like a native sheet.
-  else if (moved >= peek + 28) dismiss();
-  else if (downFlick) {
-    // A downward flick hides the sheet once it is at/past the peek detent,
-    // otherwise it just collapses to the peek.
-    if (moved >= peek) dismiss();
-    else snapTo(peek);
+  if (upFlick) {
+    snapTo(0);
   }
-  // Dragging further down while already sitting at the peek detent hides the
-  // sheet instead of sticking there.
-  else if (startedAtPeek && moved >= peek + 12) dismiss();
-  else snapTo(moved > peek / 2 ? peek : 0);
-}
-
-/** A tap (not a drag) on the header toggles the detents. */
-function onHeaderClick(): void {
-  if (isDesktop.value || closing.value || dragDistance > 6) return;
-  snapTo(translate.value > peekPx.value / 2 ? 0 : peekPx.value);
+  // Pulled far down (or flicked decisively): slide off-screen and close.
+  else if (moved >= panelH.value * 0.35 || (downFlick && moved >= 60)) dismiss();
+  // Not pulled far enough: spring back to fully open — no sticky detent.
+  else snapTo(0);
 }
 </script>
 
@@ -233,7 +198,6 @@ function onHeaderClick(): void {
           @pointermove="onPointerMove"
           @pointerup="onPointerUp"
           @pointercancel="onPointerUp"
-          @click="onHeaderClick"
         >
           <div class="sheet-grabber" />
           <h2 v-if="title" class="sheet-title">{{ title }}</h2>
