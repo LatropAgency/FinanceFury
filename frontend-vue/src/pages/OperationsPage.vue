@@ -64,10 +64,61 @@ const filteredRows = computed(() => {
 const PAGE_SIZE = 60;
 const visibleCount = ref(PAGE_SIZE);
 
+// --- multiselect batch delete (ledger) -----------------------------------------
+const selectMode = ref(false);
+const selectedIds = ref<Set<string>>(new Set());
+
+const selectedCount = computed(() => selectedIds.value.size);
+
+/** Row tap: toggle selection in select mode, otherwise open the editor. */
+function rowClicked(op: OperationRecord): void {
+  if (!selectMode.value) {
+    openEdit(op);
+    return;
+  }
+  const next = new Set(selectedIds.value);
+  if (next.has(op.id)) next.delete(op.id);
+  else next.add(op.id);
+  selectedIds.value = next;
+}
+
+function exitSelectMode(): void {
+  selectMode.value = false;
+  selectedIds.value = new Set();
+}
+
+/** Select every row matching the current search/filters (not just the rendered pages). */
+function selectAllVisible(): void {
+  selectedIds.value = new Set(filteredRows.value.map((r) => r.op.id));
+}
+
+const deleting = ref(false);
+
+async function deleteSelected(): Promise<void> {
+  const ids = [...selectedIds.value];
+  if (ids.length === 0 || deleting.value) return;
+  if (!window.confirm(t("ops.deleteSelectedConfirm", { count: ids.length }))) return;
+  deleting.value = true;
+  try {
+    await data.deleteOperations(ids);
+    exitSelectMode();
+  } finally {
+    deleting.value = false;
+  }
+}
+
 // `ops.effectiveAccountFilter` must be a getter — store props are unwrapped
 // values, and passing the raw value to watch() warns "Invalid watch source".
 watch([search, () => ops.effectiveAccountFilter, () => ops.typeFilter, () => ops.yearFilter], () => {
   visibleCount.value = PAGE_SIZE;
+  // Selection is scoped to the current filter — a filter change clears it so
+  // «Удалить» can never hit rows the user cannot see.
+  selectedIds.value = new Set();
+});
+
+// Selection mode is a ledger-only affordance.
+watch(segment, (s) => {
+  if (s !== "ledger" && selectMode.value) exitSelectMode();
 });
 
 const visibleRows = computed(() => filteredRows.value.slice(0, visibleCount.value));
@@ -218,7 +269,11 @@ function incomeLabel(key: string): string {
       <EmptyState />
     </div>
 
-    <main v-else class="stagger-in space-y-4 px-4 pb-8 pt-3">
+    <main
+      v-else
+      class="stagger-in space-y-4 px-4 pt-3"
+      :class="selectMode && segment === 'ledger' ? 'pb-24' : 'pb-8'"
+    >
       <!-- Ledger / Income / Realized segments -->
       <SegmentedControl v-model="segment" :options="segmentOptions" />
 
@@ -242,7 +297,16 @@ function incomeLabel(key: string): string {
               {{ acc.name }}
             </FilterChip>
           </div>
-          <div class="shrink-0">
+          <div class="flex shrink-0 gap-2">
+            <Button
+              small
+              rounded
+              :filled="!selectMode"
+              :outline="selectMode"
+              @click="selectMode ? exitSelectMode() : (selectMode = true)"
+            >
+              {{ selectMode ? t("ops.cancelSelection") : t("ops.selectOperations") }}
+            </Button>
             <Button small filled rounded @click="openImporter">
               {{ t("ops.importFinam") }}
             </Button>
@@ -270,9 +334,30 @@ function incomeLabel(key: string): string {
                 v-for="row in group.rows"
                 :key="row.op.id"
                 class="flex cursor-pointer items-center justify-between gap-3 px-4 py-2.5 transition-colors duration-150 hover:bg-gray-50 active:bg-gray-100 dark:hover:bg-white/[0.04] dark:active:bg-white/[0.07]"
-                @click="openEdit(row.op)"
+                @click="rowClicked(row.op)"
               >
-                <div class="min-w-0">
+                <span
+                  v-if="selectMode"
+                  class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition-colors"
+                  :class="
+                    selectedIds.has(row.op.id)
+                      ? 'border-blue-600 bg-blue-600'
+                      : 'border-gray-300 dark:border-gray-600'
+                  "
+                >
+                  <svg
+                    v-if="selectedIds.has(row.op.id)"
+                    viewBox="0 0 24 24"
+                    class="h-3 w-3 text-white"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="3"
+                    aria-hidden="true"
+                  >
+                    <path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </span>
+                <div class="min-w-0 flex-1">
                   <div class="text-sm text-gray-900 dark:text-gray-100">
                     {{ t(`types.${row.op.type}`, row.op.type) }}
                     <span v-if="row.ticker" class="font-medium"> · {{ row.ticker }}</span>
@@ -294,6 +379,38 @@ function incomeLabel(key: string): string {
         <p v-if="filteredRows.length === 0" class="py-6 text-center text-sm text-gray-400">
           {{ t("ops.noOperations") }}
         </p>
+
+        <!-- Multiselect action bar — floats above the tabbar while selecting -->
+        <div
+          v-if="selectMode"
+          class="fixed inset-x-0 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-30 px-4 md:bottom-4"
+        >
+          <div class="card flex items-center gap-2 px-3 py-2.5 shadow-lg">
+            <span class="shrink-0 text-sm font-medium text-gray-900 dark:text-gray-100">
+              {{ t("ops.selectedCount", { count: selectedCount }) }}
+            </span>
+            <div class="flex-1" />
+            <Button
+              small
+              outline
+              rounded
+              :disabled="filteredRows.length === 0"
+              @click="selectAllVisible"
+            >
+              {{ t("ops.selectAllVisible") }}
+            </Button>
+            <Button
+              small
+              outline
+              rounded
+              color="red"
+              :disabled="selectedCount === 0 || deleting"
+              @click="deleteSelected"
+            >
+              {{ t("common.delete") }}
+            </Button>
+          </div>
+        </div>
       </template>
 
       <!-- ---------------- INCOME ---------------- -->

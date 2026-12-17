@@ -336,6 +336,13 @@ export const useDataStore = defineStore("data", () => {
     await reloadOperations();
   }
 
+  /** Bulk delete (multiselect) — one transaction, one store reload. */
+  async function deleteOperations(ids: readonly string[]): Promise<void> {
+    if (ids.length === 0) return;
+    await db.operations.bulkDelete([...ids]);
+    await reloadOperations();
+  }
+
   /** Bulk upsert (Finam/balances import path, P4b). */
   async function upsertOperations(recs: readonly OperationRecord[]): Promise<void> {
     if (recs.length === 0) return;
@@ -442,6 +449,7 @@ export const useDataStore = defineStore("data", () => {
     createOperation,
     updateOperation,
     deleteOperation,
+    deleteOperations,
     upsertOperations,
     upsertPrices,
     upsertFxRates,
