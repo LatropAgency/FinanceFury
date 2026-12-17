@@ -31,6 +31,7 @@ import BottomSheet from "@/components/BottomSheet.vue";
 import FilterChip from "@/components/FilterChip.vue";
 import SegmentedControl from "@/components/SegmentedControl.vue";
 import SettingIcon from "@/components/SettingIcon.vue";
+import { groupSnapshotsByDay, diffSnapshotCounts } from "@/utils/snapshotHistory";
 
 const { t } = useI18n();
 const data = useDataStore();
@@ -256,6 +257,51 @@ function formatBytes(bytes: number): string {
     i === 0 ? bytes : value,
   );
   return `${num} ${units[i]}`;
+}
+
+const snapshotGroups = computed(() =>
+  snapshots.value ? groupSnapshotsByDay(snapshots.value) : [],
+);
+
+/** Copy whose detail sheet is open (null = closed). */
+const snapshotDetailsMeta = ref<SnapshotMeta | null>(null);
+
+const DIFF_LABEL_KEYS: Record<string, string> = {
+  accounts: "settings.snapColAccounts",
+  instruments: "settings.snapColInstruments",
+  operations: "settings.snapColOperations",
+  import_batches: "settings.snapColImportBatches",
+  balance_snapshots: "settings.snapColBalanceSnapshots",
+};
+
+/** Per-collection counts of the open copy vs the current local DB. */
+const detailRows = computed(() => {
+  const meta = snapshotDetailsMeta.value;
+  if (!meta) return [];
+  return diffSnapshotCounts(meta.counts, {
+    accounts: data.accounts.length,
+    instruments: data.instruments.length,
+    operations: data.operations.length,
+    import_batches: data.importBatches.length,
+    balance_snapshots: data.balanceSnapshots.length,
+  }).map((row) => ({ ...row, label: t(DIFF_LABEL_KEYS[row.key]) }));
+});
+
+function formatDay(day: string): string {
+  // Build a LOCAL midnight date — parsing "YYYY-MM-DD" as UTC would shift the
+  // header a day for users west of UTC.
+  const [y, m, d] = day.split("-").map(Number);
+  return new Intl.DateTimeFormat(ui.localeTag, {
+    day: "numeric",
+    month: "2-digit",
+    year: "2-digit",
+  }).format(new Date(y, m - 1, d));
+}
+
+function formatDateTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso; // never throw at render time
+  return new Intl.DateTimeFormat(ui.localeTag, { dateStyle: "medium", timeStyle: "short" }).format(d);
 }
 
 async function restoreSnapshot(meta: SnapshotMeta): Promise<void> {
@@ -584,28 +630,44 @@ function signOut(): void {
             >
               {{ t("settings.snapshotsSummary", { count: snapshotStats.count, size: formatBytes(snapshotStats.bytes) }) }}
             </div>
-            <ul v-if="historyOpen && snapshots && snapshots.length > 0">
-              <li
-                v-for="meta in snapshots"
-                :key="meta.fileId"
-                class="flex items-center justify-between gap-2 border-t border-gray-100 px-4 py-2.5 dark:border-gray-800"
-              >
-                <div class="min-w-0">
-                  <div class="truncate text-sm font-medium text-gray-900 dark:text-gray-100">{{ meta.name }}</div>
-                  <div class="text-xs text-gray-500 dark:text-gray-400">
-                    {{ formatBytes(meta.size ?? 0) }} · {{ meta.createdAt.slice(0, 10) }} · {{ meta.counts.operations ?? 0 }} ops
-                  </div>
+            <template v-if="historyOpen && snapshotGroups.length > 0">
+              <div v-for="group in snapshotGroups" :key="group.day">
+                <div
+                  class="border-t border-gray-100 px-4 py-1.5 text-xs font-semibold text-gray-600 dark:border-gray-800 dark:text-gray-300"
+                >
+                  {{ formatDay(group.day) }} —
+                  {{ t("settings.snapshotsGroupSummary", { count: group.metas.length, size: formatBytes(group.bytes) }) }}
                 </div>
-                <div class="flex shrink-0 gap-1.5">
-                  <Button small outline rounded @click="restoreSnapshot(meta)">
-                    {{ t("settings.restoreSnapshot") }}
-                  </Button>
-                  <Button small outline rounded color="red" @click="deleteSnapshot(meta)">
-                    {{ t("common.delete") }}
-                  </Button>
-                </div>
-              </li>
-            </ul>
+                <ul>
+                  <li
+                    v-for="meta in group.metas"
+                    :key="meta.fileId"
+                    class="flex items-center justify-between gap-2 border-t border-gray-100 px-4 py-2.5 dark:border-gray-800"
+                  >
+                    <!-- Tapping the row opens the detail sheet (date/size/diff vs current). -->
+                    <button
+                      type="button"
+                      class="min-w-0 flex-1 text-left"
+                      :aria-label="`${meta.name} — ${t('settings.snapshotDetails')}`"
+                      @click="snapshotDetailsMeta = meta"
+                    >
+                      <span class="block truncate text-sm font-medium text-gray-900 dark:text-gray-100">{{ meta.name }}</span>
+                      <span class="block text-xs text-gray-500 dark:text-gray-400">
+                        {{ formatBytes(meta.size ?? 0) }} · {{ meta.counts.operations ?? 0 }} ops
+                      </span>
+                    </button>
+                    <div class="flex shrink-0 gap-1.5">
+                      <Button small outline rounded @click="restoreSnapshot(meta)">
+                        {{ t("settings.restoreSnapshot") }}
+                      </Button>
+                      <Button small outline rounded color="red" @click="deleteSnapshot(meta)">
+                        {{ t("common.delete") }}
+                      </Button>
+                    </div>
+                  </li>
+                </ul>
+              </div>
+            </template>
           </div>
         </div>
 
@@ -772,6 +834,52 @@ function signOut(): void {
               {{ t("common.save") }}
             </Button>
           </div>
+      </div>
+    </BottomSheet>
+
+    <BottomSheet
+      :opened="snapshotDetailsMeta !== null"
+      :title="snapshotDetailsMeta?.name ?? ''"
+      @close="snapshotDetailsMeta = null"
+    >
+      <div class="flex flex-col gap-3 p-4">
+        <div class="flex items-center justify-between gap-2 text-sm">
+          <span class="text-gray-500 dark:text-gray-400">{{ t("settings.snapshotCreated") }}</span>
+          <span class="font-medium text-gray-900 dark:text-gray-100">
+            {{ snapshotDetailsMeta ? formatDateTime(snapshotDetailsMeta.createdAt) : "" }}
+          </span>
+        </div>
+        <div class="flex items-center justify-between gap-2 text-sm">
+          <span class="text-gray-500 dark:text-gray-400">{{ t("settings.snapshotSize") }}</span>
+          <span class="font-medium text-gray-900 dark:text-gray-100">
+            {{ formatBytes(snapshotDetailsMeta?.size ?? 0) }}
+          </span>
+        </div>
+        <div class="pt-1 text-xs font-semibold text-gray-600 dark:text-gray-300">
+          {{ t("settings.snapshotDiffHeader") }}
+        </div>
+        <ul class="flex flex-col gap-1.5">
+          <li
+            v-for="row in detailRows"
+            :key="row.key"
+            class="flex items-center justify-between gap-2 text-sm"
+          >
+            <span class="text-gray-700 dark:text-gray-200">{{ row.label }}</span>
+            <span class="flex items-center gap-2 tabular-nums">
+              <span class="text-gray-500 dark:text-gray-400">{{ row.snapshot }} → {{ row.current }}</span>
+              <span
+                class="rounded px-1.5 py-0.5 text-xs font-semibold"
+                :class="
+                  row.delta > 0
+                    ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
+                    : row.delta < 0
+                      ? 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300'
+                      : 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400'
+                "
+              >{{ row.delta > 0 ? `+${row.delta}` : row.delta }}</span>
+            </span>
+          </li>
+        </ul>
       </div>
     </BottomSheet>
   </div>

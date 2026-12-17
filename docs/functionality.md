@@ -74,7 +74,7 @@ Bottom tabbar: **Портфель · Календарь · Цели · Опер�
 
 - **Data**: accounts CRUD sheet (8 kinds; currencies RUB/USD/EUR/PLN/BYN); delete only root accounts, with confirm; balances CSV import per account (dedupe by date), export sorted by date, blank template download
 - **Prices & FX**: CBR sync button; manual rate inputs for currencies missing an auto rate; manual rate list with delete (manual rows are never overwritten by sync)
-- **Sync**: Drive sign-in/out; «Сделать копию»; auto-backup switch (default on — 30 min interval + best-effort backup on tab hide); encrypted local `.enc` export; snapshot history (collapsed by default): «Копии в Drive: N · total size» summary, per-copy size / date / op-count, restore (confirm → reload) and delete
+- **Sync**: Drive sign-in/out; «Сделать копию»; auto-backup switch (default on — 30 min interval + best-effort backup on tab hide); encrypted local `.enc` export; snapshot history (collapsed by default): «Копии в Drive: N · total size» summary, copies grouped by creation day (per-day count + size header), tap a copy → detail sheet (created date, size, per-collection counts diff vs the current local DB), restore (confirm → reload) and delete
 - **Advanced** (collapsed): recovery key export/import; legacy backend migration (URL + API key)
 - **Appearance**: theme system/light/dark; locale ru/en; display currency
 - **About**: app version
