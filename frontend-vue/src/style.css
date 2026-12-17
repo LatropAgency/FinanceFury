@@ -469,12 +469,15 @@ select {
    utility wins (an unlayered display rule would beat Tailwind's utilities). */
 .icon-tabbar {
   align-items: stretch;
-  justify-content: space-around;
   /* Opaque background: backdrop-filter on the fixed bar repaints every scroll
      frame on iOS (visible jitter) and leaves a hairline seam under the icons. */
   background: #ffffff;
   border-top: 1px solid rgb(15 23 42 / 0.06);
   padding: 0.5rem 0.5rem;
+  /* viewport-fit=cover exposes the bar to notches in landscape — keep the
+     outer icons clear of the insets (no-op on portrait phones). */
+  padding-left: max(0.5rem, env(safe-area-inset-left));
+  padding-right: max(0.5rem, env(safe-area-inset-right));
 }
 .dark .icon-tabbar {
   background: #1c2431;
@@ -486,7 +489,11 @@ select {
   align-items: center;
   justify-content: center;
   gap: 0.125rem;
-  padding: 0.5rem 1.25rem;
+  /* Share the bar width evenly: 6 × (icon + fixed padding) used to need
+     ~424px, overflowing 375/390px phones and clipping the last tab. */
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0.5rem 0;
   border-radius: 0.75rem;
   color: rgb(100 116 139);
   cursor: pointer;
