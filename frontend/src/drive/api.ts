@@ -116,7 +116,10 @@ export async function uploadSnapshot(input: UploadInput): Promise<SnapshotMeta> 
     body: JSON.stringify(metadata),
   });
   if (!initRes.ok) throw new Error(`Drive resumable init failed: ${initRes.status}`);
-  const uploadUrl = initRes.headers.get("X-Goog-Upload-URL");
+  // Google reports the session URL via X-Goog-Upload-URL, but that header is
+  // not CORS-exposed for browser fetches — the response's Location carries
+  // the same URL and IS exposed, so fall back to it.
+  const uploadUrl = initRes.headers.get("X-Goog-Upload-URL") ?? initRes.headers.get("location");
   if (!uploadUrl) throw new Error("Drive did not return resumable upload URL");
 
   const token = await getAccessToken();
