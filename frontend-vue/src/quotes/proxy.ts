@@ -14,12 +14,34 @@ const RAW = import.meta.env.VITE_PROXY_URL;
 
 /**
  * Validated base URL; `""` when unset or invalid — every consumer gates on this.
- * Validation matters: a value without a scheme (e.g. `proxy.example.com`) would
- * resolve as a relative URL against the page origin and 404 silently.
+ * Two accepted forms:
+ * - absolute `http(s)://host[:port][/prefix]` — the standalone quote-proxy;
+ * - a leading-slash prefix (e.g. `/quotes`) — same-origin routing that only
+ *   works where the serving origin proxies it (the vite dev config routes
+ *   `/quotes/moex|okx|cbr` upstream). Deployments must use an absolute URL.
+ * A bare host without a scheme (e.g. `proxy.example.com`) is still rejected:
+ * it would resolve as a relative URL and 404 silently.
  */
 export const PROXY_URL: string = (() => {
   const trimmed = typeof RAW === "string" ? RAW.trim() : "";
   if (trimmed === "") return "";
+  if (trimmed.startsWith("/")) {
+    // Protocol-relative ("//host") would silently target another origin —
+    // reject it into the direct-fetch fallback instead.
+    if (trimmed.startsWith("//")) {
+      console.warn(`[quotes] VITE_PROXY_URL "${trimmed}" is protocol-relative — using direct fetches`);
+      return "";
+    }
+    // A prefix only works where the serving origin routes it (vite dev).
+    // Flag it in production bundles, where a same-origin /quotes/* route
+    // typically doesn't exist and moex/okx/cbr fetches are proxy-exclusive.
+    if (import.meta.env.PROD) {
+      console.warn(
+        `[quotes] VITE_PROXY_URL "${trimmed}" is a same-origin prefix — only valid where the serving origin proxies it; deployments must use an absolute URL`,
+      );
+    }
+    return trimmed.replace(/\/+$/, "");
+  }
   try {
     const u = new URL(trimmed);
     if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error("non-http scheme");

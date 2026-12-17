@@ -56,6 +56,28 @@ export default defineConfig({
     proxy: {
       // Migration tool only (one-time, from local dev while the backend exists).
       "/api": "http://localhost:8000",
+      // Quote proxy routes — mirror /quote-proxy/server.mjs so `vite dev`
+      // serves quotes without a separate :8787 process. Enabled via
+      // VITE_PROXY_URL=/quotes in .env.local (see src/quotes/proxy.ts).
+      // moex skips TLS validation like the standalone proxy: iss.moex.com
+      // serves a cert chain rooted at the Russian Trusted Root CA that
+      // Node's CA bundle doesn't ship.
+      "/quotes/moex": {
+        target: "https://iss.moex.com",
+        changeOrigin: true,
+        secure: false,
+        rewrite: (p: string) => p.replace(/^\/quotes\/moex(?=\/|$)/, "/iss"),
+      },
+      "/quotes/okx": {
+        target: "https://www.okx.com",
+        changeOrigin: true,
+        rewrite: (p: string) => p.replace(/^\/quotes\/okx(?=\/|$)/, ""),
+      },
+      "/quotes/cbr": {
+        target: "https://www.cbr.ru",
+        changeOrigin: true,
+        rewrite: (p: string) => p.replace(/^\/quotes\/cbr(?=\/|$)/, ""),
+      },
     },
   },
   build: {
