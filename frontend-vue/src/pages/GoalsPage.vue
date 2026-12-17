@@ -240,7 +240,7 @@ const chartOption = computed(() => {
           </div>
           <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
             {{
-              t("goals.projectionNote", {
+              t(selectedGoal.type === "dividends" ? "goals.projectionNoteIncome" : "goals.projectionNote", {
                 months: projection.monthsToTarget,
                 currency: currencySymbol(ui.displayCurrency, ui.localeTag),
               })

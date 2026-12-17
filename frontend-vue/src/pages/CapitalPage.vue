@@ -52,7 +52,9 @@ function kpiDelta(days: number) {
   const from = moneyDecimal(prev.total);
   const to = moneyDecimal(last.total);
   const amount = to.minus(from);
-  const pct = from.isZero() ? null : amount.div(from).mul(100).toFixed(1);
+  // Percent change is meaningless off a zero/negative base (e.g. negative cash
+  // before prices were set) — suppress it instead of rendering "+-11375%".
+  const pct = from.gt(0) ? amount.div(from).mul(100).toFixed(1) : null;
   return { amount: amount.toFixed(2), pct, positive: amount.gt(0) };
 }
 

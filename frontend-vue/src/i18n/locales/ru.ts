@@ -32,6 +32,7 @@ export default {
     onTrack: "Достигается",
     offTrack: "Не достигается",
     projectionNote: "Прогноз на {months} мес. от текущего капитала ({currency})",
+    projectionNoteIncome: "Прогноз годового дивидендного дохода на {months} мес. ({currency})",
     deleteConfirm: "Удалить цель?",
     saveFailed: "Не удалось сохранить: {message}",
   },
