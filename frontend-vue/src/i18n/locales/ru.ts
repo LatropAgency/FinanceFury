@@ -318,6 +318,8 @@ export default {
     accountName: "Название",
     accountCurrency: "Валюта",
     accountNote: "Заметка",
+    accountCommissionPct: "Комиссия брокера, %",
+    accountTaxPct: "Налог на дивиденды, %",
     deleteAccountConfirm: "Удалить счёт и все связанные с ним записи?",
     exportBalances: "Экспорт остатков",
     balancesTemplate: "Шаблон CSV",

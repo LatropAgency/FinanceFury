@@ -54,6 +54,8 @@ erDiagram
     string currency
     bool include_in_capital
     string haircut_pct
+    string commission_pct
+    string tax_pct
     string formula
     string parent_id
   }

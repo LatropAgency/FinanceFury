@@ -59,7 +59,7 @@ const widthOptions = computed<Array<{ value: "fixed" | "full"; label: string }>>
 const accountSheetOpen = ref(false);
 const accountEdit = ref<AccountRecord | null>(null);
 const ACCOUNT_CURRENCIES = ["RUB", "USD", "EUR", "PLN", "BYN"] as const;
-const accountForm = ref({ name: "", kind: "broker", currency: "RUB", note: "" });
+const accountForm = ref({ name: "", kind: "broker", currency: "RUB", note: "", commission_pct: "", tax_pct: "" });
 const accountFileInput = ref<HTMLInputElement | null>(null);
 const accountFileAccountId = ref<string | null>(null);
 const balancesMsg = ref<string | null>(null);
@@ -68,13 +68,20 @@ const ACCOUNT_KINDS = ["broker", "bank", "cash", "crypto", "steam", "receivable"
 
 function openAccountCreate(): void {
   accountEdit.value = null;
-  accountForm.value = { name: "", kind: "broker", currency: "RUB", note: "" };
+  accountForm.value = { name: "", kind: "broker", currency: "RUB", note: "", commission_pct: "", tax_pct: "" };
   accountSheetOpen.value = true;
 }
 
 function openAccountEdit(acc: AccountRecord): void {
   accountEdit.value = acc;
-  accountForm.value = { name: acc.name, kind: acc.kind, currency: acc.currency, note: acc.note ?? "" };
+  accountForm.value = {
+    name: acc.name,
+    kind: acc.kind,
+    currency: acc.currency,
+    note: acc.note ?? "",
+    commission_pct: acc.commission_pct ?? "",
+    tax_pct: acc.tax_pct ?? "",
+  };
   accountSheetOpen.value = true;
 }
 
@@ -89,6 +96,8 @@ async function saveAccount(): Promise<void> {
       kind: accountForm.value.kind as AccountRecord["kind"],
       currency: accountForm.value.currency.trim().toUpperCase() || "RUB",
       note: accountForm.value.note.trim() || null,
+      commission_pct: accountForm.value.commission_pct.trim() || null,
+      tax_pct: accountForm.value.tax_pct.trim() || null,
       local_updated_at: now,
     });
   } else {
@@ -97,6 +106,8 @@ async function saveAccount(): Promise<void> {
       kind: accountForm.value.kind as AccountRecord["kind"],
       currency: accountForm.value.currency.trim().toUpperCase() || "RUB",
       note: accountForm.value.note.trim() || null,
+      commission_pct: accountForm.value.commission_pct.trim() || null,
+      tax_pct: accountForm.value.tax_pct.trim() || null,
     });
   }
   accountSheetOpen.value = false;
@@ -841,6 +852,16 @@ function signOut(): void {
             {{ t("settings.accountNote") }}
             <input v-model="accountForm.note" type="text" :class="inputClass" />
           </label>
+          <template v-if="accountForm.kind === 'broker'">
+            <label class="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
+              {{ t("settings.accountCommissionPct") }}
+              <input v-model="accountForm.commission_pct" type="text" inputmode="decimal" :class="inputClass" />
+            </label>
+            <label class="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
+              {{ t("settings.accountTaxPct") }}
+              <input v-model="accountForm.tax_pct" type="text" inputmode="decimal" :class="inputClass" />
+            </label>
+          </template>
           <template v-if="accountEdit">
             <Button small outline rounded class="w-full" @click="importBalancesFor(accountEdit.id)">
               {{ t("settings.importBalances") }}

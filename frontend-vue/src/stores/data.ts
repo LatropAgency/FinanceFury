@@ -33,6 +33,8 @@ export interface AccountInput {
   currency: string;
   include_in_capital?: boolean;
   haircut_pct?: string;
+  commission_pct?: string | null;
+  tax_pct?: string | null;
   note?: string | null;
   formula?: string | null;
   parent_id?: string | null;
@@ -189,6 +191,8 @@ export const useDataStore = defineStore("data", () => {
       currency: input.currency.trim().toUpperCase() || "RUB",
       include_in_capital: input.include_in_capital ?? true,
       haircut_pct: input.haircut_pct ?? "0",
+      commission_pct: input.commission_pct ?? null,
+      tax_pct: input.tax_pct ?? null,
       note: input.note ?? null,
       formula: input.formula ?? null,
       parent_id: input.parent_id ?? null,

@@ -317,6 +317,8 @@ export default {
     accountName: "Name",
     accountCurrency: "Currency",
     accountNote: "Note",
+    accountCommissionPct: "Broker commission, %",
+    accountTaxPct: "Dividend tax, %",
     deleteAccountConfirm: "Delete this account and all of its records?",
     exportBalances: "Export balances",
     balancesTemplate: "CSV template",

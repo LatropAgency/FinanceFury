@@ -82,7 +82,7 @@ Section tabs (local state, no routing changes): **Обзор · Дивиденд
 
 ### Settings (`/settings`)
 
-- **Data**: accounts CRUD sheet (8 kinds; currencies RUB/USD/EUR/PLN/BYN); delete only root accounts, with confirm; balances CSV import per account (dedupe by date), export sorted by date, blank template download
+- **Data**: accounts CRUD sheet (8 kinds; currencies RUB/USD/EUR/PLN/BYN); broker accounts also store optional `commission_pct` («Комиссия брокера, %») and `tax_pct` («Налог на дивиденды, %») as decimal strings — informational for now, no calculations consume them yet; delete only root accounts, with confirm; balances CSV import per account (dedupe by date), export sorted by date, blank template download
 - **Prices & FX**: CBR sync button; manual rate inputs for currencies missing an auto rate; manual rate list with delete (manual rows are never overwritten by sync)
 - **Sync**: Drive sign-in/out; «Сделать копию»; auto-backup switch (default on — 30 min interval + best-effort backup on tab hide); encrypted local `.enc` export; snapshot history (collapsed by default): «Копии в Drive: N · total size» summary, copies grouped by creation day (per-day count + size header), tap a copy → detail sheet (created date, size, per-collection counts diff vs the current local DB), restore (confirm → reload) and delete
 - **Advanced** (collapsed): recovery key export/import; legacy backend migration (URL + API key)

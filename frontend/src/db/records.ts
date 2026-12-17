@@ -39,6 +39,10 @@ export interface AccountRecord {
   currency: string;
   include_in_capital: boolean;
   haircut_pct: string;
+  /** Broker commission %, decimal string ("0.015"); broker accounts only, null = unset. */
+  commission_pct?: string | null;
+  /** Dividend tax rate %, decimal string ("13"); broker accounts only, null = unset. */
+  tax_pct?: string | null;
   note: string | null;
   formula: string | null;
   parent_id: string | null;
