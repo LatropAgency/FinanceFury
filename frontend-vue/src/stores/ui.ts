@@ -65,6 +65,8 @@ export const useUiStore = defineStore("ui", () => {
   const asOf = ref<string>(todayIso());
   /** Display currency for every amount — persisted (React defaulted per view). */
   const displayCurrency = persistedRef<string>("ui.displayCurrency", "RUB");
+  /** Privacy: replace every amount with a mask (format/money.ts reads it). */
+  const hideAmounts = persistedRef<boolean>("ui.hideAmounts", false);
   const localeTag = computed(() => LOCALE_TAGS[locale.value]);
 
   function setAsOf(value: string): void {
@@ -91,6 +93,7 @@ export const useUiStore = defineStore("ui", () => {
     setLocaleValue,
     asOf,
     displayCurrency,
+    hideAmounts,
     localeTag,
     setAsOf,
     resetAsOf,

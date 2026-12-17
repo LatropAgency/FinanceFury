@@ -6,9 +6,20 @@
  * (ru-RU shows comma decimals; stored values never change).
  */
 import { Decimal } from "decimal.js";
+import { getActivePinia } from "pinia";
 import type { FxRateRecord } from "@core/db/records";
 import { convertAmount } from "@core/domain/fx";
 import { pyDecimal, pyStr } from "@core/domain/decimal";
+import { useUiStore } from "@/stores/ui";
+
+/** Privacy mask shown instead of every amount while «Скрыть суммы» is on. */
+export const AMOUNT_MASK = "•••••";
+
+/** Reads the persisted privacy flag; false outside a Pinia context (tests/scripts). */
+function amountsHidden(): boolean {
+  // getActivePinia() returns undefined (not null) when no Pinia is installed.
+  return getActivePinia() != null && useUiStore().hideAmounts;
+}
 
 /** Parse a stored decimal string (or number) exactly; empty/null → 0. */
 export function moneyDecimal(value: string | number | null | undefined): Decimal {
@@ -34,12 +45,22 @@ export function formatMoney(
   localeTag: string,
   maxFractionDigits = 2,
 ): string {
+  if (amountsHidden()) return AMOUNT_MASK;
   const d = moneyDecimal(value);
   return new Intl.NumberFormat(localeTag, {
     style: "currency",
     currency,
     maximumFractionDigits: maxFractionDigits,
   }).format(d.toNumber());
+}
+
+/** Chart axis/tooltip numbers: compact notation, masked in privacy mode. */
+export function formatCompactNumber(value: number, localeTag: string, maxFractionDigits = 1): string {
+  if (amountsHidden()) return AMOUNT_MASK;
+  return new Intl.NumberFormat(localeTag, {
+    notation: "compact",
+    maximumFractionDigits: maxFractionDigits,
+  }).format(value);
 }
 
 /** ISO currency code → display symbol for the locale (e.g. "₽" for RUB). */

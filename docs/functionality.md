@@ -76,7 +76,7 @@ Bottom tabbar: **Портфель · Календарь · Цели · Опер�
 - **Prices & FX**: CBR sync button; manual rate inputs for currencies missing an auto rate; manual rate list with delete (manual rows are never overwritten by sync)
 - **Sync**: Drive sign-in/out; «Сделать копию»; auto-backup switch (default on — 30 min interval + best-effort backup on tab hide); encrypted local `.enc` export; snapshot history (collapsed by default): «Копии в Drive: N · total size» summary, copies grouped by creation day (per-day count + size header), tap a copy → detail sheet (created date, size, per-collection counts diff vs the current local DB), restore (confirm → reload) and delete
 - **Advanced** (collapsed): recovery key export/import; legacy backend migration (URL + API key)
-- **Appearance**: theme system/light/dark; locale ru/en; display currency
+- **Appearance**: theme system/light/dark; locale ru/en; display currency; «Скрыть суммы» privacy switch (masks every amount app-wide with `•••••`, persisted in localStorage `ui.hideAmounts`; percentages/yields stay visible; chart axis and tooltip numbers are masked too)
 - **About**: app version
 
 ## Data entry model
@@ -127,6 +127,7 @@ Crypto → OKX price × coin amount; FX converts to the reporting currency (manu
 | Dividend reliability | `round(5 × (0.6·coverage + 0.4·trend))` | `@core/domain/analytics.ts` |
 | Snapshot retention | Last 5 copies, pruned after verified upload | `@core/sync/backup.ts` |
 | Auto-backup interval | 30 min + on tab visibility | `@core/sync/backup.ts` |
+| Hide amounts (privacy) | off; mask `•••••` for all money + chart labels | `format/money.ts`, `stores/ui.ts` |
 | Dexie schema version | 2 | `@core/db/schema.ts` |
 | Quote proxy server | port 8787, 10 s upstream timeout, 30 s cache, 200 entries, 1 MB body cap | `quote-proxy/server.mjs` |
 | Range presets | 1м/3м/6м/1г/2г/5г/всё/custom | `@core/utils/dateRange.ts` |

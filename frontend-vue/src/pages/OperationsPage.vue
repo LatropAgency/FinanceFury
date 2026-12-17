@@ -577,7 +577,7 @@ function incomeLabel(key: string): string {
                 <div class="text-xs text-gray-500 dark:text-gray-400">
                   {{ formatSmartDate(trade.op_date, ui.localeTag, smartLabels) }} ·
                   {{ formatAmount(trade.quantity, ui.localeTag) }} ×
-                  {{ formatAmount(trade.price, ui.localeTag) }}
+                  {{ formatMoney(trade.price, currencyOf, ui.localeTag) }}
                 </div>
               </div>
               <span class="shrink-0 text-sm tabular-nums text-gray-900 dark:text-gray-100">

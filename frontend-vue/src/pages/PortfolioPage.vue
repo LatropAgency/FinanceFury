@@ -18,7 +18,7 @@ import { usePortfolioStore } from "@/stores/portfolio";
 import { useDataStore } from "@/stores/data";
 import { usePricesStore } from "@/stores/prices";
 import { useUiStore } from "@/stores/ui";
-import { formatAmount, formatMoney, moneyDecimal } from "@/format/money";
+import { formatAmount, formatCompactNumber, formatMoney, moneyDecimal } from "@/format/money";
 import { isoToDate as toLocalDate } from "@/utils/dates";
 import AsOfBar from "@/components/AsOfBar.vue";
 import EmptyState from "@/components/EmptyState.vue";
@@ -67,8 +67,7 @@ const valueChartOption = computed(() => {
     grid: { left: 4, right: 12, top: 8, bottom: 4, containLabel: true },
     tooltip: {
       trigger: "axis",
-      valueFormatter: (v: number) =>
-        new Intl.NumberFormat(ui.localeTag, { maximumFractionDigits: 1 }).format(v),
+      valueFormatter: (v: number) => formatCompactNumber(v, ui.localeTag),
     },
     xAxis: {
       type: "category",
@@ -92,7 +91,7 @@ const valueChartOption = computed(() => {
         fontSize: 10,
         color: axisColor.value,
         formatter: (v: number) =>
-          new Intl.NumberFormat(ui.localeTag, { notation: "compact", maximumFractionDigits: 1 }).format(v),
+          formatCompactNumber(v, ui.localeTag),
       },
       splitLine: { lineStyle: { color: gridColor.value } },
     },
@@ -212,7 +211,7 @@ const dividendChartOption = computed(() => ({
       fontSize: 10,
       color: axisColor.value,
       formatter: (v: number) =>
-        new Intl.NumberFormat(ui.localeTag, { notation: "compact", maximumFractionDigits: 1 }).format(v),
+        formatCompactNumber(v, ui.localeTag),
     },
     splitLine: { lineStyle: { color: gridColor.value } },
   },
@@ -253,7 +252,7 @@ const forecastChartOption = computed(() => ({
       fontSize: 10,
       color: axisColor.value,
       formatter: (v: number) =>
-        new Intl.NumberFormat(ui.localeTag, { notation: "compact", maximumFractionDigits: 1 }).format(v),
+        formatCompactNumber(v, ui.localeTag),
     },
     splitLine: { lineStyle: { color: gridColor.value } },
   },
@@ -321,7 +320,7 @@ const divHistoryChartOption = computed(() => ({
       fontSize: 10,
       color: axisColor.value,
       formatter: (v: number) =>
-        new Intl.NumberFormat(ui.localeTag, { notation: "compact", maximumFractionDigits: 1 }).format(v),
+        formatCompactNumber(v, ui.localeTag),
     },
     splitLine: { lineStyle: { color: gridColor.value } },
   },

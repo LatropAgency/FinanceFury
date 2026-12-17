@@ -10,7 +10,7 @@ import { HISTORY_RANGE_OPTIONS, type HistoryRangePreset } from "@core/utils/date
 import { useCapitalStore } from "@/stores/capital";
 import { useDataStore } from "@/stores/data";
 import { useUiStore } from "@/stores/ui";
-import { formatAmount, formatMoney, moneyDecimal } from "@/format/money";
+import { formatAmount, formatCompactNumber, formatMoney, moneyDecimal } from "@/format/money";
 import { formatSmartDate } from "@/utils/dates";
 import AsOfBar from "@/components/AsOfBar.vue";
 import DatePicker from "@/components/DatePicker.vue";
@@ -108,8 +108,8 @@ watch(
   { immediate: true },
 );
 
-// Locale/currency switches re-render the settled total instantly (no replay).
-watch([() => ui.localeTag, () => capital.summary?.currency], () => {
+// Locale/currency/privacy switches re-render the settled total instantly (no replay).
+watch([() => ui.localeTag, () => capital.summary?.currency, () => ui.hideAmounts], () => {
   if (!capital.summary) return;
   cancelAnimationFrame(heroRaf);
   heroFrom = Number(capital.summary.total);
@@ -160,7 +160,7 @@ const chartOption = computed(() => {
         fontSize: 10,
         color: axisColor.value,
         formatter: (v: number) =>
-          new Intl.NumberFormat(ui.localeTag, { notation: "compact", maximumFractionDigits: 1 }).format(v),
+          formatCompactNumber(v, ui.localeTag),
       },
       splitLine: { lineStyle: { color: gridColor.value } },
     },

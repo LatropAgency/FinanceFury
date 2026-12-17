@@ -17,7 +17,7 @@ import { buildCapitalSummary } from "@core/domain/capital";
 import { buildDividendForecast } from "@core/domain/analytics";
 import { useDataStore } from "@/stores/data";
 import { useUiStore } from "@/stores/ui";
-import { currencySymbol, formatMoney } from "@/format/money";
+import { currencySymbol, formatCompactNumber, formatMoney } from "@/format/money";
 import { formatDate } from "@/utils/dates";
 import GoalSheet from "@/components/GoalSheet.vue";
 import SegmentedControl from "@/components/SegmentedControl.vue";
@@ -170,7 +170,7 @@ const chartOption = computed(() => {
         fontSize: 10,
         color: axisColor,
         formatter: (v: number) =>
-          new Intl.NumberFormat(ui.localeTag, { notation: "compact", maximumFractionDigits: 1 }).format(v),
+          formatCompactNumber(v, ui.localeTag),
       },
       splitLine: { lineStyle: { color: gridColor } },
     },

@@ -352,6 +352,8 @@ export default {
     themeDark: "Тёмная",
     language: "Язык",
     displayCurrency: "Валюта отображения",
+    hideAmounts: "Скрыть суммы",
+    hideAmountsHint: "Все суммы в приложении заменяются на •••••",
     version: "Версия",
   },
 };

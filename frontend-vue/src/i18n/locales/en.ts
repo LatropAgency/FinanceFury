@@ -351,6 +351,8 @@ export default {
     themeDark: "Dark",
     language: "Language",
     displayCurrency: "Display currency",
+    hideAmounts: "Hide amounts",
+    hideAmountsHint: "Every amount in the app is replaced with •••••",
     version: "Version",
   },
 };

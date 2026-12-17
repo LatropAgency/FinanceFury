@@ -770,6 +770,22 @@ function signOut(): void {
                 <option v-for="c in ACCOUNT_CURRENCIES" :key="c" :value="c">{{ c }}</option>
               </select>
             </div>
+            <button
+              type="button"
+              class="settings-row settings-row-action"
+              role="switch"
+              :aria-checked="ui.hideAmounts"
+              @click="ui.hideAmounts = !ui.hideAmounts"
+            >
+              <SettingIcon name="lock" tone="gray" />
+              <span class="min-w-0 flex-1">
+                <span class="settings-row-title block">{{ t("settings.hideAmounts") }}</span>
+                <span class="settings-row-sub block">{{ t("settings.hideAmountsHint") }}</span>
+              </span>
+              <span class="ios-switch" :class="{ 'ios-switch-on': ui.hideAmounts }" aria-hidden="true">
+                <span class="ios-switch-knob"></span>
+              </span>
+            </button>
           </div>
         </div>
       </section>
