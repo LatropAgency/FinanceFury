@@ -241,6 +241,10 @@ async function restoreSnapshot(meta: SnapshotMeta): Promise<void> {
   syncError.value = null;
   try {
     const result = await restoreSpecific(meta);
+    // restoreSpecific wrote to Dexie behind the in-memory store's back —
+    // reload it so every page shows the restored data without a manual
+    // refresh (same contract BootGate applies after a boot-time restore).
+    await data.loadAll();
     syncMsg.value = t("settings.restoreDone", {
       name: result.meta.name,
       operations: result.counts.operations ?? 0,
