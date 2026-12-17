@@ -271,6 +271,8 @@ export default {
     importFinam: "Импорт из Finam",
     importHint:
       "Загрузите CSV-выписку из личного кабинета Finam. Строки, уже имеющиеся в учёте, пропускаются.",
+    importDropHint: "Файл можно перетащить на счёт или нажать на счёт, чтобы выбрать его.",
+    importBadFile: "Ожидается CSV-файл (.csv)",
     importDone: "Импорт завершён",
     importStats: "Добавлено: {inserted} · пропущено: {skipped} · с ошибками: {failed}",
   },

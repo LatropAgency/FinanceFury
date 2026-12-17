@@ -270,6 +270,8 @@ export default {
     importFinam: "Import Finam CSV",
     importHint:
       "Upload a CSV statement from your Finam account. Rows already on record are skipped.",
+    importDropHint: "Drag the file onto an account, or tap an account to pick it.",
+    importBadFile: "Expected a CSV file (.csv)",
     importDone: "Import complete",
     importStats: "Inserted: {inserted} · skipped: {skipped} · failed: {failed}",
   },

@@ -183,6 +183,8 @@ const importResult = ref<FinamParseResult | null>(null);
 const importError = ref<string | null>(null);
 const importing = ref(false);
 const fileInput = ref<HTMLInputElement | null>(null);
+/** Account row currently highlighted as a drag-and-drop target. */
+const dropAccountId = ref<string | null>(null);
 
 function openImporter(): void {
   importResult.value = null;
@@ -195,16 +197,12 @@ function pickFile(): void {
   fileInput.value?.click();
 }
 
-async function onFile(event: Event): Promise<void> {
-  // Re-entry guard: a second file picked mid-import would snapshot the same
-  // existingHashes before either batch lands, defeating dedupe and inserting
-  // duplicates that cannot be reverted from the UI.
+/** Shared import pipeline — used by the file picker and drag-and-drop. */
+async function importFile(file: File, accountId: string): Promise<void> {
+  // Re-entry guard: a second file picked/dropped mid-import would snapshot the
+  // same existingHashes before either batch lands, defeating dedupe and
+  // inserting duplicates that cannot be reverted from the UI.
   if (importing.value) return;
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  const accountId = importAccountId.value;
-  input.value = "";
-  if (!file || !accountId) return;
   importing.value = true;
   importError.value = null;
   try {
@@ -263,6 +261,28 @@ async function onFile(event: Event): Promise<void> {
   } finally {
     importing.value = false;
   }
+}
+
+async function onFile(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  const accountId = importAccountId.value;
+  input.value = "";
+  if (!file || !accountId) return;
+  await importFile(file, accountId);
+}
+
+/** Drop a CSV onto an account row → import straight into that account. */
+async function onDropFile(accountId: string, event: DragEvent): Promise<void> {
+  dropAccountId.value = null;
+  const file = event.dataTransfer?.files?.[0];
+  if (!file) return;
+  const isCsv = file.type === "text/csv" || file.name.toLowerCase().endsWith(".csv");
+  if (!isCsv) {
+    importError.value = t("ops.importBadFile");
+    return;
+  }
+  await importFile(file, accountId);
 }
 
 function incomeLabel(key: string): string {
@@ -569,13 +589,20 @@ function incomeLabel(key: string): string {
         <p class="text-xs text-gray-500 dark:text-gray-400">
             {{ t("ops.importHint") }}
           </p>
+        <p class="mt-1 text-xs text-gray-400 dark:text-gray-500">
+            {{ t("ops.importDropHint") }}
+          </p>
           <ul class="mt-3 divide-y divide-gray-100 dark:divide-gray-800">
             <li v-for="acc in data.brokerAccounts" :key="acc.id">
               <button
                 type="button"
-                class="flex w-full items-center justify-between px-1 py-3 text-sm text-gray-900 disabled:opacity-40 dark:text-gray-100"
+                class="flex w-full items-center justify-between rounded-lg px-2 py-3 text-sm transition-colors duration-150 disabled:opacity-40"
+                :class="dropAccountId === acc.id ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-200' : 'text-gray-900 dark:text-gray-100'"
                 :disabled="importing"
                 @click="importAccountId = acc.id; pickFile()"
+                @dragover.prevent="dropAccountId = acc.id"
+                @dragleave="dropAccountId = null"
+                @drop.prevent="onDropFile(acc.id, $event)"
               >
                 {{ acc.name }}
                 <span class="text-xs text-gray-400">{{ acc.currency }}</span>

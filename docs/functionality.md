@@ -1,149 +1,132 @@
 # Functionality
 
-Single-user personal finance app: one broker ledger (primarily Finam) plus outside balances, valued as of a chosen date in USD or RUB.
+Single-user personal capital tracker: broker ledger (Finam CSV + manual), outside balances, dividend calendar derived from your own data, goals, and analytics — valued as of a chosen date. UI language: Russian / English (settings).
 
-## Global controls
+## Product requirements
 
-| Control | Where | Effect |
-|---|---|---|
-| **As of** | Header | Valuation / ledger cutoff for Dashboard, Capital, Portfolio, Income |
-| **Currency** | Header (Dashboard / Capital) | Reporting currency: USD or RUB |
-| **Theme** | Header | Light / dark |
-| Kind toggles | Dashboard / Capital | Include/exclude kinds in charts (local preference) |
+Binding constraints (see also `AGENTS.md` §1); any change must either satisfy them or update this doc deliberately:
+
+| Requirement | Explanation |
+|---|---|
+| **No broker API integrations** | Broker data enters only via Finam CSV export (SHA-256 dedup) or manual entry. No live positions, no credentials, no broker-hosted state. |
+| **Zero-effort pricing** | The user must never have to type a price. Boot auto-refresh covers every instrument with an auto source (MOEX/OKX/CBR); the manual price card is an escape hatch shown only when no *usable* auto quote exists (missing, manual-only, or stale > 7 days). |
+| **Dividends from own history** | The dividend calendar/forecast is derived from the user's own dividend operations. Announced-share-dividend feeds are out of scope by design. |
+| **Local-first** | All data lives in IndexedDB; no server database, no account on any server. Google Drive holds only end-to-end-encrypted snapshots — the key never leaves the device. |
+| **Money correctness** | Amounts are decimal strings; all arithmetic via `@core/domain/decimal`. Nothing derived is persisted — positions/P&L are replayed from the ledger on every read, so edits/deletes stay consistent. |
+| **Phased parity** | Feature parity with Snowball Income is delivered in phases; the Vue PWA leads, the React mirror trails. |
 
 ## Screens
 
-### Dashboard (`/`)
+Bottom tabbar: **Портфель · Календарь · Цели · Операции · Настройки**; **Капитал** is the home screen (`/`).
 
-- Total capital as of header date
-- Breakdown by account kind (toggleable pie)
-- Capital over time (toggleable by-kind history)
-- Uses the same capital engine as **Capital**
+### Capital (`/`)
 
-### Brokers
+- Net-worth hero with a 650 ms count-up animation (honors `prefers-reduced-motion`)
+- Day/month KPI deltas — month delta only when history spans > 31 days; percent deltas suppressed when the base ≤ 0
+- Capital-structure pie (7-color palette, donut 48–70% radius)
+- Recent operations (last 3)
+- Range segments 1м/3м/6м/1г/2г/5г/всё/свой period; custom range = two date pickers
 
-Per **leaf** broker account:
+### Portfolio (`/portfolio`)
 
-| Section | Route | Purpose |
-|---|---|---|
-| Operations | `/brokers/:id/operations` | List / filter ops; Finam CSV import; manual ops |
-| Portfolio | `/brokers/:id/portfolio` | Positions, cash, equity, realized / unrealized, identity check |
-| Income | `/brokers/:id/income` | Dividends, fees, deposits/withdrawals, XIRR |
+- Equity hero: market value, **free cash** («Средства на счетах», ledger-derived), unrealized/realized P&L, XIRR
+- Positions table sortable by market value / cost / unrealized / dividend yield / name; div yield 2 dp, weight 1 dp; «показывать проданные» toggle; currency segmented control
+- Allocation pies: ticker / account / type / sector / country / currency — a mode is offered only when it yields ≥ 2 slices (ticker always)
+- Dividend forecast: top-8 upcoming + by-month chart (last 12 months); 5-dot reliability rating = `round(5 × (0.6·coverage + 0.4·trend))`, too little history → 2 dots
+- Value dynamics chart vs IMOEX (dashed benchmark, indexed to 100)
+- Daily movers: top-10 gainers/losers from the live quote fetch (% change)
+- Risk & diversification: return, alpha vs IMOEX, volatility (252 trading days, needs ≥ 3 points), Sharpe (risk-free = 0), max drawdown
+- Quick-add: buy / sell / dividend / deposit / withdrawal; amber «нет цены» banner for instruments without a usable quote
 
-Broker groups appear in the nav as expandable parents; only leaves have routes.
+### Asset (`/asset/:isin`)
 
-### Capital (`/capital`)
+- ISIN-first lookup with ticker fallback; position, dividend yield vs remaining cost (2 dp)
+- Inline country editor (manual tag); sector auto-fetched from the MOEX ISS security card (12 sector indices), cached in `meta` without TTL
+- Manual price form appears **only** when no usable auto quote exists: missing, manual-only, or older than 7 days (`QUOTE_STALE_MS`)
+- Quick-add: buy / sell / dividend
 
-- Nested account tree (one level of parenting)
-- Create / edit accounts: kind, currency, haircut, include-in-capital, parent, formula
-- Balance snapshots on leaf non-broker accounts
-- Kind filters and expandable groups (default collapsed)
-- Decimal amounts (up to 8 dp; comma decimal input accepted)
+### Calendar (`/calendar`)
 
-### Prices & FX (`/prices`)
+- Tax mode: net / gross
+- Year chips when more than one year of data exists
+- Received vs planned cards; events grouped by month with monthly totals
+- Event kinds: **dividends** (derived from the user's own dividend operations), **coupons / amortizations / redemptions** (MOEX ISS bondization — 10 s timeout, same-day cache in `meta`)
 
-- Instrument catalog (MOEX metadata when synced)
-- Prices summarized per ticker (points, date range, latest); click opens time×price chart + point table
-- FX summarized per currency (RUB per unit); click opens time×rate chart + point table
-- Manual price / FX create, edit, and delete (synced rows are read-only)
-- Range sync for CBR FX and OKX coins
-- Background job status + triggers (full / FX / MOEX / OKX / instrument details)
+### Goals (`/goals`)
 
-## Accounts
+- Goal types: capital / dividends; sorted by nearest target date, then creation
+- 3-scenario projection: **topup** (green) / **flat** (grey) / **reinvest** (blue), amber dashed target line; on-track indicator
+- Projection math: income scales with capital — `income(cap) = annualForecast × cap / C₀`, spread evenly (annual ÷ 12)
+- **Local-only**: goals are not included in Drive snapshots
 
-### Kinds
+### Operations (`/operations`)
 
-`broker`, `bank`, `cash`, `crypto`, `steam`, `receivable`, `payable`, `other`
+- Segments: ledger / income / realized; page size 60 with infinite scroll (IntersectionObserver)
+- Search (ticker / name / account / comment) + filters (account / type / year); income grouped by month, fees under a separate «_fees» key
+- **Multiselect batch delete**: «Выбрать» → row checkboxes → «Выбрать все» (all filtered rows) → «Удалить» with count confirm; selection clears on filter/segment change
+- **Finam CSV import** (sheet lists broker accounts):
+  - Click an account → file picker, **or drag & drop the CSV onto the account row** (row highlights on dragover; non-CSV files are rejected with an inline error)
+  - SHA-256 dedup: hash of the normalized row parts + occurrence index, checked against the account's stored `source_hash` values
+  - Ticker aliases (`GOLDRUB_TOM` → `GLDRUB_TOM`); dividend issuer parsed from comments; re-entry guard prevents double-import races
+  - Result banner: inserted / skipped / failed counts; an `ImportBatch` record stores rows_total / inserted / skipped / failed / errors
 
-### Nesting
+### Settings (`/settings`)
 
-- Optional `parent_id`, depth ≤ 1 (parent must be a root of the **same** kind)
-- Parents are **groups** (`is_group`); they do not contribute to capital
-- Only **leaves** hold operations / snapshots used for valuation
-- Parents may still be edited even if they previously had data; capital ignores non-leaves
+- **Data**: accounts CRUD sheet (8 kinds; currencies RUB/USD/EUR/PLN/BYN); delete only root accounts, with confirm; balances CSV import per account (dedupe by date), export sorted by date, blank template download
+- **Prices & FX**: CBR sync button; manual rate inputs for currencies missing an auto rate; manual rate list with delete (manual rows are never overwritten by sync)
+- **Sync**: Drive sign-in/out; «Сделать копию»; auto-backup switch (default on — 30 min interval + best-effort backup on tab hide); encrypted local `.enc` export; snapshot history (collapsed by default): «Копии в Drive: N · total size» summary, per-copy size / date / op-count, restore (confirm → reload) and delete
+- **Advanced** (collapsed): recovery key export/import; legacy backend migration (URL + API key)
+- **Appearance**: theme system/light/dark; locale ru/en; display currency
+- **About**: app version
 
-### Typical patterns
+## Data entry model
 
-| Pattern | Example |
+| You enter | System provides |
 |---|---|
-| Bank → accounts | `Тинькофф` → `Main RUB`, `USD card` |
-| Broker → books | `Finam` → `Finam RUB` |
-| Cash → wallets | `Cash` → `RUB wallet`, `USD wallet` |
-| Crypto → coins | `OKX` → `BTC`, `ETH`, `USDT` |
+| Finam CSV / manual operations | MOEX quotes (TQBR stocks, CETS `_TOM`), auto-refreshed at boot |
+| Account definitions, balances CSV | OKX `COIN-USDT` quotes for crypto |
+| Manual price / FX overrides | CBR daily FX rates |
+| Goals, country tags | Dividend forecast derived from dividend ops; ISS bond schedules for bonds |
 
-### Valuation rules (leaves with `include_in_capital`)
+Nothing is fetched from brokers; no server database. See [sync-architecture.md](sync-architecture.md).
+
+## Valuation rules
+
+Per leaf account with `include_in_capital`:
 
 | Kind | Native value |
 |---|---|
-| Broker | Live equity from ledger + prices as of date |
-| Formula set | Evaluate formula at as-of (e.g. receivable FV) |
-| Else | Latest `balance_snapshots.amount` on or before as-of |
-| Payable | After haircut, signed **negative** |
-| Haircut | `native * (1 - haircut_pct)` (Steam often `0.35`) |
+| Broker | Ledger equity (market value + ledger cash) |
+| Formula set | Evaluate formula at as-of |
+| Else | Latest balance snapshot ≤ as-of |
+| Payable | Signed **negative** after haircut |
 
-### FX / crypto conversion
+Crypto → OKX price × coin amount; FX converts to the reporting currency (manual rate wins over CBR at the same date).
 
-1. Crypto leaf → amount × OKX `COIN-USDT` close (USDT ≈ 1 USD)
-2. Convert to reporting currency via CBR (manual FX wins when date ≥ CBR)
+## Money & formatting
 
-## Broker ledger
+- All amounts are decimal **strings**; math only through `@core/domain/decimal`
+- Sizes formatted locale-aware (Б/КБ/МБ/ГБ); money via shared formatters
+- Every user-facing string lives in `frontend-vue/src/i18n/locales/{ru,en}.ts` — both locales are key-for-key parity (enforced by a test)
 
-### Operation types
+## Parameters & thresholds
 
-`buy`, `sell`, `deposit`, `withdrawal`, `dividend`, `fee`, `tax`
-
-Amounts are stored as **positive** gross; sign comes from the type. Replay is request-time (sorted by date, time, seq) — nothing derived is persisted.
-
-### Finam import
-
-- UTF-8 BOM CSV; maps Russian operation labels
-- Dedup: SHA-256 of normalized row fields + occurrence index (`source_hash`)
-- Re-upload of the same file → 0 inserts; longer overlapping export → only new tail
-- Ticker alias: `GOLDRUB_TOM` → `GLDRUB_TOM`
-- Dividend issuer parsed from comment (longer names first)
-
-### Portfolio metrics
-
-- Average cost with partial sells (remaining lot keeps average)
-- Market value from latest price ≤ as-of
-- Identity ≈ 0 when prices cover open lots:
-
-```
-equity - (deposits - withdrawals) - dividends - fees_signed - realized - unrealized ≈ 0
-```
-
-### XIRR
-
-Cashflows: deposits (−), withdrawals (+), terminal equity (+) at as-of. Dividends stay inside cash (not separate flows).
-
-## Receivable formulas
-
-Optional `account.formula` (Excel-like). Preview: `POST /api/accounts/formula/preview`.
-
-Supported:
-
-- `БС` / `FV(rate; nper; pmt; pv; type)`
-- `ДНЕЙ` / `DAYS(end; start)`
-- `ASOF` / `$ASOF` / `TODAY` / cell refs like `$F29` → capital as-of date
-- Date literals `"YYYY.MM.DD"` / `"YYYY-MM-DD"`
-- `+ - * /`, percent (`10%` → `0.1`), `;` or `,` separators
-
-When a formula is set, snapshots are not used for that account’s native value.
-
-## Crypto
-
-- Leaf `currency` is the coin code (`BTC`, `ETH`, `USDT`, …)
-- Prices stored on synthetic instruments `COIN-USDT` (`mic=OKX`, source `okx`)
-- `USDT` has no pair — valued 1:1 as USD for FX
-- Coin code editable until the leaf has operations or balance snapshots
-
-## Data you enter vs data synced
-
-| You enter | System syncs |
-|---|---|
-| Accounts, nesting, haircuts, formulas | CBR FX history |
-| Finam CSV / manual operations | MOEX daily closes + security details |
-| Balance snapshots | OKX daily COIN-USDT closes |
-| Manual price / FX overrides | — (manual rows are protected) |
-
-See [sync-architecture.md](sync-architecture.md) for job wiring and rate limits.
+| Parameter | Value | Where |
+|---|---|---|
+| Boot quote throttle | 15 min, stamped only on success | `stores/prices.ts` |
+| MOEX chunk size | 50 tickers per request | `quotes/moex.ts` |
+| Quote retries | 3 attempts, 750 ms backoff, 10 s timeout, no retry on 4xx | `quotes/moex.ts` |
+| OKX / CBR timeouts | 10 s each | `quotes/okx.ts`, `quotes/cbr.ts` |
+| CBR currency set | USD, EUR, PLN, BYN | `quotes/cbr.ts` |
+| Manual-price staleness | > 7 days without an auto quote | `pages/AssetPage.vue` |
+| Sector cache | ISS card, cached in `meta`, no TTL (null cached too) | `quotes/sectors.ts` |
+| Bond schedule cache | Same-day, in `meta` | `quotes/dividends.ts` |
+| Operations page size | 60 (infinite scroll) | `pages/OperationsPage.vue` |
+| Analytics annualization | 252 trading days; ≥ 3 points; risk-free = 0 | `@core/domain/analytics.ts` |
+| XIRR solver | Newton + bisection, guess 0.1, needs ≥ 2 flows | `@core/domain/xirr.ts` |
+| Dividend reliability | `round(5 × (0.6·coverage + 0.4·trend))` | `@core/domain/analytics.ts` |
+| Snapshot retention | Last 5 copies, pruned after verified upload | `@core/sync/backup.ts` |
+| Auto-backup interval | 30 min + on tab visibility | `@core/sync/backup.ts` |
+| Dexie schema version | 2 | `@core/db/schema.ts` |
+| Quote proxy server | port 8787, 10 s upstream timeout, 30 s cache, 200 entries, 1 MB body cap | `quote-proxy/server.mjs` |
+| Range presets | 1м/3м/6м/1г/2г/5г/всё/custom | `@core/utils/dateRange.ts` |
