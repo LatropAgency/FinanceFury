@@ -3,8 +3,9 @@
  * and builds PriceRecords for the data store to persist.
  *
  * Routing rule: crypto tickers carry the pair suffix (`BTC-USDT`, matching
- * InstrumentRecord.ticker used by the crypto valuation path) → OKX; everything
- * else is a MOEX TQBR ticker. Record ids are deterministic
+ * InstrumentRecord.ticker used by the crypto valuation path) → OKX; `_TOM`
+ * FX/metals tickers → MOEX currency SELT (CETS); everything else → MOEX stock
+ * board (TQBR). Record ids are deterministic
  * (`${source}:${instrumentId}:${TICKER}:${date}`) and dated `today`, so
  * re-fetching the same day is an idempotent bulkPut overwrite, while distinct
  * instruments sharing a ticker keep separate rows.
@@ -45,10 +46,24 @@ export function routeTickers(tickers: readonly string[]): { moex: string[]; okx:
   return { moex, okx };
 }
 
-/** Total progress units: one per MOEX chunk + one per OKX instrument. */
+/**
+ * FX / metals tickers (the `_TOM` family — GLDRUB_TOM and friends) trade on
+ * MOEX's currency SELT board (CETS) and are absent from the stock board, so
+ * they must be fetched separately — same outcome as the old backend's
+ * currency-first listing resolution, without per-ticker card lookups.
+ */
+export function isCurrencyTicker(ticker: string): boolean {
+  return ticker.toUpperCase().endsWith("_TOM");
+}
+
+/** Total progress units: MOEX stock chunks + currency chunks + OKX instruments. */
 export function refreshUnitCount(targets: readonly QuoteTarget[]): number {
   const { moex, okx } = routeTickers(targets.map((t) => t.ticker));
-  return moexChunkCount(moex.length) + okx.length;
+  const stock = moex.filter((t) => !isCurrencyTicker(t));
+  const currency = moex.length - stock.length;
+  return (
+    moexChunkCount(stock.length) + moexChunkCount(currency) + okx.length
+  );
 }
 
 export async function runQuoteRefresh(
@@ -60,24 +75,32 @@ export async function runQuoteRefresh(
   const byTicker = new Map<string, { price: string; source: PriceSource; change?: number }>();
 
   const { moex, okx } = routeTickers(targets.map((t) => t.ticker));
-  const total = moexChunkCount(moex.length) + okx.length;
+  const stock = moex.filter((t) => !isCurrencyTicker(t));
+  const currency = moex.filter(isCurrencyTicker);
+  const total = moexChunkCount(stock.length) + moexChunkCount(currency.length) + okx.length;
   let done = 0;
   onProgress(0, total);
 
-  // MOEX: batched chunks (parallelism unnecessary — sequential keeps the UI honest).
-  for (let i = 0; i < moex.length; i += MOEX_CHUNK_SIZE) {
-    const chunk = moex.slice(i, i + MOEX_CHUNK_SIZE);
-    const { quotes, error } = await fetchMoexChunk(chunk);
-    if (error) errors.push(error);
-    for (const q of quotes) {
-      byTicker.set(
-        q.ticker,
-        q.change !== undefined ? { price: q.price, source: "moex", change: q.change } : { price: q.price, source: "moex" },
-      );
+  // MOEX: batched chunks per board family (parallelism unnecessary — sequential
+  // keeps the UI honest). `_TOM` FX/metals tickers go to currency SELT/CETS;
+  // everything else stays on the stock board TQBR.
+  const fetchBoard = async (tickers: readonly string[], board: "stock" | "currency") => {
+    for (let i = 0; i < tickers.length; i += MOEX_CHUNK_SIZE) {
+      const chunk = tickers.slice(i, i + MOEX_CHUNK_SIZE);
+      const { quotes, error } = await fetchMoexChunk(chunk, { board });
+      if (error) errors.push(error);
+      for (const q of quotes) {
+        byTicker.set(
+          q.ticker,
+          q.change !== undefined ? { price: q.price, source: "moex", change: q.change } : { price: q.price, source: "moex" },
+        );
+      }
+      done += 1;
+      onProgress(done, total);
     }
-    done += 1;
-    onProgress(done, total);
-  }
+  };
+  await fetchBoard(stock, "stock");
+  await fetchBoard(currency, "currency");
 
   // OKX: sequential per-instrument loop (small lists; per-ticker error granularity).
   for (const instId of okx) {

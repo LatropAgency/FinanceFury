@@ -7,10 +7,15 @@
  * configured, direct fetch works on devices that trust the chain (MOEX echoes
  * Access-Control-Allow-Origin for the Pages origin — verified empirically).
  *
- * Uses the TQBR board marketdata endpoint filtered by `securities=` — one batched
- * request per chunk returns SECID/LAST/LCLOSEPRICE(/LASTCHANGEPRCNT). Quote = last
- * close (LCLOSEPRICE), falling back to LAST for instruments whose close is
- * unavailable. No history for instrument quotes — current quotes only (plan rev. 4).
+ * Uses board marketdata endpoints filtered by `securities=` — one batched request
+ * per chunk returns SECID/LAST/LCLOSEPRICE(/LASTCHANGEPRCNT). Quote = last close
+ * (LCLOSEPRICE), falling back to LAST for instruments whose close is unavailable.
+ * No history for instrument quotes — current quotes only (plan rev. 4).
+ *
+ * Boards: stocks trade on TQBR; FX / metals (the `_TOM` family, e.g. GLDRUB_TOM)
+ * trade on the currency SELT board CETS and are absent from the stock board —
+ * same resolution the old backend did via security-card listing preference.
+ * CETS responses omit LCLOSEPRICE, so those quotes come from LAST.
  *
  * Additionally: IMOEX index history (fetchImoexHistory) for the portfolio
  * benchmark overlay — paged 100-rows/request over the history endpoint.
@@ -110,7 +115,20 @@ export function moexChunkCount(tickerCount: number): number {
 export interface MoexFetchOptions {
   /** Per-attempt timeout; defaults to TIMEOUT_MS. Tests inject 0-delay. */
   retryDelayMs?: number;
+  /**
+   * Board family: `stock` (TQBR, default) or `currency` (SELT/CETS for the
+   * `_TOM` FX/metals family, which the stock board does not list).
+   */
+  board?: MoexBoard;
 }
+
+export type MoexBoard = "stock" | "currency";
+
+/** Securities marketdata endpoints per board family (columns are identical). */
+const BOARD_PATHS: Record<MoexBoard, string> = {
+  stock: "/engines/stock/markets/shares/boards/TQBR/securities.json",
+  currency: "/engines/currency/markets/selt/boards/CETS/securities.json",
+};
 
 const delay = (ms: number): Promise<void> =>
   ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
@@ -121,7 +139,7 @@ export async function fetchMoexChunk(
   opts: MoexFetchOptions = {},
 ): Promise<{ quotes: MoexQuote[]; error: string | null }> {
   const path =
-    `/engines/stock/markets/shares/boards/TQBR/securities.json` +
+    BOARD_PATHS[opts.board ?? "stock"] +
     `?iss.only=marketdata&marketdata.columns=SECID,LAST,LCLOSEPRICE,LASTCHANGEPRCNT` +
     `&securities=${encodeURIComponent(tickers.join(","))}`;
   // Proxy first when configured: direct attempts fail TLS on untrusted
