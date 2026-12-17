@@ -673,6 +673,65 @@ select {
   padding-bottom: calc(0.75rem + env(safe-area-inset-bottom));
 }
 
+/* Desktop (md+): the same popups as a centered modal dialog — the component
+   switches presentation at this breakpoint (see BottomSheet.vue). Transform is
+   bound inline to translate(-50%, -50%); the independent `scale` property and
+   opacity animate in/out around it without conflicting. */
+@media (min-width: 768px) {
+  /* Backdrop fade matches the desktop dismiss timer (200ms), not the mobile
+     slide-out's 300ms — otherwise it pops out mid-fade on every close. */
+  .sheet-backdrop {
+    transition-duration: 200ms;
+  }
+  .sheet-panel-dialog {
+    top: 50%;
+    left: 50%;
+    right: auto;
+    bottom: auto;
+    width: min(28rem, calc(100vw - 2rem));
+    max-height: min(85dvh, 42rem);
+    border: none;
+    border-radius: 1rem;
+    box-shadow: 0 24px 64px rgb(15 23 42 / 0.35);
+    animation: sheet-dialog-in 200ms cubic-bezier(0.2, 0.8, 0.25, 1);
+    transition:
+      opacity 200ms ease,
+      scale 200ms ease;
+  }
+  .dark .sheet-panel-dialog {
+    box-shadow: 0 24px 64px rgb(0 0 0 / 0.6);
+  }
+  /* Exit: fade/scale out in place (dismiss() skips the slide-out translate). */
+  .sheet-panel-fading {
+    opacity: 0;
+    scale: 0.97;
+  }
+  /* No grabber, no drag affordance — the header is a plain title row.
+     touch-action is reset so touch-capable desktops keep scrolling over it. */
+  .sheet-panel-dialog .sheet-grabber {
+    display: none;
+  }
+  .sheet-panel-dialog .sheet-header {
+    padding-top: 1.125rem;
+    cursor: default;
+    touch-action: pan-y;
+  }
+  .sheet-panel-dialog .sheet-header:active {
+    cursor: default;
+  }
+}
+
+@keyframes sheet-dialog-in {
+  from {
+    opacity: 0;
+    scale: 0.96;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
 /* FAB sits above the hidden tabbar on desktop. */
 @media (min-width: 768px) {
   .k-fab {

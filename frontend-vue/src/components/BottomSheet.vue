@@ -4,8 +4,11 @@
  * Drag the header down to hide, up to restore. Once the panel is almost fully
  * down (past the peek detent) it slides off-screen and closes, like a native
  * mobile sheet. Tapping the header toggles between the detents.
- * Backdrop tap / Esc close with the same slide-out. */
-import { nextTick, onBeforeUnmount, ref, watch } from "vue";
+ * Backdrop tap / Esc close with the same slide-out.
+ *
+ * On md+ viewports the SAME popup renders as a centered modal dialog instead:
+ * no grabber, no drag detents — fade/scale in and out, backdrop/Esc close. */
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 const props = withDefaults(
   defineProps<{
@@ -22,6 +25,29 @@ const props = withDefaults(
 
 const emit = defineEmits<{ close: [] }>();
 
+/** Desktop presentation (Tailwind md, matching the .k-fab breakpoint). */
+const mq = window.matchMedia("(min-width: 768px)");
+const isDesktop = ref(mq.matches);
+function onMqChange(e: MediaQueryListEvent): void {
+  isDesktop.value = e.matches;
+  if (!props.opened) return;
+  if (e.matches) {
+    // Desktop: the dialog is center-positioned; the translate value is unused.
+    translate.value = 0;
+    return;
+  }
+  // Back to mobile: re-measure the detents (a sheet only ever opened on
+  // desktop never measured them) and re-take the slide path. A dismiss in
+  // flight switches from fade-out to the slide-out so the exit stays coherent.
+  measure();
+  if (closing.value) {
+    translate.value = (panelRef.value?.offsetHeight ?? 0) + 24;
+  } else {
+    snapTo(props.expanded ? 0 : peekPx.value);
+  }
+}
+onMounted(() => mq.addEventListener("change", onMqChange));
+
 const panelRef = ref<HTMLElement | null>(null);
 const dragging = ref(false);
 /** True while the panel is sliding off-screen after a dismiss. */
@@ -29,6 +55,11 @@ const closing = ref(false);
 const translate = ref(0);
 /** How far the panel travels down at the peek detent (panel height - header). */
 const peekPx = ref(0);
+
+/** Desktop dialogs are center-positioned via transform; mobile slides. */
+const panelTransform = computed(() =>
+  isDesktop.value ? "translate(-50%, -50%)" : `translateY(${translate.value}px)`,
+);
 
 /** Rendered height of the header block (grabber pill + title/subtitle). */
 const HEADER_H = 58;
@@ -71,6 +102,12 @@ watch(
     closing.value = false;
     window.clearTimeout(closeTimer);
     await nextTick();
+    if (isDesktop.value) {
+      // Dialog presentation: centered in place; the CSS fade/scale animation
+      // handles the entrance — no slide-in translate to set up.
+      translate.value = 0;
+      return;
+    }
     // Start off-screen so the snap below animates as a slide-in.
     translate.value = panelRef.value?.offsetHeight ?? 0;
     requestAnimationFrame(() => {
@@ -87,12 +124,14 @@ function onKey(e: KeyboardEvent): void {
 }
 
 onBeforeUnmount(() => {
+  mq.removeEventListener("change", onMqChange);
   window.removeEventListener("keydown", onKey);
   window.clearTimeout(closeTimer);
   document.body.style.overflow = "";
 });
 
 function onPointerDown(e: PointerEvent): void {
+  if (isDesktop.value) return;
   if (closing.value) return;
   if (e.pointerType === "mouse" && e.button !== 0) return;
   dragging.value = true;
@@ -106,7 +145,7 @@ function onPointerDown(e: PointerEvent): void {
 }
 
 function onPointerMove(e: PointerEvent): void {
-  if (!dragging.value || closing.value) return;
+  if (isDesktop.value || !dragging.value || closing.value) return;
   const now = performance.now();
   const dt = now - lastT;
   if (dt > 0) {
@@ -124,16 +163,20 @@ function onPointerMove(e: PointerEvent): void {
   translate.value = target;
 }
 
-/** Slide the panel fully off-screen, then tell the parent to hide the sheet. */
+/** Slide the panel fully off-screen, then tell the parent to hide the sheet.
+ * On desktop the dialog instead fades out in place (the closing class drives
+ * the opacity/scale transition). */
 function dismiss(): void {
   if (closing.value) return;
   closing.value = true;
-  translate.value = (panelRef.value?.offsetHeight ?? 0) + 24;
-  closeTimer = window.setTimeout(() => emit("close"), 300);
+  if (!isDesktop.value) {
+    translate.value = (panelRef.value?.offsetHeight ?? 0) + 24;
+  }
+  closeTimer = window.setTimeout(() => emit("close"), isDesktop.value ? 200 : 300);
 }
 
 function onPointerUp(): void {
-  if (!dragging.value) return;
+  if (isDesktop.value || !dragging.value) return;
   dragging.value = false;
   // A dismiss may already be sliding the panel out (e.g. Escape during a drag).
   if (closing.value) return;
@@ -159,7 +202,7 @@ function onPointerUp(): void {
 
 /** A tap (not a drag) on the header toggles the detents. */
 function onHeaderClick(): void {
-  if (closing.value || dragDistance > 6) return;
+  if (isDesktop.value || closing.value || dragDistance > 6) return;
   snapTo(translate.value > peekPx.value / 2 ? 0 : peekPx.value);
 }
 </script>
@@ -175,8 +218,12 @@ function onHeaderClick(): void {
       <div
         ref="panelRef"
         class="sheet-panel"
-        :class="{ 'sheet-dragging': dragging }"
-        :style="{ transform: `translateY(${translate}px)` }"
+        :class="{
+          'sheet-dragging': dragging,
+          'sheet-panel-dialog': isDesktop,
+          'sheet-panel-fading': closing && isDesktop,
+        }"
+        :style="{ transform: panelTransform }"
         role="dialog"
         aria-modal="true"
       >
