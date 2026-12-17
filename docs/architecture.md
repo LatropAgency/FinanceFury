@@ -1,29 +1,42 @@
 # Architecture
 
-Companion docs: [functionality.md](functionality.md) · [sync-architecture.md](sync-architecture.md)
+Current app: **Vue 3 PWA** (`frontend-vue/`), local-first. Companion docs: [functionality.md](functionality.md) · [sync-architecture.md](sync-architecture.md)
 
 ## Components
 
 ```mermaid
 flowchart LR
-  Browser["React + Redux + MUI"] -->|axios JSON| Api["FastAPI /api"]
-  Api --> Services["services: ledger, portfolio, capital, formulas, import, cbr, moex, okx, backfill"]
-  Api --> Repos["repositories"]
-  Api --> Jobs["JobManager threads"]
-  Services --> Repos
-  Jobs --> Services
-  Repos --> Orm["SQLAlchemy 2"]
-  Orm --> Pg[(PostgreSQL)]
-  Services --> Cbr["cbr.ru"]
-  Services --> Moex["MOEX ISS"]
-  Services --> Okx["OKX API"]
+  subgraph browser [Browser (PWA)]
+    Vue["Vue 3 + Pinia + Konsta"] --> Core["@core shared domain<br/>decimal math · portfolio · capital"]
+    Core --> Dexie["Dexie (IndexedDB 'capital-app')"]
+    Core --> Crypto["snapshotCrypto (AES-GCM)"]
+    Crypto --> Drive["Google Drive appDataFolder"]
+    Vue --> Quotes["quotes engine (moex/okx/cbr)"]
+  end
+  Quotes -->|"/quotes/* dev proxy<br/>or VITE_PROXY_URL"| Proxy["quote-proxy (Node)"]
+  Proxy --> Moex["MOEX ISS"]
+  Proxy --> Okx["OKX v5"]
+  Proxy --> Cbr["cbr.ru"]
 ```
 
-SQL access lives in `app/repositories/`. Routers and calculation services call repositories; they do not issue ad-hoc queries.
+No database server, no API server: all state is in the browser; Drive holds encrypted snapshots. The legacy FastAPI/Postgres stack (`backend/`, `frontend/`) is kept for reference only — see [Legacy stack](#legacy-stack) below.
 
-Broker and capital calculations are **request-time replays** of the operations ledger (sorted by date, time, seq). Derived positions / P&L are not stored, so edits and deletes stay consistent.
+## Shared core (`@core`)
 
-## Domain model
+`frontend/src` is aliased as `@core` (`frontend-vue/vite.config.ts`, `tsconfig.json`) and holds everything stack-agnostic:
+
+| Module | Role |
+|---|---|
+| `db/schema.ts`, `db/records.ts` | Dexie schema + record types (single source of truth) |
+| `domain/decimal.ts` | decimal.js helpers — **all money math** |
+| `domain/ledger.ts`, `portfolio.ts`, `capital.ts` | Replay engine: positions, P&L, XIRR, capital totals |
+| `domain/finam.ts` | Finam CSV parsing, ticker aliases, SHA-256 dedup |
+| `domain/balancesCsv.ts` | `date;amount` balance CSV import/export |
+| `drive/*` | Google Identity auth, Drive v3 API (resumable uploads) |
+| `crypto/snapshotCrypto.ts` | AES-GCM snapshot encryption, key fingerprint |
+| `sync/backup.ts`, `restore.ts`, `autoBackup.ts` | Snapshot build/restore, auto-backup toggle |
+
+## Data model (Dexie `capital-app`)
 
 ```mermaid
 erDiagram
@@ -34,67 +47,63 @@ erDiagram
   instruments ||--o{ prices : has
   import_batches ||--o{ operations : produced
   accounts {
-    uuid id
+    string id
     string name
-    enum kind
+    string kind
     string currency
     bool include_in_capital
-    decimal haircut_pct
-    text formula
-    uuid parent_id
+    string haircut_pct
+    string formula
+    string parent_id
   }
   operations {
-    uuid id
+    string id
+    string account_id
     date op_date
-    int seq
-    enum type
-    decimal amount
+    string type
+    string amount
     string source_hash
   }
   prices {
-    uuid instrument_id
+    string instrument_id
     date date
-    decimal price
-    enum source
-  }
-  fx_rates {
-    string currency
-    date date
-    decimal rub_per_unit
-    enum source
+    string price
+    string source
   }
 ```
 
-**Account kinds:** `broker`, `bank`, `cash`, `crypto`, `steam`, `receivable`, `payable`, `other`.
+Stores: `accounts`, `instruments` (unique ticker), `operations`, `import_batches`, `prices`, `fx_rates`, `balance_snapshots`, `goals`, `meta`.
 
-**Nesting:** `parent_id` depth ≤ 1; parent and child share kind. Groups (`child_count > 0`) are excluded from capital; only leaves value.
+**Money-as-string invariant:** every amount is a decimal **string** (`"533.00"`); arithmetic goes through `@core/domain/decimal` helpers only — never `Number` math on money.
 
-**Operation types:** `buy`, `sell`, `deposit`, `withdrawal`, `dividend`, `fee`, `tax`. Amounts are **positive** gross; sign comes from the type.
+**Account kinds:** `broker`, `bank`, `cash`, `crypto`, `steam`, `receivable`, `payable`, `other`. Nesting depth ≤ 1; groups are containers, only leaves value.
 
-**Price sources:** `manual`, `moex`, `okx`. **FX sources:** `manual`, `cbr`.
+**Operation types:** `buy`, `sell`, `deposit`, `withdrawal`, `dividend`, `fee`, `tax`. Amounts are positive gross; sign comes from the type. Replay is request-time (sorted by date/time/seq) — nothing derived is persisted.
 
-## Finam import & dedup
+## Frontend layout (`frontend-vue/src`)
 
-```mermaid
-sequenceDiagram
-  participant UI
-  participant API
-  participant Import as finam_import
-  participant DB
-  UI->>API: POST /api/imports/finam (multipart)
-  API->>Import: parse CSV utf-8-sig
-  loop each row
-    Import->>Import: map type, parse dividend, normalize ticker
-    Import->>Import: sha256(normalized row + occurrence)
-    Import->>DB: skip if source_hash exists
-    Import->>DB: insert operation + instrument if new
-  end
-  API-->>UI: batch summary inserted/skipped/failed
-```
+| Piece | Contents |
+|---|---|
+| `router` | `/` capital · `/portfolio` · `/asset/:isin` · `/calendar` · `/goals` · `/operations` · `/settings` |
+| `stores` | Pinia: `data` (CRUD over Dexie), `capital`, `portfolio`, `operations`, `calendar`, `prices`, `ui` |
+| `pages` | Capital, Portfolio, Asset, Calendar, Goals, Operations, Settings |
+| `quotes` | `engine.ts` (routing), `moex.ts`, `okx.ts`, `cbr.ts`, `dividends.ts`, `sectors.ts`, `proxy.ts` |
+| `i18n` | ru / en locale files — **every user-facing string** goes through `t()` |
+| `app/BootGate.vue` | Boot sequence: load all data → `autoRefreshOnBoot()` quotes |
 
-- Gold alias: `GOLDRUB_TOM` → `GLDRUB_TOM`
-- Dividend comments: longer issuer names matched first
-- `seq` preserves file order for average-cost replay
+Styling: Konsta components + Tailwind utility classes; accent blue-600; fixed bottom tabbar (~5rem + safe-area inset); bottom sheets for editors; `window.confirm` for destructive actions.
+
+## Quote routing
+
+`routeTickers` (engine.ts) splits instrument tickers:
+
+| Family | Rule | Source |
+|---|---|---|
+| Crypto | ticker contains `-` (`BTC-USDT`) | OKX v5 |
+| FX / metals | uppercase ticker ends with `_TOM` (`GLDRUB_TOM`) | MOEX currency SELT, board **CETS** |
+| Stocks / ETFs | everything else | MOEX stock board **TQBR** |
+
+Both MOEX boards use the same marketdata columns (`SECID,LAST,LCLOSEPRICE,LASTCHANGEPRCNT`); CETS omits `LCLOSEPRICE`, so those quotes fall back to `LAST`. Fetches retry up to 3 attempts (750 ms backoff, no retry on 4xx) because MOEX edges stall intermittently. All traffic goes through `/quotes/*` (dev proxy) or `VITE_PROXY_URL` (production).
 
 ## Calculation formulas
 
@@ -102,72 +111,32 @@ sequenceDiagram
 
 - **Buy:** `qty += q`, `cost += amount`, `cash -= amount`
 - **Sell:** `avg = cost/qty`, `realized += amount - avg*q`, reduce qty/cost, `cash += amount`
-- Partial sells keep remaining average
 
 ### Broker identity
 
 ```
-equity = market_value + cash
-fees_signed = -fees_expense
+equity = market_value + cash        # cash comes from deposit/withdrawal/buy/sell ops
 identity = equity - (deposits - withdrawals) - dividends - fees_signed - realized - unrealized
 ```
 
-Identity ≈ 0 when prices cover all open lots.
-
-### XIRR
-
-Cashflows = deposits (−), withdrawals (+), terminal equity (+) at `as_of`. Newton with bisection fallback. Dividends stay inside cash.
+Identity ≈ 0 when prices cover all open lots. Finam CSV carries **no balances** — free cash is only as accurate as the ledger's deposit operations.
 
 ### Capital
 
-For each **leaf** with `include_in_capital`:
-
-| Case | Native amount |
-|---|---|
-| Broker | Live equity from ledger + prices |
-| `formula` set | `evaluate_formula(formula, as_of)` |
-| Else | Latest balance snapshot ≤ as_of |
-
-Then: apply `haircut_pct`; payables → negative; crypto → OKX USDT then fiat FX; convert to reporting currency.
+Per leaf with `include_in_capital`: broker → live ledger equity; `formula` set → evaluate; else → latest `balance_snapshots` ≤ as-of. Then `haircut_pct`, payables negative, crypto via OKX `COIN-USDT` + FX → reporting currency.
 
 ### FX precedence
 
-For currency C on date D: prefer latest `manual` ≤ D; else latest `cbr` ≤ D. Lazy CBR fetch when missing and enabled.
-
-### Receivable formulas
-
-See functionality doc. Engine: `app/services/formulas.py` (`БС`/`FV`, `ДНЕЙ`/`DAYS`, `ASOF`, arithmetic).
-
-### Capital history performance
-
-Event dates from broker ops + snapshots are valued with `skip_formulas`; formula accounts add a cheap **daily** contribution so long ranges stay fast.
-
-## API surface
-
-| Area | Endpoints |
-|---|---|
-| CRUD | `/api/accounts`, `/instruments`, `/operations`, `/prices`, `/fx`, `/balances` |
-| Formulas | `POST /api/accounts/formula/preview` |
-| Import | `POST /api/imports/finam`, `GET /api/imports` |
-| Broker | `/api/broker/{id}/summary\|positions\|income\|realized\|history` |
-| Capital | `/api/capital/summary`, `/api/capital/history` |
-| FX sync | `POST /api/fx/sync?from=&to=&currencies=` |
-| OKX sync | `POST /api/prices/okx/sync` |
-| Jobs | `/api/jobs/status`, `/api/jobs/backfill/{fx\|prices\|okx\|instruments\|all}` |
-| Health | `/api/health` |
-
-Interactive docs: `/docs` (Swagger), `/redoc`.
-
-## Frontend layout
-
-- `AppLayout` — nav (nested brokers), as-of / currency, theme; mobile temporary drawer
-- Redux slices: `accounts`, `operations`, `portfolio`, `capital`, `prices`, `ui`
-- Pages: Dashboard, Operations, Portfolio, Income, Capital, PricesFx
+Latest `manual` ≤ D, else latest `cbr` ≤ D; lazy CBR fetch when missing.
 
 ## Known limits
 
-- Single user, no auth
-- Broker book assumed RUB trading currency for Finam-style ledgers
-- Job status is in-memory (not durable across restarts)
-- Non-Finam brokers usually start as balance snapshots unless you add operations
-- Capital history for formula accounts is daily; broker path uses event densification + formula overlay
+- Single user, no auth (Drive sign-in only for backups)
+- Broker free cash depends on ledger deposits; broker accounts ignore balance snapshots
+- Account-currency dropdown has no coin options (no BTC-denominated account yet)
+- Goals are absent from Drive snapshots
+- No live broker API integrations — Finam CSV + manual entry only
+
+## Legacy stack
+
+`backend/` (FastAPI, SQLAlchemy 2, Alembic, PostgreSQL 16, job-manager scheduler, Russian Trusted CA certs in `backend/certs/`) and `frontend/` (React 18 + Redux + MUI). The Python service layer remains the reference implementation for listing resolution and backfill semantics; `docs/sync-architecture.md` § Legacy describes its jobs.

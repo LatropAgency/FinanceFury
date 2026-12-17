@@ -1,249 +1,105 @@
 # Sync architecture
 
-Market data is pulled from public APIs into Postgres. Valuation at request time reads those tables (plus the operations ledger). Nothing is pushed to brokers.
+Two independent sync systems, both fully client-side:
 
-## Overview
+1. **Market data** — quotes/FX fetched from MOEX / OKX / CBR into IndexedDB
+2. **Drive backups** — AES-GCM encrypted snapshots in the user's private Google Drive folder
 
-```mermaid
-flowchart TB
-  subgraph triggers [Triggers]
-    Boot["API lifespan scheduler"]
-    Cron["Every BACKFILL_INTERVAL_HOURS"]
-    UI["Prices & FX / POST /api/jobs/*"]
-    Range["POST /api/fx/sync · POST /api/prices/okx/sync"]
-  end
+Nothing is pushed to brokers or any database server. See [architecture.md](architecture.md) for the component map.
 
-  subgraph jobs [JobManager threads]
-    Full["full_backfill"]
-    FXJ["fx_backfill"]
-    Det["instrument_details"]
-    MoexJ["moex_backfill"]
-    OkxJ["okx_backfill"]
-  end
+---
 
-  subgraph providers [Providers]
-    CBR["cbr.ru XML_daily.asp"]
-    MOEX["iss.moex.com"]
-    OKX["okx.com/api v5"]
-  end
-
-  subgraph db [PostgreSQL]
-    FxRates["fx_rates"]
-    Instruments["instruments"]
-    Prices["prices"]
-  end
-
-  Boot --> Full
-  Cron --> Full
-  UI --> Full
-  UI --> FXJ
-  UI --> Det
-  UI --> MoexJ
-  UI --> OkxJ
-  Full --> FXJ
-  Full --> Det
-  Full --> MoexJ
-  Full --> OkxJ
-
-  FXJ --> CBR --> FxRates
-  Det --> MOEX --> Instruments
-  MoexJ --> MOEX --> Prices
-  MoexJ --> Instruments
-  OkxJ --> OKX --> Prices
-  OkxJ --> Instruments
-  Range --> CBR
-  Range --> OKX
-```
-
-## Job runtime
-
-| Piece | Behavior |
-|---|---|
-| `JobManager` | In-process daemon threads; one run per job name at a time |
-| Persistence | Status lives in memory only (lost on API restart) |
-| DB sessions | Each job opens its own `SessionLocal()` |
-| Scheduler | `app/jobs/scheduler.py` lifespan: optional startup delay, then interval loop |
-| Full job order | FX → instrument details → MOEX prices → OKX prices |
-
-Config (see README):
-
-- `BACKFILL_ON_STARTUP` (default true)
-- `BACKFILL_STARTUP_DELAY_SECONDS` (default 15)
-- `BACKFILL_INTERVAL_HOURS` (default 24; set `0` with startup false to disable scheduler)
-
-### Endpoints
-
-| Method | Path | Job |
-|---|---|---|
-| `GET` | `/api/jobs/status` | List all + scheduler flags |
-| `POST` | `/api/jobs/backfill/fx` | CBR from oldest operation |
-| `POST` | `/api/jobs/backfill/instruments` | MOEX security metadata |
-| `POST` | `/api/jobs/backfill/prices` | MOEX daily history from first trade |
-| `POST` | `/api/jobs/backfill/okx` | OKX crypto candles |
-| `POST` | `/api/jobs/backfill/all` | Full pipeline |
-
-Synchronous range helpers (not job-manager):
-
-- `POST /api/fx/sync?from=&to=&currencies=`
-- `POST /api/prices/okx/sync?from=&to=&coins=`
-
-## CBR (FX)
-
-**Service:** `app/services/cbr.py`  
-**Store:** `fx_rates` (`currency`, `date`, `rub_per_unit`, `source=cbr|manual`)
-
-### Range selection (backfill)
-
-From `resolve_fx_backfill_range`:
-
-- **From:** oldest operation date (skip if none)
-- **To:** today (UTC date)
-- **Currencies:** `BACKFILL_DEFAULT_CURRENCIES` ∪ currencies on operations ∪ non-crypto account currencies  
-  Minus `RUB`, `USDT`, and crypto leaf coins
-
-### Precedence at read time
-
-For currency C on date D:
-
-1. Latest `manual` rate with date ≤ D
-2. Else latest `cbr` rate ≤ D
-3. Lazy `ensure_rate` may fetch a single missing day when CBR is enabled
-
-Manual rows are never deleted by sync; upserts write `source=cbr`.
-
-### Rate limiting
-
-`CBR_MIN_INTERVAL_SECONDS` + `HTTP_MAX_ATTEMPTS` retries with backoff (`rate_limit.py`).
-
-## MOEX (equities / FX / metals)
-
-**Client:** `app/services/moex.py` (ISS JSON)  
-**Stores:** `instruments` metadata + `prices` (`source=moex`)
-
-### Listing resolution
-
-Boards come from `/securities/{ticker}.json`. Preferred paths:
-
-| Family | Engine / market | Preferred board | Example |
-|---|---|---|---|
-| Currency / metals | `currency` / `selt` | `CETS` | `GLDRUB_TOM` |
-| Shares / ETFs | `stock` / `shares` | `TQBR` | `SBER` |
-
-Security card URLs follow  
-`/engines/{engine}/markets/{market}/boards/{board}/securities/{ticker}.json`.
-
-### Instrument details job
-
-For each instrument (skip OKX / `*-USDT`):
-
-- Fetch security card → name, ISIN, sector (shares only), MIC, list level, …
-- Update `moex_updated_at`
-
-### Price backfill job
-
-For each traded instrument (from operations with buys/sells):
-
-1. Refresh details when available
-2. Daily history from **first trade date** → today:
-   - Prefer **candles** with `interval=24` + `from`/`till` (≈90-day chunks; paginate via `start`)
-   - Fall back to **history** table with `from`/`till` paging
-3. `bulk_upsert_moex` — **skips dates that already have `source=manual`**
-
-### Rate limiting
-
-`MOEX_MIN_INTERVAL_SECONDS`, `MOEX_TIMEOUT_SECONDS`, shared retry helper.
-
-### TLS (Russian Trusted CA)
-
-MOEX and CBR use the national **Russian Trusted** chain. It is not in default `certifi`, so unpatched httpx fails with `CERTIFICATE_VERIFY_FAILED: self-signed certificate in certificate chain` (any ticker, e.g. ALRS). The backend ships `backend/certs/*.crt` and merges them in `app.services.http_tls.httpx_verify()`. Rebuild the image after pulling updates. Optional override: `HTTP_CA_BUNDLE=/path/to.pem`.
-
-## OKX (crypto)
-
-**Client / service:** `app/services/okx.py`  
-**Store:** instruments `COIN-USDT` (`mic=OKX`) + `prices` (`source=okx`)
-
-### Coin discovery
-
-Crypto leaf accounts’ `currency` codes (unless overridden by `coins=` query).  
-`USDT` is a stable quote: no candles; valued 1:1 as USD in capital.
-
-### Sync behavior
-
-- Ensure instrument per `COIN-USDT`
-- Daily confirmed closes for `[date_from, date_to]` (defaults: earliest snapshot/op need → today)
-- `bulk_upsert_okx` — protects manual prices
-- Quote currency: `okx_quote` (default `USDT`)
-
-### Rate limiting
-
-`OKX_MIN_INTERVAL_SECONDS` (default 0.2), `OKX_TIMEOUT_SECONDS`.
-
-## Price / FX write rules
+## 1. Market data (quotes & FX)
 
 ```mermaid
 flowchart LR
-  Sync["MOEX / OKX / CBR upsert"] --> Exists{Row exists?}
-  Exists -->|no| Insert[Insert with provider source]
-  Exists -->|yes manual| Keep[Skip — keep manual]
-  Exists -->|yes same/other auto| Overwrite[Update price / rate]
+  Boot["BootGate: data.loadAll()"] --> Throttle{"autoRefreshOnBoot:<br/>last success > 15 min?"}
+  Throttle -->|yes| Engine["quotes engine"]
+  Manual["Manual refresh / stale check"] --> Engine
+  Engine --> Route{"routeTickers"}
+  Route -->|has "-"| Okx["OKX v5"]
+  Route -->|ends _TOM| Cets["MOEX currency SELT · CETS"]
+  Route -->|else| Tqbr["MOEX stock · TQBR"]
+  Okx & Cets & Tqbr --> Proxy["/quotes/* proxy (dev)<br/>VITE_PROXY_URL (prod)"]
+  Engine --> Prices["prices / fx_rates (Dexie)"]
 ```
 
-| Source | Written by | Overwritten by auto sync? |
-|---|---|---|
-| `manual` | UI / API create | No (prices); FX manual preferred on read |
-| `moex` | MOEX jobs | Yes |
-| `okx` | OKX jobs / range sync | Yes |
-| `cbr` | CBR jobs / range sync / lazy ensure | Yes |
+### Routing
 
-## How capital consumes synced data
+| Family | Rule | Endpoint |
+|---|---|---|
+| Crypto | ticker contains `-` (`BTC-USDT`) | OKX `COIN-USDT` quote |
+| FX / metals | ticker ends `_TOM` (`GLDRUB_TOM`) | `/engines/currency/markets/selt/boards/CETS/securities.json` |
+| Stocks / ETFs | everything else | `/engines/stock/markets/shares/boards/TQBR/securities.json` |
+
+Both MOEX boards request `SECID,LAST,LCLOSEPRICE,LASTCHANGEPRCNT`; CETS omits `LCLOSEPRICE` → the parser falls back to `LAST`. Quote = last close when available.
+
+### Boot auto-refresh
+
+- `autoRefreshOnBoot()` runs after `data.loadAll()` in `BootGate.vue`
+- Throttled to once per **15 minutes** via the `meta` row `lastQuoteAutoRefreshAt`
+- The timestamp is stamped **only on success** — an offline/stalled boot doesn't burn the window; next launch retries for free
+- Age check is clock-skew safe (future stamps don't suppress refreshes forever)
+- The app never requires manual price entry: every instrument with an auto source is covered on boot
+
+### Resilience (`frontend-vue/src/quotes/moex.ts`)
+
+- `MAX_ATTEMPTS = 3`, 750 ms backoff, **no retry on 4xx** — MOEX edges stall connections mid-response intermittently (observed 8s+ hangs on valid requests; retries complete <1s)
+- Per-attempt timeout 10 s; failures land in `errors`, never thrown
+
+### Proxy (`quote-proxy/`)
+
+Browsers can't validate the MOEX certificate chain (Russian Trusted Root CA), so requests go through `quote-proxy` (Node, TLS validation skipped **for the `/moex` route only**; 30 s cache, single-flight). Dev: vite proxies `/quotes/moex|okx|cbr` (`VITE_PROXY_URL=/quotes`). Production: absolute `VITE_PROXY_URL` to a deployed instance (`render.yaml`, keep-warm workflow). When `VITE_PROXY_URL` is unset, quotes fall back to **direct browser fetch** — works for OKX/CBR (they echo CORS), but MOEX fails certificate validation without the proxy.
+
+### FX
+
+CBR daily rates into `fx_rates` (`source=cbr`). Read precedence: latest `manual` ≤ D, else latest `cbr` ≤ D. Manual rows are never overwritten.
+
+### Dividends & sector metadata
+
+Not fetched from third-party feeds: the dividend calendar is derived from the user's own dividend operations (`quotes/dividends.ts`); sector comes from the ISS security card, cached in `meta` (`quotes/sectors.ts`).
+
+---
+
+## 2. Drive backup & restore
 
 ```mermaid
 sequenceDiagram
-  participant UI
-  participant API
-  participant Capital as capital.py
-  participant Ledger as portfolio / ledger
-  participant FX as CbrService
-  participant Okx as OkxService
-  participant DB
-
-  UI->>API: GET /api/capital/summary?as_of=&currency=
-  API->>Capital: build_capital_summary
-  loop leaf accounts
-    alt broker
-      Capital->>Ledger: equity as of
-      Ledger->>DB: operations + prices
-    else formula
-      Capital->>Capital: evaluate_formula
-    else snapshot
-      Capital->>DB: latest balance ≤ as_of
-    end
-    alt crypto
-      Capital->>Okx: COIN-USDT price ≤ as_of
-      Okx->>DB: prices
-    end
-    Capital->>FX: convert to reporting
-    FX->>DB: fx_rates (+ lazy CBR if needed)
-  end
-  API-->>UI: components + totals
+  participant Settings
+  participant Backup as sync/backup.ts
+  participant Crypto as snapshotCrypto
+  participant Drive as Drive appDataFolder
+  Settings->>Backup: runBackup() / auto (30 min) / visibility
+  Backup->>Backup: buildSnapshotPayload (all stores)
+  Backup->>Crypto: encryptSnapshot (AES-GCM, key never leaves device)
+  Backup->>Drive: resumable upload capital-<ISO>.enc
+  Drive-->>Backup: file id (appProperties: counts, checksum, keyFingerprint)
+  Backup->>Drive: prune to MAX_SNAPSHOTS=5 (only after verified upload)
 ```
 
-Capital history replays event dates (ops + snapshots), then adds **daily formula contributions** so FV/DAYS receivables move smoothly without replaying the full broker ledger every day.
-
-## Failure modes
-
-| Situation | Result |
+| Piece | Behavior |
 |---|---|
-| Provider disabled in env | Job returns `errors: ["… sync disabled"]` |
-| No operations yet | FX backfill skips (no date range) |
-| Ticker not on MOEX | Counted failed/skipped; manual price still usable |
-| OKX unknown coin | Failed for that coin; others continue |
-| Job already running | Second start returns current running status |
-| API restart mid-job | Thread dies; re-trigger or wait for next schedule |
+| Auth | Authorization-code flow (`access_type=offline`, refresh-token rotation handled), scope `drive.appfolder` only; client secret sent from `VITE_GOOGLE_CLIENT_SECRET` |
+| Storage | Files live in the app's private `appDataFolder` — invisible elsewhere in Drive |
+| Encryption | AES-GCM; key generated on-device, exportable as recovery key; `keyFingerprint` in plaintext appProperties for mismatch detection |
+| Metadata | Plaintext appProperties: snapshotAt, schemaVersion, checksum (sha-256 of plaintext JSON), counts per store, appVersion, **size** (shown in Settings history) |
+| Upload | Resumable upload; init **must** go to the upload host (`upload/drive/v3`); upload URL read from `Location` header |
+| Prune | Keep last `MAX_SNAPSHOTS = 5`, pruned only after a verified successful upload |
+| Auto-backup | Toggle in Settings; interval 30 min; also fires on tab visibility |
+| Restore | Pick snapshot → download → decrypt → verify checksum → replace all stores → refresh data store |
+| History UI | «Копии в Drive: N · total» + per-copy size · date · op-count; restore / delete per copy |
+| Disable | `VITE_SKIP_DRIVE=1` (env) removes Drive entirely |
 
-## Operational tips
+Known gaps: goals are not in snapshots; snapshots created in the same second can share a filename.
 
-1. After the first Finam import, wait for startup backfill (~delay + download time) or hit **Backfill all**.
-2. Prefer manual prices only for gaps / corporate actions — they block MOEX/OKX for that date.
-3. Watch `GET /api/jobs/status` or the Prices & FX jobs table while a run is active (UI polls ~4s).
-4. For LAN phones hitting the host IP, ensure `CORS_ORIGINS` includes that origin if you call the API directly from the browser outside the Vite/nginx proxy.
+---
+
+## Legacy stack (backend/ — not required by the PWA)
+
+The old FastAPI backend pulled market data server-side via a JobManager scheduler:
+
+- **Listing resolution:** security card `/iss/securities/{ticker}.json` → boards ranked currency-SELT-first (CETS pref) then stock boards (TQBR/TQTF/TQTY/SMAL) — the PWA replaced this with deterministic `_TOM` routing
+- **Backfills:** CBR FX from oldest operation; MOEX daily history from first trade (candles-first for stocks, history-first for metals/FX); OKX daily closes; instrument details (name/ISIN/sector)
+- **Write rules:** sync never overwrites `source=manual` rows
+- **TLS:** Russian Trusted CA certs bundled (`backend/certs/`), merged via `http_tls.httpx_verify()`
+- Config/jobs table: see git history of this file; endpoints `/api/jobs/*`

@@ -1,5 +1,10 @@
 # FinanceFury ("Capital") — UX Review & Change Plan
 
+> **Historical document.** This review covered the legacy React app (`frontend/`,
+> Dashboard/Brokers/Capital/Prices&FX IA). The current Vue PWA (`frontend-vue/`)
+> has its own IA (Capital/Portfolio/Calendar/Goals/Operations/Settings); most
+> findings below were addressed during the rebuild. Kept for reference only.
+
 **Date:** 2026-12-07 · **Reviewer:** senior UX review (source + live browser) · **Status:** findings verified, changes not yet implemented
 
 ---

@@ -1,5 +1,10 @@
 # Google Drive sync — fix plan
 
+> **Historical document.** This plan targeted the legacy backend OAuth/Fernet sync
+> (`backend/app/api/sync.py`). The shipped feature is the client-side encrypted
+> Drive backup described in [sync-architecture.md](sync-architecture.md) § 2.
+> Kept for reference only.
+
 Detailed, step-by-step plan for hardening the existing Google Drive sync feature.
 Related docs: `docs/sync-architecture.md`, `backend/app/api/sync.py`, `backend/app/services/gdrive_service.py`.
 
