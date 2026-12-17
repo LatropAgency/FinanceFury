@@ -118,6 +118,17 @@ body {
   color: #9ca3af;
 }
 
+/* Sticky first column of horizontally scrollable tables — opaque card bg
+   so scrolled cells don't bleed through (matches .card background). */
+.sticky-col {
+  position: sticky;
+  left: 0;
+  background: #fff;
+}
+.dark .sticky-col {
+  background: #151b26;
+}
+
 /* ---- Hero net-worth card ------------------------------------------------- */
 
 .hero-card {

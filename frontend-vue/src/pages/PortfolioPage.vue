@@ -8,12 +8,22 @@ import { Button, Navbar, Searchbar } from "konsta/vue";
 import DatePicker from "@/components/DatePicker.vue";
 import FilterChip from "@/components/FilterChip.vue";
 import OperationSheet from "@/components/OperationSheet.vue";
+import ReportTable from "@/components/ReportTable.vue";
 import VChart from "vue-echarts";
 import "@/charts/echarts";
 import type { PositionOut } from "@core/domain/portfolio";
 import type { OperationType } from "@core/db/records";
 import { HISTORY_RANGE_OPTIONS, type HistoryRangePreset } from "@core/utils/dateRange";
-import { buildMonthlyReportCsv, monthlyReportFilename } from "@core/domain/reportCsv";
+import {
+  buildMonthlyReportRows,
+  filterReportRows,
+  groupReportRows,
+  reportFilename,
+  reportRowsToCsv,
+  type ReportGroup,
+  type ReportPeriod,
+  type ReportRow,
+} from "@core/domain/reportCsv";
 import { downloadFile } from "@/utils/download";
 import { useCalendarStore } from "@/stores/calendar";
 import { usePortfolioStore } from "@/stores/portfolio";
@@ -60,16 +70,45 @@ function onCustomTo(value: string | null): void {
   portfolio.setCustomRange(portfolio.customFrom, value);
 }
 
-/** Monthly report CSV (Snowball "Отчет" subset) — reporting currency. */
+// --- tabs: overview / dividends / report ----------------------------------------
+type PortfolioTab = "overview" | "dividends" | "report";
+const activeTab = ref<PortfolioTab>("overview");
+const tabOptions = computed<Array<{ value: PortfolioTab; label: string }>>(() => [
+  { value: "overview", label: t("portfolio.tabOverview") },
+  { value: "dividends", label: t("portfolio.tabDividends") },
+  { value: "report", label: t("portfolio.tabReport") },
+]);
+
+// --- monthly report table (Snowball "Отчет" parity) ------------------------------
+const reportGroup = ref<ReportGroup>("month");
+const reportPeriod = ref<ReportPeriod>("all");
+const reportGroupOptions = computed<Array<{ value: ReportGroup; label: string }>>(() => [
+  { value: "month", label: t("portfolio.groupMonth") },
+  { value: "quarter", label: t("portfolio.groupQuarter") },
+  { value: "year", label: t("portfolio.groupYear") },
+]);
+const reportPeriodOptions = computed<Array<{ value: ReportPeriod; label: string }>>(() => [
+  { value: "all", label: t("portfolio.periodAll") },
+  { value: "1y", label: t("portfolio.period1y") },
+  { value: "3y", label: t("portfolio.period3y") },
+  { value: "ytd", label: t("portfolio.periodYtd") },
+]);
+
+/** Base month rows — independent of the grouping/period controls. */
+const reportBaseRows = computed<ReportRow[]>(() =>
+  buildMonthlyReportRows(data.readData, portfolio.scopeBrokerIds, ui.displayCurrency, ui.asOf),
+);
+/** Filtered + grouped rows — exactly what the table and the CSV export show. */
+const reportRows = computed<ReportRow[]>(() =>
+  groupReportRows(filterReportRows(reportBaseRows.value, reportPeriod.value, ui.asOf), reportGroup.value),
+);
+
+/** CSV export mirrors the on-screen table (grouping + period applied). */
 const exportError = ref<string | null>(null);
 function exportReport(): void {
   exportError.value = null;
   try {
-    downloadFile(
-      monthlyReportFilename(),
-      buildMonthlyReportCsv(data.readData, portfolio.scopeBrokerIds, ui.displayCurrency, ui.asOf),
-      "text/csv",
-    );
+    downloadFile(reportFilename(reportGroup.value), reportRowsToCsv(reportRows.value), "text/csv");
   } catch (e) {
     exportError.value = e instanceof Error ? e.message : String(e);
   }
@@ -770,6 +809,13 @@ function weightText(pos: PositionOut): string | null {
         }}
       </p>
 
+      <!-- Section tabs (local state — no routing changes) -->
+      <div class="px-1">
+        <SegmentedControl v-model="activeTab" :options="tabOptions" />
+      </div>
+
+      <!-- ============ Обзор ============ -->
+      <template v-if="activeTab === 'overview'">
       <!-- Stat cards: value / profit / passive income % / yield -->
       <section class="grid grid-cols-2 gap-3">
         <div class="card p-3">
@@ -835,13 +881,7 @@ function weightText(pos: PositionOut): string | null {
             @update:model-value="portfolio.setHistoryRange($event)"
           />
         </div>
-        <FilterChip :active="false" @click="exportReport">
-          {{ t("portfolio.exportReport") }}
-        </FilterChip>
       </div>
-      <p v-if="exportError !== null" class="px-1 pt-1 text-xs text-red-600 dark:text-red-400">
-        {{ exportError }}
-      </p>
       <div
         v-if="portfolio.historyRange === 'custom'"
         class="flex items-center justify-center gap-2"
@@ -989,6 +1029,13 @@ function weightText(pos: PositionOut): string | null {
           </ul>
         </div>
       </section>
+      </template>
+
+      <!-- ============ Дивиденды ============ -->
+      <template v-if="activeTab === 'dividends'">
+      <p v-if="cal.dividendEvents.length === 0" class="px-1 text-xs text-gray-400">
+        {{ t("portfolio.dividendsEmpty") }}
+      </p>
 
       <!-- Dividends received per month (display currency, tax-mode aware) -->
       <section v-if="dividendByMonth.length > 0" class="card p-3">
@@ -1056,7 +1103,10 @@ function weightText(pos: PositionOut): string | null {
           <VChart :option="divHistoryChartOption" autoresize />
         </div>
       </section>
+      </template>
 
+      <!-- ============ Обзор (continued) ============ -->
+      <template v-if="activeTab === 'overview'">
       <!-- Summary details (equity, cash, P/L rows kept from the old hero card) -->
       <section class="card overflow-hidden">
         <dl class="divide-y divide-gray-100 px-4 text-sm dark:divide-gray-800">
@@ -1218,6 +1268,37 @@ function weightText(pos: PositionOut): string | null {
           </Button>
         </div>
       </section>
+      </template>
+
+      <!-- ============ Отчёт ============ -->
+      <template v-if="activeTab === 'report'">
+        <div class="flex items-center gap-2">
+          <div class="min-w-0 flex-1">
+            <SegmentedControl
+              :model-value="reportGroup"
+              :options="reportGroupOptions"
+              @update:model-value="reportGroup = $event"
+            />
+          </div>
+          <div class="min-w-0 flex-1">
+            <SegmentedControl
+              :model-value="reportPeriod"
+              :options="reportPeriodOptions"
+              @update:model-value="reportPeriod = $event"
+            />
+          </div>
+          <FilterChip :active="false" @click="exportReport">
+            {{ t("portfolio.exportReport") }}
+          </FilterChip>
+        </div>
+        <p v-if="exportError !== null" class="px-1 text-xs text-red-600 dark:text-red-400">
+          {{ exportError }}
+        </p>
+        <p v-if="reportRows.length === 0" class="px-1 text-xs text-gray-400">
+          {{ t("portfolio.reportEmpty") }}
+        </p>
+        <ReportTable v-else :rows="reportRows" :group="reportGroup" />
+      </template>
     </main>
 
     <!-- Quick-add: preselected operation type from the button pressed -->

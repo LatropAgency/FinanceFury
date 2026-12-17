@@ -32,7 +32,7 @@ No database server, no API server: all state is in the browser; Drive holds encr
 | `domain/ledger.ts`, `portfolio.ts`, `capital.ts` | Replay engine: positions, P&L, XIRR, capital totals |
 | `domain/finam.ts` | Finam CSV parsing, ticker aliases, SHA-256 dedup |
 | `domain/balancesCsv.ts` | `date;amount` balance CSV import/export |
-| `domain/reportCsv.ts` | Monthly report CSV export: per-month op aggregates + carried-forward month-end value |
+| `domain/reportCsv.ts` | Monthly report rows + CSV export: per-month op aggregates (incl. net dividends), carried-forward period values, month/quarter/year grouping + period filter; CSV mirrors the on-screen report table |
 | `drive/*` | Google Identity auth, Drive v3 API (resumable uploads) |
 | `crypto/snapshotCrypto.ts` | AES-GCM snapshot encryption, key fingerprint |
 | `sync/backup.ts`, `restore.ts`, `autoBackup.ts` | Snapshot build/restore, auto-backup toggle |
@@ -87,7 +87,7 @@ Stores: `accounts`, `instruments` (unique ticker), `operations`, `import_batches
 |---|---|
 | `router` | `/` capital · `/portfolio` · `/asset/:isin` · `/calendar` · `/goals` · `/operations` · `/settings` |
 | `stores` | Pinia: `data` (CRUD over Dexie), `capital`, `portfolio`, `operations`, `calendar`, `prices`, `ui` |
-| `pages` | Capital, Portfolio, Asset, Calendar, Goals, Operations, Settings |
+| `pages` | Capital, Portfolio (Обзор/Дивиденды/Отчёт tabs — local state), Asset, Calendar, Goals, Operations, Settings |
 | `quotes` | `engine.ts` (routing), `moex.ts`, `okx.ts`, `cbr.ts`, `dividends.ts`, `sectors.ts`, `proxy.ts` |
 | `i18n` | ru / en locale files — **every user-facing string** goes through `t()` |
 | `app/BootGate.vue` | Boot sequence: load all data → `autoRefreshOnBoot()` quotes |
