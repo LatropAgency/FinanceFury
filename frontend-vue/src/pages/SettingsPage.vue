@@ -50,6 +50,11 @@ const localeOptions = computed<Array<{ value: Locale; label: string }>>(() => [
   { value: "en", label: "English" },
 ]);
 
+const widthOptions = computed<Array<{ value: "fixed" | "full"; label: string }>>(() => [
+  { value: "fixed", label: t("settings.contentWidthFixed") },
+  { value: "full", label: t("settings.contentWidthFull") },
+]);
+
 // --- accounts ------------------------------------------------------------------
 const accountSheetOpen = ref(false);
 const accountEdit = ref<AccountRecord | null>(null);
@@ -738,6 +743,16 @@ function signOut(): void {
                 :model-value="ui.themeMode"
                 :options="themeOptions"
                 @update:model-value="ui.setThemeMode($event)"
+              />
+            </div>
+            <div class="settings-row settings-row-wrap">
+              <SettingIcon name="info" tone="indigo" />
+              <span class="settings-row-title flex-1">{{ t("settings.contentWidth") }}</span>
+              <SegmentedControl
+                class="shrink-0"
+                :model-value="ui.fullWidth ? 'full' : 'fixed'"
+                :options="widthOptions"
+                @update:model-value="ui.fullWidth = $event === 'full'"
               />
             </div>
             <div class="settings-row settings-row-wrap">

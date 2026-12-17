@@ -55,7 +55,10 @@ const showTabbar = computed(() => route.name !== "not-found");
           <!-- pb reserves the fixed tabbar strip (66px + home-indicator inset)
                so the last rows of every page clear it on mobile; the desktop
                sidebar layout has no bar. -->
-          <main class="min-w-0 flex-1 pb-[calc(4.25rem_+_var(--k-safe-area-bottom))] md:pb-0">
+          <main
+            class="min-w-0 flex-1 pb-[calc(4.25rem_+_var(--k-safe-area-bottom))] md:pb-0"
+            :class="{ 'full-width': ui.fullWidth }"
+          >
             <router-view v-slot="{ Component }">
               <Transition name="page" mode="out-in">
                 <component :is="Component" />

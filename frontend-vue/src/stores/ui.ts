@@ -67,6 +67,8 @@ export const useUiStore = defineStore("ui", () => {
   const displayCurrency = persistedRef<string>("ui.displayCurrency", "RUB");
   /** Privacy: replace every amount with a mask (format/money.ts reads it). */
   const hideAmounts = persistedRef<boolean>("ui.hideAmounts", false);
+  /** Desktop content width: false = centered 46rem column, true = full width. */
+  const fullWidth = persistedRef<boolean>("ui.fullWidth", false);
   const localeTag = computed(() => LOCALE_TAGS[locale.value]);
 
   function setAsOf(value: string): void {
@@ -94,6 +96,7 @@ export const useUiStore = defineStore("ui", () => {
     asOf,
     displayCurrency,
     hideAmounts,
+    fullWidth,
     localeTag,
     setAsOf,
     resetAsOf,
