@@ -26,6 +26,7 @@ import { useUiStore, type ThemeMode } from "@/stores/ui";
 import type { Locale } from "@/i18n";
 import { newId, nowIso } from "@/utils/time";
 import { todayIso } from "@/utils/dates";
+import { downloadFile } from "@/utils/download";
 import { inputClass, selectClass } from "@/utils/inputStyles";
 import BottomSheet from "@/components/BottomSheet.vue";
 import FilterChip from "@/components/FilterChip.vue";
@@ -48,15 +49,6 @@ const localeOptions = computed<Array<{ value: Locale; label: string }>>(() => [
   { value: "ru", label: "Русский" },
   { value: "en", label: "English" },
 ]);
-
-function downloadFile(name: string, content: string, mime = "text/plain"): void {
-  const url = URL.createObjectURL(new Blob([content], { type: mime }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.click();
-  URL.revokeObjectURL(url);
-}
 
 // --- accounts ------------------------------------------------------------------
 const accountSheetOpen = ref(false);

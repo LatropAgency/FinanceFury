@@ -206,6 +206,12 @@ export default {
     growth_flat: "Стабильно",
     growth_down: "Снижаются",
     divRating: "Рейтинг дивидендов: {rating} из {max}",
+    passiveMix: "Пассивный доход — структура",
+    forecastYield: "Прогноз дивидендной доходности",
+    byInvested: "По вложениям",
+    exportReport: "Отчёт CSV",
+    vsBenchAhead: "Опережает IMOEX на {amount} ({pct}%)",
+    vsBenchBehind: "Отстаёт от IMOEX на {amount} ({pct}%)",
   },
   asset: {
     position: "Позиция",

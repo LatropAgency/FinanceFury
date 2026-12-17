@@ -32,6 +32,7 @@ No database server, no API server: all state is in the browser; Drive holds encr
 | `domain/ledger.ts`, `portfolio.ts`, `capital.ts` | Replay engine: positions, P&L, XIRR, capital totals |
 | `domain/finam.ts` | Finam CSV parsing, ticker aliases, SHA-256 dedup |
 | `domain/balancesCsv.ts` | `date;amount` balance CSV import/export |
+| `domain/reportCsv.ts` | Monthly report CSV export: per-month op aggregates + carried-forward month-end value |
 | `drive/*` | Google Identity auth, Drive v3 API (resumable uploads) |
 | `crypto/snapshotCrypto.ts` | AES-GCM snapshot encryption, key fingerprint |
 | `sync/backup.ts`, `restore.ts`, `autoBackup.ts` | Snapshot build/restore, auto-backup toggle |

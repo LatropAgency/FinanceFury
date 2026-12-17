@@ -13,6 +13,8 @@ import "@/charts/echarts";
 import type { PositionOut } from "@core/domain/portfolio";
 import type { OperationType } from "@core/db/records";
 import { HISTORY_RANGE_OPTIONS, type HistoryRangePreset } from "@core/utils/dateRange";
+import { buildMonthlyReportCsv, monthlyReportFilename } from "@core/domain/reportCsv";
+import { downloadFile } from "@/utils/download";
 import { useCalendarStore } from "@/stores/calendar";
 import { usePortfolioStore } from "@/stores/portfolio";
 import { useDataStore } from "@/stores/data";
@@ -56,6 +58,21 @@ function onCustomFrom(value: string | null): void {
 }
 function onCustomTo(value: string | null): void {
   portfolio.setCustomRange(portfolio.customFrom, value);
+}
+
+/** Monthly report CSV (Snowball "Отчет" subset) — reporting currency. */
+const exportError = ref<string | null>(null);
+function exportReport(): void {
+  exportError.value = null;
+  try {
+    downloadFile(
+      monthlyReportFilename(),
+      buildMonthlyReportCsv(data.readData, portfolio.scopeBrokerIds, ui.displayCurrency, ui.asOf),
+      "text/csv",
+    );
+  } catch (e) {
+    exportError.value = e instanceof Error ? e.message : String(e);
+  }
 }
 
 /** Portfolio value vs IMOEX, both indexed to 100 at the range start. */
@@ -266,6 +283,98 @@ const forecastChartOption = computed(() => ({
   ],
 }));
 
+// --- passive-income mix + forecast yield (Snowball divs parity) -----------------
+
+/** Forecast share per asset: top 8 + an "other" slice for the donut. */
+const forecastDonutItems = computed(() => {
+  const items = portfolio.forecast.items;
+  const slices = items.slice(0, 8).map((i) => ({ name: i.ticker, value: Number(i.forecast) }));
+  const rest = items.slice(8).reduce((sum, i) => sum + Number(i.forecast), 0);
+  if (rest > 0) slices.push({ name: t("portfolio.otherType"), value: rest });
+  return slices;
+});
+
+const forecastDonutOption = computed(() => ({
+  tooltip: {
+    trigger: "item",
+    valueFormatter: (v: number) => formatMoney(String(v), ui.displayCurrency, ui.localeTag),
+  },
+  legend: {
+    bottom: 0,
+    type: "scroll",
+    icon: "circle",
+    itemWidth: 8,
+    itemHeight: 8,
+    textStyle: { fontSize: 11, color: axisColor.value },
+  },
+  series: [
+    {
+      type: "pie",
+      radius: ["48%", "70%"],
+      center: ["50%", "42%"],
+      color: PIE_COLORS,
+      itemStyle: { borderRadius: 6, padAngle: 1 },
+      label: { show: false },
+      emphasis: { scale: true, scaleSize: 4 },
+      data: forecastDonutItems.value,
+    },
+  ],
+}));
+
+/** Forecast yield per asset: forecast ÷ market value × 100 (top 8 by forecast). */
+const forecastYieldItems = computed(() => {
+  const mvByTicker = new Map<string, number>();
+  for (const p of portfolio.positions) {
+    if (p.market_value === null) continue;
+    const key = p.ticker.toUpperCase();
+    mvByTicker.set(key, (mvByTicker.get(key) ?? 0) + Number(moneyDecimal(p.market_value)));
+  }
+  const out: Array<{ name: string; value: number }> = [];
+  for (const i of portfolio.forecast.items.slice(0, 8)) {
+    const mv = mvByTicker.get(i.ticker.toUpperCase()) ?? 0;
+    if (mv <= 0) continue;
+    out.push({ name: i.ticker, value: Number(moneyDecimal(i.forecast).div(mv).mul(100)) });
+  }
+  return out;
+});
+
+const forecastYieldChartOption = computed(() => ({
+  grid: { left: 4, right: 12, top: 8, bottom: 4, containLabel: true },
+  tooltip: {
+    trigger: "axis",
+    valueFormatter: (v: number) => `${formatAmount(v.toFixed(2), ui.localeTag)}%`,
+  },
+  xAxis: {
+    type: "category",
+    data: forecastYieldItems.value.map((i) => i.name),
+    axisLine: { show: false },
+    axisTick: { show: false },
+    axisLabel: {
+      fontSize: 10,
+      color: axisColor.value,
+      hideOverlap: true,
+      formatter: (v: string) => (v.length > 7 ? `${v.slice(0, 6)}…` : v),
+    },
+  },
+  yAxis: {
+    type: "value",
+    axisLabel: {
+      fontSize: 10,
+      color: axisColor.value,
+      formatter: (v: number) => `${formatAmount(v.toFixed(0), ui.localeTag)}%`,
+    },
+    splitLine: { lineStyle: { color: gridColor.value } },
+  },
+  series: [
+    {
+      type: "bar",
+      data: forecastYieldItems.value.map((i) => i.value),
+      itemStyle: { color: "#30d158", borderRadius: [3, 3, 0, 0] },
+      barMaxWidth: 24,
+    },
+  ],
+}));
+
 // --- risk metrics vs IMOEX (phase 5) -------------------------------------------
 // All fields null until the range has ≥ 2 points (vol/Sharpe need ≥ 3).
 const hasRiskMetrics = computed(() => {
@@ -340,41 +449,35 @@ const divHistoryChartOption = computed(() => ({
 // Each mode is offered only when it adds information (>= 2 slices).
 type AllocMode = "ticker" | "account" | "type" | "sector" | "country" | "currency";
 const allocMode = ref<AllocMode>("ticker");
+/** Pie basis: market value (default) or invested amount (position cost). */
+const allocByCost = ref(false);
+
+/** Position value under the current basis (0 when unavailable). */
+function allocBasisValue(p: PositionOut): number {
+  if (allocByCost.value) return Number(moneyDecimal(p.cost));
+  if (p.market_value === null) return 0;
+  return Number(moneyDecimal(p.market_value));
+}
 
 const allocTickerItems = computed(() =>
   portfolio.positions
-    .filter((p) => p.market_value !== null && moneyDecimal(p.market_value).gt(0))
-    .map((p) => ({ name: p.ticker, value: Number(p.market_value) }))
+    .map((p) => ({ name: p.ticker, value: allocBasisValue(p) }))
+    .filter((i) => i.value > 0)
     .sort((a, b) => b.value - a.value),
 );
 
 const allocAccountItems = computed(() =>
   portfolio.perBroker
-    .filter((b) => moneyDecimal(b.equity).gt(0))
     .map((b) => ({
       name: data.accountById.get(b.account_id)?.name ?? b.currency,
-      value: Number(b.equity),
+      value: Number(moneyDecimal(allocByCost.value ? b.remaining_cost : b.equity)),
     }))
+    .filter((i) => i.value > 0)
     .sort((a, b) => b.value - a.value),
 );
 
-const allocTypeItems = computed(() => {
-  const groups = new Map<string, number>();
-  for (const p of portfolio.positions) {
-    if (p.market_value === null) continue;
-    const mv = moneyDecimal(p.market_value);
-    if (!mv.gt(0)) continue;
-    const key = (p.type_name ?? "").trim() || t("portfolio.otherType");
-    groups.set(key, (groups.get(key) ?? 0) + Number(mv));
-  }
-  return [...groups.entries()]
-    .map(([name, value]) => ({ name, value }))
-    .sort((a, b) => b.value - a.value);
-});
-
-/** Positive-market-value positions, shared by the dimension pies (P5). */
-const valuedPositions = computed(() =>
-  portfolio.positions.filter((p) => p.market_value !== null && moneyDecimal(p.market_value).gt(0)),
+const allocTypeItems = computed(() =>
+  groupSlices((p) => p.type_name ?? "", t("portfolio.otherType")),
 );
 
 /** Sector label for a position: record sector → ISS-resolved code → "" (other). */
@@ -391,9 +494,11 @@ function groupSlices(
   fallback: string,
 ): Array<{ name: string; value: number }> {
   const groups = new Map<string, number>();
-  for (const p of valuedPositions.value) {
+  for (const p of portfolio.positions) {
+    const value = allocBasisValue(p);
+    if (!(value > 0)) continue;
     const key = keyOf(p).trim() || fallback;
-    groups.set(key, (groups.get(key) ?? 0) + Number(moneyDecimal(p.market_value!)));
+    groups.set(key, (groups.get(key) ?? 0) + value);
   }
   return [...groups.entries()]
     .map(([name, value]) => ({ name, value }))
@@ -722,11 +827,21 @@ function weightText(pos: PositionOut): string | null {
       </p>
 
       <!-- Range segments + custom range pickers (mirrors Capital page) -->
-      <SegmentedControl
-        :model-value="portfolio.historyRange"
-        :options="rangeOptions"
-        @update:model-value="portfolio.setHistoryRange($event)"
-      />
+      <div class="flex items-center gap-2">
+        <div class="min-w-0 flex-1">
+          <SegmentedControl
+            :model-value="portfolio.historyRange"
+            :options="rangeOptions"
+            @update:model-value="portfolio.setHistoryRange($event)"
+          />
+        </div>
+        <FilterChip :active="false" @click="exportReport">
+          {{ t("portfolio.exportReport") }}
+        </FilterChip>
+      </div>
+      <p v-if="exportError !== null" class="px-1 pt-1 text-xs text-red-600 dark:text-red-400">
+        {{ exportError }}
+      </p>
       <div
         v-if="portfolio.historyRange === 'custom'"
         class="flex items-center justify-center gap-2"
@@ -765,6 +880,20 @@ function weightText(pos: PositionOut): string | null {
         <div class="h-44 w-full">
           <VChart :option="valueChartOption" autoresize />
         </div>
+        <p
+          v-if="portfolio.benchmarkGap !== null"
+          class="px-1 pt-1.5 text-xs font-medium"
+          :class="portfolio.benchmarkGap.ahead
+            ? 'text-green-600 dark:text-green-400'
+            : 'text-red-600 dark:text-red-400'"
+        >
+          {{
+            t(portfolio.benchmarkGap.ahead ? "portfolio.vsBenchAhead" : "portfolio.vsBenchBehind", {
+              amount: formatMoney(portfolio.benchmarkGap.amount, ui.displayCurrency, ui.localeTag),
+              pct: formatAmount(Number(portfolio.benchmarkGap.pct).toFixed(2), ui.localeTag),
+            })
+          }}
+        </p>
         <p
           v-if="portfolio.benchmarkError !== null"
           class="px-1 pt-1.5 text-xs text-amber-600 dark:text-amber-400"
@@ -882,6 +1011,22 @@ function weightText(pos: PositionOut): string | null {
         </div>
       </section>
 
+      <!-- Passive-income mix: forecast share per asset (Snowball divs parity) -->
+      <section v-if="forecastDonutItems.length > 0" class="card p-3">
+        <div class="label px-1 pb-1.5">{{ t("portfolio.passiveMix") }}</div>
+        <div class="h-44 w-full">
+          <VChart :option="forecastDonutOption" autoresize />
+        </div>
+      </section>
+
+      <!-- Forecast dividend yield per asset -->
+      <section v-if="forecastYieldItems.length > 0" class="card p-3">
+        <div class="label px-1 pb-1.5">{{ t("portfolio.forecastYield") }}</div>
+        <div class="h-40 w-full">
+          <VChart :option="forecastYieldChartOption" autoresize />
+        </div>
+      </section>
+
       <!-- Dividend reliability + growth by year (phase 5) -->
       <section v-if="divHistory.years.length > 0" class="card p-3">
         <div class="flex items-center justify-between gap-2 px-1 pb-1.5">
@@ -951,9 +1096,14 @@ function weightText(pos: PositionOut): string | null {
         </dl>
       </section>
 
-      <!-- Allocation pie with grouping modes -->
+      <!-- Allocation pie with grouping modes + invested-amount basis toggle -->
       <section v-if="hasPie" class="card p-3">
-        <div class="label px-1 pb-1.5">{{ t("portfolio.allocation") }}</div>
+        <div class="flex items-center justify-between gap-2 px-1 pb-1.5">
+          <span class="label">{{ t("portfolio.allocation") }}</span>
+          <FilterChip :active="allocByCost" @click="allocByCost = !allocByCost">
+            {{ t("portfolio.byInvested") }}
+          </FilterChip>
+        </div>
         <div v-if="availableModes.length > 1" class="px-1 pb-2">
           <SegmentedControl
             :model-value="effectiveAllocMode"

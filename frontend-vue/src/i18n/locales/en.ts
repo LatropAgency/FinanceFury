@@ -205,6 +205,12 @@ export default {
     growth_flat: "Stable",
     growth_down: "Declining",
     divRating: "Dividend rating: {rating} of {max}",
+    passiveMix: "Passive income mix",
+    forecastYield: "Forecast div. yield",
+    byInvested: "By invested amount",
+    exportReport: "Report CSV",
+    vsBenchAhead: "Beats IMOEX by {amount} ({pct}%)",
+    vsBenchBehind: "Trails IMOEX by {amount} ({pct}%)",
   },
   asset: {
     position: "Position",
