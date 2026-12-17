@@ -312,9 +312,9 @@ function incomeLabel(key: string): string {
 
       <!-- ---------------- LEDGER ---------------- -->
       <template v-if="segment === 'ledger'">
-        <!-- Account chips + import -->
-        <div class="flex items-center gap-2">
-          <div class="flex flex-1 gap-2 overflow-x-auto px-1 py-1">
+        <!-- Account chips + import (chips stack above the buttons on narrow screens) -->
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="flex w-full gap-2 overflow-x-auto px-1 py-1 sm:w-auto sm:flex-1">
             <FilterChip
               :active="ops.effectiveAccountFilter === null"
               @click="ops.setAccount(null)"
@@ -330,18 +330,34 @@ function incomeLabel(key: string): string {
               {{ acc.name }}
             </FilterChip>
           </div>
-          <div class="flex shrink-0 gap-2">
+          <div class="ml-auto flex shrink-0 gap-2 sm:ml-0">
+            <!-- v-if/v-else instead of :filled="!selectMode": a false `filled`
+                 prop still lands in the DOM as filled="false", which the
+                 gradient CSS matches -> invisible blue-on-blue label.
+                 `inline` keeps buttons content-width instead of konsta's w-full. -->
             <Button
+              v-if="!selectMode"
               small
+              inline
+              filled
               rounded
-              :filled="!selectMode"
-              :outline="selectMode"
-              :aria-pressed="selectMode"
-              @click="selectMode ? exitSelectMode() : enterSelectMode()"
+              aria-pressed="false"
+              @click="enterSelectMode()"
             >
-              {{ selectMode ? t("ops.cancelSelection") : t("ops.selectOperations") }}
+              {{ t("ops.selectOperations") }}
             </Button>
-            <Button small filled rounded @click="openImporter">
+            <Button
+              v-else
+              small
+              inline
+              outline
+              rounded
+              aria-pressed="true"
+              @click="exitSelectMode()"
+            >
+              {{ t("ops.cancelSelection") }}
+            </Button>
+            <Button small inline filled rounded @click="openImporter">
               {{ t("ops.importFinam") }}
             </Button>
           </div>
@@ -409,7 +425,7 @@ function incomeLabel(key: string): string {
                     {{ t(`types.${row.op.type}`, row.op.type) }}
                     <span v-if="row.ticker" class="font-medium"> · {{ row.ticker }}</span>
                   </div>
-                  <div class="truncate text-xs text-gray-500 dark:text-gray-400">
+                  <div class="line-clamp-2 text-xs text-gray-500 dark:text-gray-400">
                     {{ formatSmartDate(row.op.op_date, ui.localeTag, smartLabels) }} ·
                     {{ row.accountName }}
                     <span v-if="row.op.comment"> · {{ row.op.comment }}</span>
