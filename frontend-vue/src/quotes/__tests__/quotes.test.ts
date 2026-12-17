@@ -324,9 +324,10 @@ describe("routeTickers", () => {
   });
 
   it("counts `_TOM` currency tickers as a separate MOEX chunk group", () => {
-    // 50 stocks + 1 currency ticker → 1 + 1 chunk groups; no OKX → total 2
+    // 49 stocks + 1 currency ticker: split → 1 + 1 chunks; a lumped count
+    // would give ceil(50/50) = 1 — so this pins the split, not just the total.
     const targets = [
-      ...Array.from({ length: 50 }, (_, i) => ({ ticker: `T${i}`, instrumentId: `i${i}` })),
+      ...Array.from({ length: 49 }, (_, i) => ({ ticker: `T${i}`, instrumentId: `i${i}` })),
       { ticker: "GLDRUB_TOM", instrumentId: "g1" },
     ];
     expect(refreshUnitCount(targets)).toBe(2);

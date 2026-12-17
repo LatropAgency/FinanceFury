@@ -56,14 +56,22 @@ export function isCurrencyTicker(ticker: string): boolean {
   return ticker.toUpperCase().endsWith("_TOM");
 }
 
+/**
+ * Single source of truth for the MOEX board split: `runQuoteRefresh` and
+ * `refreshUnitCount` must derive identical chunk groups, so both call this.
+ */
+export function splitMoexGroups(moex: readonly string[]): { stock: string[]; currency: string[] } {
+  return {
+    stock: moex.filter((t) => !isCurrencyTicker(t)),
+    currency: moex.filter(isCurrencyTicker),
+  };
+}
+
 /** Total progress units: MOEX stock chunks + currency chunks + OKX instruments. */
 export function refreshUnitCount(targets: readonly QuoteTarget[]): number {
   const { moex, okx } = routeTickers(targets.map((t) => t.ticker));
-  const stock = moex.filter((t) => !isCurrencyTicker(t));
-  const currency = moex.length - stock.length;
-  return (
-    moexChunkCount(stock.length) + moexChunkCount(currency) + okx.length
-  );
+  const { stock, currency } = splitMoexGroups(moex);
+  return moexChunkCount(stock.length) + moexChunkCount(currency.length) + okx.length;
 }
 
 export async function runQuoteRefresh(
@@ -75,8 +83,7 @@ export async function runQuoteRefresh(
   const byTicker = new Map<string, { price: string; source: PriceSource; change?: number }>();
 
   const { moex, okx } = routeTickers(targets.map((t) => t.ticker));
-  const stock = moex.filter((t) => !isCurrencyTicker(t));
-  const currency = moex.filter(isCurrencyTicker);
+  const { stock, currency } = splitMoexGroups(moex);
   const total = moexChunkCount(stock.length) + moexChunkCount(currency.length) + okx.length;
   let done = 0;
   onProgress(0, total);
