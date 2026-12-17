@@ -235,6 +235,29 @@ async function refreshSnapshots(): Promise<void> {
   }
 }
 
+// --- backup size statistics ---------------------------------------------------
+/** Total copies + combined stored size for the history summary line. */
+const snapshotStats = computed(() => {
+  const list = snapshots.value ?? [];
+  return { count: list.length, bytes: list.reduce((sum, m) => sum + (m.size ?? 0), 0) };
+});
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return `0 ${t("settings.unitBytes")}`;
+  const units = [
+    t("settings.unitBytes"),
+    t("settings.unitKb"),
+    t("settings.unitMb"),
+    t("settings.unitGb"),
+  ];
+  const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+  const value = bytes / 1024 ** i;
+  const num = new Intl.NumberFormat(ui.localeTag, { maximumFractionDigits: 1 }).format(
+    i === 0 ? bytes : value,
+  );
+  return `${num} ${units[i]}`;
+}
+
 async function restoreSnapshot(meta: SnapshotMeta): Promise<void> {
   if (!window.confirm(t("settings.restoreConfirm", { name: meta.name }))) return;
   busy.value = true;
@@ -555,6 +578,12 @@ function signOut(): void {
                 <path d="M9 6l6 6-6 6" />
               </svg>
             </button>
+            <div
+              v-if="historyOpen && snapshots && snapshots.length > 0"
+              class="border-t border-gray-100 px-4 py-2 text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400"
+            >
+              {{ t("settings.snapshotsSummary", { count: snapshotStats.count, size: formatBytes(snapshotStats.bytes) }) }}
+            </div>
             <ul v-if="historyOpen && snapshots && snapshots.length > 0">
               <li
                 v-for="meta in snapshots"
@@ -564,7 +593,7 @@ function signOut(): void {
                 <div class="min-w-0">
                   <div class="truncate text-sm font-medium text-gray-900 dark:text-gray-100">{{ meta.name }}</div>
                   <div class="text-xs text-gray-500 dark:text-gray-400">
-                    {{ meta.createdAt.slice(0, 10) }} · {{ meta.counts.operations ?? 0 }} ops
+                    {{ formatBytes(meta.size ?? 0) }} · {{ meta.createdAt.slice(0, 10) }} · {{ meta.counts.operations ?? 0 }} ops
                   </div>
                 </div>
                 <div class="flex shrink-0 gap-1.5">

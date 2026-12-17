@@ -16,6 +16,11 @@ export interface SnapshotMeta {
   fileId: string;
   name: string;
   modifiedTime: string;
+  /**
+   * File size in bytes; 0/absent when Drive omits it (in-flight upload, old
+   * files). Optional so React-mirror mocks of this type stay valid.
+   */
+  size?: number;
   /** Non-sensitive metadata (plaintext appProperties). */
   schemaVersion: number;
   createdAt: string;
@@ -29,6 +34,8 @@ export interface DriveFile {
   id: string;
   name: string;
   modifiedTime: string;
+  /** Drive returns int64 fields as strings. */
+  size?: string;
   appProperties?: Record<string, string>;
 }
 
@@ -54,7 +61,7 @@ export async function listSnapshots(): Promise<SnapshotMeta[]> {
   const params = new URLSearchParams({
     q: `trashed=false and name contains '${SNAPSHOT_PREFIX}' and name contains '${SNAPSHOT_EXT}'`,
     orderBy: "modifiedTime desc",
-    fields: "files(id,name,modifiedTime,appProperties)",
+    fields: "files(id,name,size,modifiedTime,appProperties)",
     pageSize: "50",
     spaces: "appDataFolder",
   });
@@ -77,6 +84,7 @@ function fileToMeta(file: DriveFile): SnapshotMeta | null {
     fileId: file.id,
     name: file.name,
     modifiedTime: file.modifiedTime,
+    size: Number(file.size ?? 0),
     schemaVersion: Number(p.schemaVersion ?? 0),
     createdAt: p.snapshotAt,
     keyFingerprint: p.keyFingerprint,
@@ -89,7 +97,8 @@ function fileToMeta(file: DriveFile): SnapshotMeta | null {
 export interface UploadInput {
   name: string;
   ciphertext: string; // base64 blob JSON {ivB64,tagB64,ciphertextB64}
-  meta: Omit<SnapshotMeta, "fileId" | "name" | "modifiedTime">;
+  /** `size` is excluded — Drive reports the stored size on the upload response. */
+  meta: Omit<SnapshotMeta, "fileId" | "name" | "modifiedTime" | "size">;
 }
 
 /**
@@ -130,7 +139,13 @@ export async function uploadSnapshot(input: UploadInput): Promise<SnapshotMeta> 
   });
   if (!putRes.ok) throw new Error(`Drive resumable upload failed: ${putRes.status}`);
   const file = (await putRes.json()) as DriveFile;
-  return { ...input.meta, fileId: file.id, name: file.name, modifiedTime: file.modifiedTime };
+  return {
+    ...input.meta,
+    fileId: file.id,
+    name: file.name,
+    modifiedTime: file.modifiedTime,
+    size: Number(file.size ?? 0),
+  };
 }
 
 /** Download + parse the encrypted blob of one snapshot. */
