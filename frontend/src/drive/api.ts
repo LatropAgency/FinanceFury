@@ -7,6 +7,8 @@
 import { getAccessToken } from "./auth";
 
 const DRIVE_API = "https://www.googleapis.com/drive/v3";
+/** Uploads live on a different host; the metadata host 404s on uploadType. */
+const DRIVE_UPLOAD_API = "https://www.googleapis.com/upload/drive/v3";
 const SNAPSHOT_PREFIX = "capital-";
 const SNAPSHOT_EXT = ".enc";
 
@@ -32,7 +34,8 @@ export interface DriveFile {
 
 async function driveFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const token = await getAccessToken();
-  const res = await fetch(`${DRIVE_API}${path}`, {
+  const url = path.startsWith("http") ? path : `${DRIVE_API}${path}`;
+  const res = await fetch(url, {
     ...init,
     headers: { Authorization: `Bearer ${token}`, ...(init.headers ?? {}) },
   });
@@ -90,10 +93,10 @@ export interface UploadInput {
 }
 
 /**
- * Upload a snapshot via resumable upload (init + one POST). A multipart fast
- * path was tried and dropped: the metadata host (www.googleapis.com/drive/v3)
- * does not frame multipart bodies — it JSON-parses the raw payload and 400s on
- * the boundary line. Resumable works on any host and any size; snapshots are small.
+ * Upload a snapshot via resumable upload (init + one POST). The init must go
+ * to the upload host (upload/drive/v3) — the metadata host (drive/v3) has no
+ * uploadType route and 404s. Multipart was tried and dropped: the metadata
+ * host JSON-parses the raw payload and 400s on the boundary line.
  */
 export async function uploadSnapshot(input: UploadInput): Promise<SnapshotMeta> {
   const appProperties: Record<string, string> = {
@@ -107,7 +110,7 @@ export async function uploadSnapshot(input: UploadInput): Promise<SnapshotMeta> 
 
   const metadata = { name: input.name, parents: ["appDataFolder"], appProperties };
 
-  const initRes = await driveFetch("/files?uploadType=resumable", {
+  const initRes = await driveFetch(`${DRIVE_UPLOAD_API}/files?uploadType=resumable`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(metadata),
