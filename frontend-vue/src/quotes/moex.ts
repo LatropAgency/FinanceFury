@@ -20,6 +20,16 @@ import { hasQuoteProxy, proxyUrl } from "./proxy";
 
 const BASE = "https://iss.moex.com/iss";
 const TIMEOUT_MS = 10_000;
+/**
+ * MOEX edges intermittently stall connections mid-response (observed live:
+ * 8s+ hangs on otherwise-valid requests while identical retries complete in
+ * <1s, sometimes twice in a row). Two retries absorb the stalls; the app must
+ * never depend on the user re-pressing the refresh button to get today's
+ * prices. Refresh runs in the background with cached rows as the fallback, so
+ * the extra worst-case latency (~30s) is invisible.
+ */
+export const MAX_ATTEMPTS = 3;
+const RETRY_DELAY_MS = 750;
 /** Tickers per request — keeps URL length and response size bounded. */
 export const MOEX_CHUNK_SIZE = 50;
 
@@ -97,9 +107,18 @@ export function moexChunkCount(tickerCount: number): number {
   return Math.ceil(tickerCount / MOEX_CHUNK_SIZE);
 }
 
+export interface MoexFetchOptions {
+  /** Per-attempt timeout; defaults to TIMEOUT_MS. Tests inject 0-delay. */
+  retryDelayMs?: number;
+}
+
+const delay = (ms: number): Promise<void> =>
+  ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
+
 /** Fetch quotes for a chunk of tickers. Never throws — failures land in `errors`. */
 export async function fetchMoexChunk(
   tickers: readonly string[],
+  opts: MoexFetchOptions = {},
 ): Promise<{ quotes: MoexQuote[]; error: string | null }> {
   const path =
     `/engines/stock/markets/shares/boards/TQBR/securities.json` +
@@ -108,13 +127,22 @@ export async function fetchMoexChunk(
   // Proxy first when configured: direct attempts fail TLS on untrusted
   // devices, so there is nothing to gain from trying them first.
   const url = hasQuoteProxy() ? proxyUrl("moex", path) : `${BASE}${path}`;
-  try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return { quotes: parseMoexMarketdata((await res.json()) as MarketdataJson), error: null };
-  } catch (err) {
-    return { quotes: [], error: `MOEX ${tickers.join(",")}: ${errMessage(err)}` };
+  let lastError = "";
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+      if (res.ok) {
+        return { quotes: parseMoexMarketdata((await res.json()) as MarketdataJson), error: null };
+      }
+      lastError = `HTTP ${res.status}`;
+      // 4xx responses are deterministic — retrying cannot recover them.
+      if (res.status >= 400 && res.status < 500) break;
+    } catch (err) {
+      lastError = errMessage(err);
+    }
+    if (attempt < MAX_ATTEMPTS) await delay(opts.retryDelayMs ?? RETRY_DELAY_MS);
   }
+  return { quotes: [], error: `MOEX ${tickers.join(",")}: ${lastError}` };
 }
 
 export function errMessage(err: unknown): string {

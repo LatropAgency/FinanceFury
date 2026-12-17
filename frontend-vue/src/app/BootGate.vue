@@ -34,6 +34,7 @@ import { isAutoBackupEnabled, setAutoBackupEnabled, stopAutoBackup } from "@core
 import { KeyMismatchError, restoreLatest } from "@core/sync/restore";
 import { importKey } from "@core/crypto/snapshotCrypto";
 import { useDataStore } from "@/stores/data";
+import { usePricesStore } from "@/stores/prices";
 
 const SETUP_META_KEY = "setupComplete";
 
@@ -60,6 +61,7 @@ let stopVisibility: (() => void) | null = null;
 let dataLoaded = false;
 
 const data = useDataStore();
+const prices = usePricesStore();
 
 const isNetworkError = (err: unknown): boolean =>
   !(err instanceof ReauthRequiredError) && !(err instanceof KeyMismatchError);
@@ -188,16 +190,24 @@ watch(phase, (p) => {
     // the in-memory ReadData exactly once, after any restore has finished.
     if (!dataLoaded) {
       dataLoaded = true;
-      data.loadAll().catch((err) => {
-        // A failed initial load must not pass silently as empty data.
-        dataLoaded = false;
-        phase.value = {
-          kind: "blocked",
-          message: t("boot.loadFailed", {
-            message: err instanceof Error ? err.message : String(err),
-          }),
-        };
-      });
+      data
+        .loadAll()
+        .then(() => {
+          // Quotes must never depend on a manual press: refresh silently
+          // after the store is loaded (throttled; failures keep cached rows).
+          // Defensive catch — a quote failure must never surface as loadFailed.
+          prices.autoRefreshOnBoot().catch(() => {});
+        })
+        .catch((err) => {
+          // A failed initial load must not pass silently as empty data.
+          dataLoaded = false;
+          phase.value = {
+            kind: "blocked",
+            message: t("boot.loadFailed", {
+              message: err instanceof Error ? err.message : String(err),
+            }),
+          };
+        });
     }
     if (DEV_SKIP_DRIVE) return; // no Drive sync in dev-skip mode
     void isAutoBackupEnabled().then(setAutoBackupEnabled);

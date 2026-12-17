@@ -11,6 +11,7 @@ import { computed, ref } from "vue";
 import { getRate, getLatestRate } from "@core/domain/fx";
 import { pyStr, type PyDecimal } from "@core/domain/decimal";
 import { priceAsOf } from "@core/domain/readData";
+import { getMeta, setMeta } from "@core/db/schema";
 import type { FxRateRecord, PriceRecord } from "@core/db/records";
 import { newId, nowIso } from "@/utils/time";
 import { todayIso } from "@/utils/dates";
@@ -145,11 +146,24 @@ export const usePricesStore = defineStore("prices", () => {
   /** Last refresh outcome: rows written + per-chunk/ticker errors. */
   const quoteResult = ref<{ fetched: number; errors: string[] } | null>(null);
 
-  /** Instruments referenced by any operation — the valued set a refresh targets. */
+  /**
+   * The valued set a refresh targets: instruments referenced by any operation,
+   * plus the `${COIN}-USDT` instruments backing crypto accounts — those are
+   * valued from their balance alone (capital.ts `cryptoToUsdt`), so they must
+   * be priced even when no operation references them yet.
+   */
   const quoteTargets = computed<QuoteTarget[]>(() => {
     const ids = new Set<string>();
     for (const op of data.operations) {
       if (op.instrument_id) ids.add(op.instrument_id);
+    }
+    for (const acc of data.accounts) {
+      if (acc.kind !== "crypto") continue;
+      const coin = acc.currency.toUpperCase();
+      if (coin === "USDT") continue; // stablecoin needs no quote
+      const pair = `${coin}-USDT`;
+      const inst = data.instruments.find((i) => i.ticker.toUpperCase() === pair);
+      if (inst) ids.add(inst.id);
     }
     const out: QuoteTarget[] = [];
     for (const inst of data.instruments) {
@@ -192,6 +206,51 @@ export const usePricesStore = defineStore("prices", () => {
     } finally {
       quoteProgress.value = null;
       quoteStatus.value = "done";
+    }
+  }
+
+  // --- boot auto-refresh -------------------------------------------------------
+  /** Meta key: ISO timestamp of the last *successful* boot auto-refresh. */
+  const AUTO_REFRESH_META_KEY = "lastQuoteAutoRefreshAt";
+  /**
+   * Skip a boot refresh when a successful one landed within this window —
+   * rapid reloads must not hammer the quote endpoints, but a stale-price
+   * session older than the window always re-fetches.
+   */
+  const AUTO_REFRESH_MIN_INTERVAL_MS = 15 * 60_000;
+
+  /**
+   * Boot-time quote refresh. The app must never depend on the user pressing
+   * «Обновить цены»: prices refresh silently once the store is loaded.
+   * Never throws — failures land in quoteResult.errors and cached rows stay
+   * untouched, so pages keep showing the last known prices.
+   */
+  async function autoRefreshOnBoot(): Promise<void> {
+    if (quoteStatus.value === "running") return;
+    try {
+      const last = await getMeta(AUTO_REFRESH_META_KEY);
+      if (last !== undefined) {
+        // Only skip on a plausible non-negative age inside the window: a
+        // clock-skewed future timestamp (or an unparseable value — NaN age)
+        // must not suppress the refresh forever.
+        const age = Date.now() - Date.parse(last);
+        if (Number.isFinite(age) && age >= 0 && age < AUTO_REFRESH_MIN_INTERVAL_MS) return;
+      }
+    } catch {
+      // Throttle unreadable — refresh anyway; a duplicate fetch is idempotent
+      // (deterministic row ids, same-day overwrite).
+    }
+    await refreshQuotes();
+    // Stamp only on a refresh that actually wrote quotes: an offline/stalled
+    // boot must not burn the window — the next launch retries for free. With
+    // an empty target set there is nothing to fetch, and refreshQuotes([]) is
+    // a network no-op on every boot.
+    if ((quoteResult.value?.fetched ?? 0) > 0) {
+      try {
+        await setMeta(AUTO_REFRESH_META_KEY, nowIso());
+      } catch {
+        // Bookkeeping failed → next boot re-fetches. Harmless.
+      }
     }
   }
 
@@ -251,6 +310,7 @@ export const usePricesStore = defineStore("prices", () => {
     quoteResult,
     quoteTargets,
     refreshQuotes,
+    autoRefreshOnBoot,
     cbrStatus,
     cbrResult,
     syncCbrRates,

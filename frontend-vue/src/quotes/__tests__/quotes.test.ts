@@ -1,8 +1,8 @@
 /**
- * P5 quote module tests — pure parsers and routing only (no network).
+ * P5 quote module tests — pure parsers, routing, and fetch retry policy (no network).
  */
-import { describe, expect, it } from "vitest";
-import { parseMoexMarketdata, parseImoexHistory } from "../moex";
+import { afterEach, describe, expect, it } from "vitest";
+import { fetchMoexChunk, MAX_ATTEMPTS, parseMoexMarketdata, parseImoexHistory } from "../moex";
 import { parseOkxTicker } from "../okx";
 import { parseCbrDaily, parseCbrDailyJson } from "../cbr";
 import { routeTickers, refreshUnitCount } from "../engine";
@@ -321,5 +321,63 @@ describe("routeTickers", () => {
       { ticker: "ETH-USDT", instrumentId: "c2" },
     ];
     expect(refreshUnitCount(targets)).toBe(4);
+  });
+});
+
+describe("fetchMoexChunk retry policy", () => {
+  const originalFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  const jsonResponse = (body: unknown): Response =>
+    ({ ok: true, status: 200, json: async () => body }) as unknown as Response;
+
+  it("retries once when the first attempt stalls, then succeeds", async () => {
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls += 1;
+      if (calls === 1) throw new DOMException("The operation was aborted.", "TimeoutError");
+      return jsonResponse({ marketdata: { columns: ["SECID", "LAST"], data: [["SIBN", 503.1]] } });
+    }) as typeof fetch;
+    const out = await fetchMoexChunk(["SIBN"], { retryDelayMs: 0 });
+    expect(calls).toBe(2);
+    expect(out.quotes).toEqual([{ ticker: "SIBN", price: "503.1" }]);
+    expect(out.error).toBeNull();
+  });
+
+  it("does not retry on 4xx responses", async () => {
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls += 1;
+      return { ok: false, status: 404, json: async () => ({}) } as unknown as Response;
+    }) as typeof fetch;
+    const out = await fetchMoexChunk(["SIBN"], { retryDelayMs: 0 });
+    expect(calls).toBe(1);
+    expect(out.quotes).toEqual([]);
+    expect(out.error).toMatch(/HTTP 404/);
+  });
+
+  it("retries on 5xx and reports the error after exhausting attempts", async () => {
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls += 1;
+      return { ok: false, status: 503, json: async () => ({}) } as unknown as Response;
+    }) as typeof fetch;
+    const out = await fetchMoexChunk(["GAZP"], { retryDelayMs: 0 });
+    expect(calls).toBe(MAX_ATTEMPTS);
+    expect(out.quotes).toEqual([]);
+    expect(out.error).toMatch(/MOEX GAZP: HTTP 503/);
+  });
+
+  it("reports transport failures after all attempts are exhausted", async () => {
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls += 1;
+      throw new TypeError("Failed to fetch");
+    }) as typeof fetch;
+    const out = await fetchMoexChunk(["SBER"], { retryDelayMs: 0 });
+    expect(calls).toBe(MAX_ATTEMPTS);
+    expect(out.error).toMatch(/MOEX SBER: Failed to fetch/);
   });
 });

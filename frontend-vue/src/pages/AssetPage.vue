@@ -60,6 +60,22 @@ const summaryCurrency = computed(() => portfolio.perBroker[0]?.currency ?? ui.di
 
 const quote = computed(() => prices.quotesByTicker.get(ticker.value) ?? null);
 
+/**
+ * Manual price form shown only when no *usable* automatic quote exists —
+ * MOEX/OKX-covered tickers must fetch prices on their own, so manual entry
+ * stays an escape hatch for instruments no source quotes (delisted,
+ * off-board, suspended, …). A stale auto quote (no fresh row for over a
+ * week) counts as "no usable quote" so those instruments get the form back.
+ */
+const QUOTE_STALE_MS = 7 * 24 * 3_600_000;
+const needsManualPrice = computed(() => {
+  if (instrument.value === null) return false;
+  const q = quote.value;
+  if (q === null || q.source === "manual") return true;
+  const age = Date.now() - Date.parse(q.date);
+  return Number.isFinite(age) && age > QUOTE_STALE_MS;
+});
+
 /** Dividend yield vs remaining cost: "12.34" or null when cost is zero. */
 const divYield = computed<string | null>(() => {
   if (position.value === null) return null;
@@ -272,8 +288,8 @@ async function saveCountry(): Promise<void> {
             {{ t("portfolio.lastPriceDate", { date: formatDate(quote.date, ui.localeTag) }) }}
           </span>
         </div>
-        <!-- Manual override -->
-        <div v-if="instrument !== null" class="mt-3 space-y-2 border-t border-gray-100 pt-3 dark:border-white/5">
+        <!-- Manual override — only when no automatic quote exists -->
+        <div v-if="needsManualPrice" class="mt-3 space-y-2 border-t border-gray-100 pt-3 dark:border-white/5">
           <div class="label">{{ t("portfolio.manualPrice") }}</div>
           <DatePicker v-model="overrideDate" compact />
           <div class="flex items-center gap-2">
