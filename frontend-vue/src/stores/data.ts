@@ -259,6 +259,27 @@ export const useDataStore = defineStore("data", () => {
     return rec;
   }
 
+  /** Patch an instrument's manual fields (P5: country tag). */
+  async function updateInstrument(
+    id: string,
+    patch: Partial<Omit<InstrumentRecord, "id" | "created_at">>,
+  ): Promise<void> {
+    // Read the RAW record from Dexie, not the reactive store copy: spreading a
+    // reactive proxy would carry nested reactive arrays (aliases) into put(),
+    // which structuredClone rejects (DataCloneError).
+    const existing = await db.instruments.get(id);
+    if (!existing) throw new Error(`Instrument ${id} not found`);
+    const updated: InstrumentRecord = {
+      ...existing,
+      ...patch,
+      id: existing.id,
+      created_at: existing.created_at,
+      local_updated_at: nowIso(),
+    };
+    await db.instruments.put(updated);
+    await reloadInstruments();
+  }
+
   // --- operation CRUD --------------------------------------------------------
   async function createOperation(input: OperationInput): Promise<OperationRecord> {
     const instrument = await ensureInstrument(input.ticker, input.currency);
@@ -417,6 +438,7 @@ export const useDataStore = defineStore("data", () => {
     createAccount,
     deleteAccount,
     ensureInstrument,
+    updateInstrument,
     createOperation,
     updateOperation,
     deleteOperation,

@@ -18,6 +18,8 @@ import {
   buildValueHistory,
   buildDividendForecast,
   buildBenchmarkOverlay,
+  buildRiskMetrics,
+  buildDividendHistory,
   indexToHundred,
   splitMovers,
 } from "../analytics";
@@ -419,5 +421,99 @@ describe("splitMovers", () => {
         { ticker: "B", change: -1 },
       ],
     });
+  });
+});
+
+describe("buildRiskMetrics", () => {
+  it("computes return, alpha, vol and drawdown from index-100 series", () => {
+    // Portfolio 100 → 110 → 99: total −1%, drawdown (110−99)/110 = 10%.
+    // Returns +10% / −10% → mean 0 → Sharpe 0; annualized vol ≈ 224.5%.
+    const m = buildRiskMetrics(["100", "110", "99"], ["100", "105", "100"]);
+    expect(m.totalReturnPct).toBe("-1.00");
+    expect(m.benchmarkReturnPct).toBe("0");
+    expect(m.alphaPct).toBe("-1.00");
+    expect(m.maxDrawdownPct).toBe("10.0");
+    expect(m.sharpe).toBe("0");
+    expect(Number(m.annualVolPct)).toBeCloseTo(224.5, 1);
+  });
+
+  it("needs ≥ 2 points; vol/Sharpe need ≥ 3 (≥ 2 returns)", () => {
+    expect(buildRiskMetrics(null, null).totalReturnPct).toBeNull();
+    const two = buildRiskMetrics(["100", "110"], null);
+    expect(two.totalReturnPct).toBe("10.0");
+    expect(two.benchmarkReturnPct).toBeNull();
+    expect(two.alphaPct).toBeNull();
+    expect(two.annualVolPct).toBeNull();
+    expect(two.sharpe).toBeNull();
+    expect(two.maxDrawdownPct).toBe("0");
+  });
+
+  it("rejects unusable series (non-positive or unparseable values)", () => {
+    expect(buildRiskMetrics(["100", "0"], null).totalReturnPct).toBeNull();
+    expect(buildRiskMetrics(["100", "abc"], null).totalReturnPct).toBeNull();
+  });
+});
+
+describe("buildDividendHistory", () => {
+  const AS_OF = "2026-12-17";
+
+  function divData(entries: ReadonlyArray<readonly [string, string]>): ReadData {
+    return data({
+      accounts: [account({ id: "acc-1", currency: "RUB" })],
+      operations: entries.map(([date, amount]) => op({ op_date: date, type: "dividend", amount })),
+    });
+  }
+
+  it("groups by year and rates growing full-coverage history 5/5", () => {
+    const out = buildDividendHistory(
+      divData([["2024-06-01", "100"], ["2025-06-01", "150"], ["2026-06-01", "200"]]),
+      ["acc-1"],
+      "RUB",
+      AS_OF,
+    );
+    expect(out.years.map((y) => y.year)).toEqual([2024, 2025, 2026]);
+    expect(out.years.map((y) => y.total)).toEqual(["100", "150", "200"]);
+    expect(out.payYears).toBe(3);
+    expect(out.trend).toBe("up"); // 200 vs avg(100,150) = 125 → +60%
+    expect(out.rating).toBe(5); // coverage 1 × 0.6 + up 1 × 0.4
+  });
+
+  it("declining trend caps a full-coverage history at 4/5", () => {
+    const out = buildDividendHistory(
+      divData([["2024-06-01", "200"], ["2025-06-01", "100"], ["2026-06-01", "100"]]),
+      ["acc-1"],
+      "RUB",
+      AS_OF,
+    );
+    expect(out.trend).toBe("down"); // last 100 vs avg(200,100) = 150 → −33%
+    expect(out.rating).toBe(4); // coverage 1: 0.6 + 0.4 × 0.4 = 0.76 → round(3.8)
+  });
+
+  it("a single paying year caps the rating at 2/5", () => {
+    const out = buildDividendHistory(divData([["2026-06-01", "100"]]), ["acc-1"], "RUB", AS_OF);
+    expect(out.payYears).toBe(1);
+    expect(out.trend).toBeNull();
+    expect(out.rating).toBe(2);
+  });
+
+  it("payment gaps lower coverage; ops after asOf and other types are excluded", () => {
+    const d = data({
+      accounts: [account({ id: "acc-1", currency: "RUB" })],
+      operations: [
+        op({ op_date: "2024-06-01", type: "dividend", amount: "100" }),
+        op({ op_date: "2026-06-01", type: "dividend", amount: "100" }),
+        op({ op_date: "2027-06-01", type: "dividend", amount: "999" }),
+        op({ op_date: "2025-03-01", type: "buy", amount: "5000" }),
+      ],
+    });
+    const out = buildDividendHistory(d, ["acc-1"], "RUB", AS_OF);
+    expect(out.years.map((y) => y.year)).toEqual([2024, 2026]);
+    expect(out.trend).toBe("flat"); // 100 vs 100 → within ±10%
+    expect(out.rating).toBe(3); // 0.6 × 2/3 + 0.4 × 0.7 = 0.68 → round(3.4)
+  });
+
+  it("no dividend ops → empty result", () => {
+    const out = buildDividendHistory(divData([]), ["acc-1"], "RUB", AS_OF);
+    expect(out).toEqual({ years: [], payYears: 0, rating: 0, trend: null });
   });
 });

@@ -15,17 +15,23 @@
  * - buildBenchmarkOverlay / indexToHundred: rebase portfolio and benchmark
  *   series to 100 at the start so they are comparable on one axis.
  * - splitMovers: gainers/losers split for the movers cards.
+ * - buildRiskMetrics: return/vol/Sharpe/drawdown/alpha over the index-100
+ *   series (phase 5 diversification & risk analytics).
+ * - buildDividendHistory: received dividends grouped by calendar year plus a
+ *   simplified reliability rating (payment coverage + payout trend).
  *
  * Money stays decimal-STRINGS at module boundaries (pyStr); arithmetic uses
  * the Python-parity PyDecimal helpers from ./decimal.
  */
 import type { OperationRecord, PriceRecord } from "../db/records";
 import {
+  Decimal,
   type PyDecimal,
   parseDec,
   pyDecimal,
   pyStr,
   pyAdd,
+  pySub,
   pyMul,
   pyDiv,
   pyCmp,
@@ -370,4 +376,228 @@ export function splitMovers<T extends { change: number }>(
   const gainers = items.filter((i) => i.change > 0).sort((a, b) => b.change - a.change);
   const losers = items.filter((i) => i.change < 0).sort((a, b) => a.change - b.change);
   return { gainers, losers };
+}
+
+// ---------------------------------------------------------------------------
+// Risk metrics vs benchmark (phase 5)
+// ---------------------------------------------------------------------------
+
+export interface RiskMetricsOut {
+  /** Portfolio total return over the series (%), index-100 basis. */
+  totalReturnPct: string | null;
+  /** Benchmark total return over the same span (%); null without overlay. */
+  benchmarkReturnPct: string | null;
+  /** totalReturnPct − benchmarkReturnPct (pp); null when either side is missing. */
+  alphaPct: string | null;
+  /** Annualized stdev of simple returns (%) — needs ≥ 3 points. */
+  annualVolPct: string | null;
+  /** Sharpe ratio (rf = 0), annualized — null when stdev is 0 or < 3 points. */
+  sharpe: string | null;
+  /** Largest peak-to-trough decline (%), positive number. */
+  maxDrawdownPct: string | null;
+}
+
+/** Trading days per year, for annualizing vol/Sharpe. */
+const TRADING_DAYS = 252;
+
+const EMPTY_METRICS: RiskMetricsOut = {
+  totalReturnPct: null,
+  benchmarkReturnPct: null,
+  alphaPct: null,
+  annualVolPct: null,
+  sharpe: null,
+  maxDrawdownPct: null,
+};
+
+interface SeriesStats {
+  /** (last/first − 1) × 100. */
+  totalPct: PyDecimal;
+  /** Annualized sample stdev of simple returns (%); null for < 2 returns. */
+  volPct: PyDecimal | null;
+  /** mean/std × √252; null when volPct is null or zero. */
+  sharpe: PyDecimal | null;
+  /** Max peak-to-trough drawdown (%), positive. */
+  drawdownPct: PyDecimal;
+}
+
+/**
+ * Stats over an index-100 series (decimal-string values). Returns null when
+ * there are < 2 points or any value is unusable (unparseable or ≤ 0), so the
+ * caller never divides by a non-positive base.
+ */
+function seriesStats(values: readonly string[]): SeriesStats | null {
+  if (values.length < 2) return null;
+  const parsed: PyDecimal[] = [];
+  for (const v of values) {
+    const d = parseDec(v);
+    if (d === null || pyCmp(d, ZERO) <= 0) return null;
+    parsed.push(d);
+  }
+
+  const first = parsed[0]!;
+  const last = parsed[parsed.length - 1]!;
+  const one = pyDecimal("1");
+  const totalPct = pyMul(pySub(pyDiv(last, first), one), HUNDRED);
+
+  // Max drawdown on the running peak.
+  let peak = first;
+  let drawdown = ZERO;
+  for (const v of parsed) {
+    if (pyCmp(v, peak) > 0) peak = v;
+    const dd = pyMul(pyDiv(pySub(peak, v), peak), HUNDRED);
+    if (pyCmp(dd, drawdown) > 0) drawdown = dd;
+  }
+
+  // Simple returns → mean, sample stdev, Sharpe (rf = 0).
+  const returns: PyDecimal[] = [];
+  for (let i = 1; i < parsed.length; i++) {
+    returns.push(pySub(pyDiv(parsed[i]!, parsed[i - 1]!), one));
+  }
+  let volPct: PyDecimal | null = null;
+  let sharpe: PyDecimal | null = null;
+  if (returns.length >= 2) {
+    const n = pyDecimal(String(returns.length));
+    const mean = pyDiv(returns.reduce(pyAdd, ZERO), n);
+    const sqSum = returns.reduce(
+      (acc, r) => pyAdd(acc, pyMul(pySub(r, mean), pySub(r, mean))),
+      ZERO,
+    );
+    // sqrt goes through decimal.js (PyDecimal has no sqrt); the re-parse is
+    // exact enough for display-only statistics.
+    const std = pyDecimal(pyDiv(sqSum, pySub(n, one)).v.sqrt().toString());
+    const stdAnnual = pyDecimal(std.v.times(new Decimal(TRADING_DAYS).sqrt()).toString());
+    volPct = pyMul(stdAnnual, HUNDRED);
+    if (pyCmp(stdAnnual, ZERO) > 0) {
+      sharpe = pyDecimal(
+        pyDiv(mean, std).v.times(new Decimal(TRADING_DAYS).sqrt()).toString(),
+      );
+    }
+  }
+  return { totalPct, volPct, sharpe, drawdownPct: drawdown };
+}
+
+/**
+ * Portfolio vs IMOEX risk/return metrics from the two index-100 series (values
+ * as decimal strings). Everything is null unless the portfolio series has ≥ 2
+ * usable points; benchmark-derived fields additionally need a usable overlay.
+ * Vol/Sharpe need ≥ 3 points (≥ 2 returns).
+ */
+export function buildRiskMetrics(
+  portfolioIdx: readonly string[] | null,
+  benchmarkIdx: readonly string[] | null,
+): RiskMetricsOut {
+  if (portfolioIdx === null || portfolioIdx.length === 0) return EMPTY_METRICS;
+  const stats = seriesStats(portfolioIdx);
+  if (stats === null) return EMPTY_METRICS;
+  const bench = benchmarkIdx === null ? null : seriesStats(benchmarkIdx);
+
+  let alphaPct: string | null = null;
+  if (bench !== null) {
+    alphaPct = pyStr(pySub(stats.totalPct, bench.totalPct));
+  }
+  return {
+    totalReturnPct: pyStr(stats.totalPct),
+    benchmarkReturnPct: bench !== null ? pyStr(bench.totalPct) : null,
+    alphaPct,
+    annualVolPct: stats.volPct !== null ? pyStr(stats.volPct) : null,
+    sharpe: stats.sharpe !== null ? pyStr(stats.sharpe) : null,
+    maxDrawdownPct: pyStr(stats.drawdownPct),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Dividend reliability + growth-by-year (phase 5)
+// ---------------------------------------------------------------------------
+
+export interface DividendYearPoint {
+  year: number;
+  /** Net dividend income for the calendar year (reporting currency). */
+  total: string;
+}
+
+export type DividendTrend = "up" | "flat" | "down";
+
+export interface DividendReliabilityOut {
+  /** Paying years ascending; years with zero income excluded. */
+  years: DividendYearPoint[];
+  /** Distinct paying years. */
+  payYears: number;
+  /** Simplified 0..5 rating (Snowball-style: payment coverage + trend). */
+  rating: number;
+  /** Last paying year vs the mean of earlier ones; null with < 2 paying years. */
+  trend: DividendTrend | null;
+}
+
+/**
+ * Received dividends grouped by calendar year (reporting currency, same
+ * conversion rules as the forecast), plus a simplified reliability rating:
+ *
+ * - coverage = paying years ÷ years since the first payment (0..1);
+ * - trend compares the last paying year against the mean of earlier ones
+ *   (> +10% = up, < −10% = down, else flat);
+ * - rating = round(5 × (0.6 × coverage + 0.4 × trendScore)) where trendScore
+ *   is up 1 / flat 0.7 / down 0.4 / unknown 0.5; a single paying year caps
+ *   the rating at 2 (too little history to call it reliable).
+ *
+ * Uses the user's own dividend operations — not ISS official dividend
+ * history (announced share dividends are deliberately out of scope).
+ */
+export function buildDividendHistory(
+  data: ReadData,
+  accountIds: readonly string[],
+  reporting: string,
+  asOf: string,
+): DividendReliabilityOut {
+  const byYear = new Map<number, PyDecimal>();
+  for (const accountId of accountIds) {
+    for (const op of opsForAccount(data, accountId)) {
+      if (op.type !== "dividend" || op.op_date > asOf) continue;
+      const amount = cx(
+        data.fxRates,
+        parseAmount(op.amount),
+        op.currency.toUpperCase(),
+        reporting,
+        op.op_date,
+      );
+      const year = Number(op.op_date.slice(0, 4));
+      byYear.set(year, pyAdd(byYear.get(year) ?? ZERO, amount));
+    }
+  }
+
+  const years: DividendYearPoint[] = [...byYear.entries()]
+    .filter(([, total]) => pyCmp(total, ZERO) > 0)
+    .map(([year, total]) => ({ year, total: pyStr(total) }))
+    .sort((a, b) => a.year - b.year);
+
+  if (years.length === 0) {
+    return { years: [], payYears: 0, rating: 0, trend: null };
+  }
+
+  const payYears = years.length;
+  const firstYear = years[0]!.year;
+  const asOfYear = Number(asOf.slice(0, 4));
+  const span = Math.max(1, asOfYear - firstYear + 1);
+  const coverage = Math.min(1, payYears / span);
+
+  // Trend: last paying year vs the mean of the earlier paying years.
+  let trend: DividendTrend | null = null;
+  if (payYears >= 2) {
+    const last = pyDecimal(years[payYears - 1]!.total);
+    const earlier = years.slice(0, payYears - 1);
+    const avg = pyDiv(
+      earlier.reduce((acc, y) => pyAdd(acc, pyDecimal(y.total)), ZERO),
+      pyDecimal(String(earlier.length)),
+    );
+    const ratio = pyDiv(last, avg);
+    if (pyCmp(ratio, pyDecimal("1.1")) > 0) trend = "up";
+    else if (pyCmp(ratio, pyDecimal("0.9")) < 0) trend = "down";
+    else trend = "flat";
+  }
+
+  const trendScore = trend === "up" ? 1 : trend === "flat" ? 0.7 : trend === "down" ? 0.4 : 0.5;
+  let raw = 0.6 * coverage + 0.4 * trendScore;
+  if (payYears < 2) raw = Math.min(raw, 0.4); // thin history caps at 2/5
+  const rating = Math.max(0, Math.min(5, Math.round(5 * raw)));
+
+  return { years, payYears, rating, trend };
 }

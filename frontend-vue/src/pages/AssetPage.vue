@@ -19,6 +19,7 @@ import { usePricesStore } from "@/stores/prices";
 import { useCalendarStore } from "@/stores/calendar";
 import { useUiStore } from "@/stores/ui";
 import { formatAmount, formatMoney, moneyDecimal } from "@/format/money";
+import { errMessage } from "@/quotes/moex";
 import { formatDate } from "@/utils/dates";
 
 const { t } = useI18n();
@@ -126,6 +127,58 @@ function quickAdd(type: OperationType): void {
   opInitialType.value = type;
   opSheetOpen.value = true;
 }
+
+// --- sector / country tags (phase 5) -------------------------------------------
+/** Sector label: record sector → ISS-resolved code (translated) → null. */
+const sectorText = computed<string | null>(() => {
+  const raw = instrument.value?.sector;
+  if (raw !== null && raw !== undefined && raw.trim() !== "") return raw.trim();
+  const code = portfolio.sectorByTicker.get(ticker.value);
+  if (code === null || code === undefined) return null;
+  return t(`sectors.${code}`);
+});
+
+// Resolve this asset's sector even when the portfolio page hasn't loaded it
+// (deep link / sold-out asset); the store caches and dedupes. Immediate so a
+// fresh mount / refresh at /asset/:ticker triggers the fetch.
+watch(ticker, () => {
+  void portfolio.ensureSectors([ticker.value]);
+}, { immediate: true });
+
+const editingCountry = ref(false);
+const countryDraft = ref("");
+const countrySaving = ref(false);
+const countrySaveError = ref<string | null>(null);
+
+// vue-router reuses this component for /asset/:isin — reset the editor when
+// the param changes so a stale draft can't be saved onto the next asset.
+watch(ticker, () => {
+  editingCountry.value = false;
+  countryDraft.value = "";
+  countrySaveError.value = null;
+});
+
+function startCountryEdit(): void {
+  countryDraft.value = instrument.value?.country ?? "";
+  countrySaveError.value = null;
+  editingCountry.value = true;
+}
+
+async function saveCountry(): Promise<void> {
+  const inst = instrument.value;
+  if (inst === null) return;
+  countrySaving.value = true;
+  countrySaveError.value = null;
+  try {
+    const trimmed = countryDraft.value.trim();
+    await data.updateInstrument(inst.id, { country: trimmed === "" ? null : trimmed });
+    editingCountry.value = false;
+  } catch (err) {
+    countrySaveError.value = errMessage(err);
+  } finally {
+    countrySaving.value = false;
+  }
+}
 </script>
 
 <template>
@@ -171,8 +224,41 @@ function quickAdd(type: OperationType): void {
             {{ t("portfolio.noPrice") }}
           </span>
         </div>
-        <p v-if="instrument?.sector" class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-          {{ instrument.sector }}
+        <p v-if="sectorText !== null || (instrument?.country ?? '') !== '' || instrument !== null" class="mt-1 flex flex-wrap items-center gap-1.5">
+          <span
+            v-if="sectorText !== null"
+            class="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] text-gray-600 dark:bg-white/10 dark:text-gray-300"
+          >
+            {{ sectorText }}
+          </span>
+          <span
+            v-if="(instrument?.country ?? '') !== ''"
+            class="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] text-gray-600 dark:bg-white/10 dark:text-gray-300"
+          >
+            {{ instrument?.country }}
+          </span>
+          <button
+            v-if="instrument !== null && !editingCountry"
+            type="button"
+            class="text-[11px] font-medium text-[#0a84ff]"
+            @click="startCountryEdit"
+          >
+            {{ (instrument?.country ?? '') !== "" ? t("asset.country") : t("asset.addCountry") }}
+          </button>
+        </p>
+        <div v-if="editingCountry && instrument !== null" class="mt-2 flex items-center gap-2">
+          <input
+            v-model="countryDraft"
+            type="text"
+            :placeholder="t('asset.countryPlaceholder')"
+            class="min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-[#0a84ff] dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+          />
+          <Button small filled rounded :disabled="countrySaving" @click="saveCountry">
+            {{ t("common.save") }}
+          </Button>
+        </div>
+        <p v-if="countrySaveError !== null" class="mt-1 text-xs text-red-600 dark:text-red-400">
+          {{ t("ops.saveFailed", { message: countrySaveError }) }}
         </p>
       </section>
 

@@ -27,17 +27,22 @@ import type {
 import {
   buildBenchmarkOverlay,
   buildDividendForecast,
+  buildDividendHistory,
+  buildRiskMetrics,
   buildValueHistory,
   indexToHundred,
   splitMovers,
   type BenchmarkPoint,
   type DividendForecastOut,
+  type DividendReliabilityOut,
+  type RiskMetricsOut,
   type ValueHistoryPoint,
 } from "@core/domain/analytics";
 import { pyCmp, pyDecimal, pyDiv, pyMul, pySub, pyStr } from "@core/domain/decimal";
 import { getMeta, setMeta } from "@core/db/schema";
 import { resolvePresetRange, type HistoryRangePreset } from "@core/utils/dateRange";
 import { errMessage, fetchImoexHistory, type ImoexPoint } from "@/quotes/moex";
+import { loadSectorCode } from "@/quotes/sectors";
 import Decimal from "decimal.js";
 import { shiftIsoDays, todayIso } from "@/utils/dates";
 import { persistedRef } from "@/utils/prefs";
@@ -304,9 +309,82 @@ export const usePortfolioStore = defineStore("portfolio", () => {
     }
   }
 
+  // --- sector enrichment (ISS indices → sector code, Dexie-cached) -----------
+  /** Ticker (uppercase) → sector index code; a null value means MOEX reports
+   *  no sector index for it. Missing entry = not yet resolved. */
+  const sectorByTicker = ref<Map<string, string | null>>(new Map());
+  const sectorError = ref<string | null>(null);
+  let sectorsRunning: Promise<void> | null = null;
+
+  async function runSectorEnrichment(tickers: readonly string[]): Promise<void> {
+    const targets: string[] = [];
+    const seen = new Set<string>();
+    for (const raw of tickers) {
+      const t = raw.toUpperCase();
+      if (seen.has(t) || sectorByTicker.value.has(t)) continue;
+      seen.add(t);
+      const pos = positions.value.find((p) => p.ticker.toUpperCase() === t);
+      // Record-provided sector wins — no ISS call needed for it.
+      if (pos !== undefined && pos.sector !== null && pos.sector !== "") continue;
+      targets.push(t);
+    }
+    if (targets.length === 0) return;
+    sectorError.value = null;
+    const results = await Promise.all(targets.map((t) => loadSectorCode(t)));
+    const next = new Map(sectorByTicker.value);
+    let error: string | null = null;
+    for (let i = 0; i < targets.length; i++) {
+      const res = results[i]!;
+      if (res.error !== null) error = res.error;
+      else next.set(targets[i]!, res.code); // code, or null = no sector index
+    }
+    sectorByTicker.value = next;
+    sectorError.value = error;
+  }
+
+  /**
+   * Resolve sectors for the given tickers (default: current positions).
+   * Dedupes concurrent runs — tickers requested while a run is in flight are
+   * queued and drained by it. Never throws; failures land in `sectorError`
+   * and stay uncached (retryable).
+   */
+  let sectorsQueued: string[] = [];
+
+  function ensureSectors(tickers?: readonly string[]): Promise<void> {
+    const list = [...(tickers ?? positions.value.map((p) => p.ticker))];
+    if (sectorsRunning !== null) {
+      sectorsQueued.push(...list);
+      return sectorsRunning;
+    }
+    sectorsRunning = (async () => {
+      let batch = list;
+      for (;;) {
+        if (batch.length > 0) await runSectorEnrichment(batch);
+        if (sectorsQueued.length === 0) return;
+        batch = sectorsQueued.splice(0);
+      }
+    })().finally(() => {
+      sectorsRunning = null;
+    });
+    return sectorsRunning;
+  }
+
+  /** Risk/return metrics vs IMOEX for the selected range (index-100 basis). */
+  const riskMetrics = computed<RiskMetricsOut>(() =>
+    buildRiskMetrics(
+      portfolioIndexed.value,
+      benchmarkSeries.value === null ? null : benchmarkSeries.value.map((p) => p.value),
+    ),
+  );
+
   /** Dividend forecast in the reporting currency (items + total). */
   const forecast = computed<DividendForecastOut>(() =>
     buildDividendForecast(data.readData, scopeBrokerIds.value, ui.displayCurrency, ui.asOf),
+  );
+
+  /** Received dividends grouped by year + simplified reliability rating. */
+  const dividendHistory = computed<DividendReliabilityOut>(() =>
+    buildDividendHistory(data.readData, scopeBrokerIds.value, ui.displayCurrency, ui.asOf),
   );
 
   /** Profit = equity − net deposits (deposits − withdrawals). */
@@ -387,7 +465,12 @@ export const usePortfolioStore = defineStore("portfolio", () => {
     benchmarkStatus,
     benchmarkError,
     ensureBenchmark,
+    sectorByTicker,
+    sectorError,
+    ensureSectors,
+    riskMetrics,
     forecast,
+    dividendHistory,
     profit,
     passiveYieldPct,
     movers,

@@ -146,6 +146,17 @@ watch(
   { immediate: true },
 );
 
+// Resolve sector codes for held positions (ISS indices → code, permanently
+// cached in Dexie meta; store dedupes and never throws — unresolved tickers
+// simply fall into the "other" pie slice).
+watch(
+  () => portfolio.positions.map((p) => p.ticker).join(","),
+  () => {
+    void portfolio.ensureSectors();
+  },
+  { immediate: true },
+);
+
 // --- gainers / losers (transient, from the last quote refresh) ----------------
 const hasMovers = computed(
   () => portfolio.movers.gainers.length > 0 || portfolio.movers.losers.length > 0,
@@ -256,10 +267,79 @@ const forecastChartOption = computed(() => ({
   ],
 }));
 
+// --- risk metrics vs IMOEX (phase 5) -------------------------------------------
+// All fields null until the range has ≥ 2 points (vol/Sharpe need ≥ 3).
+const hasRiskMetrics = computed(() => {
+  const m = portfolio.riskMetrics;
+  return (
+    m.totalReturnPct !== null ||
+    m.benchmarkReturnPct !== null ||
+    m.alphaPct !== null ||
+    m.annualVolPct !== null ||
+    m.sharpe !== null ||
+    m.maxDrawdownPct !== null
+  );
+});
+
+function pctText(value: string | null, digits = 1): string | null {
+  return value === null ? null : formatAmount(Number(value).toFixed(digits), ui.localeTag);
+}
+
+/** Signed percent ("+12.3%") for return-style metrics; null passes through. */
+function signedPctText(value: string | null, digits = 1): string | null {
+  if (value === null) return null;
+  const sign = moneyDecimal(value).gt(0) ? "+" : "";
+  return `${sign}${pctText(value, digits)}%`;
+}
+
+// --- dividend reliability + growth-by-year (phase 5) ----------------------------
+const divHistory = computed(() => portfolio.dividendHistory);
+
+const trendPillClass = computed(() => {
+  const trend = divHistory.value.trend;
+  if (trend === "up") return "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300";
+  if (trend === "down") return "bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300";
+  return "bg-gray-100 text-gray-600 dark:bg-white/10 dark:text-gray-300";
+});
+
+const divHistoryChartOption = computed(() => ({
+  grid: { left: 4, right: 12, top: 8, bottom: 4, containLabel: true },
+  tooltip: {
+    trigger: "axis",
+    valueFormatter: (v: number) => formatMoney(String(v), ui.displayCurrency, ui.localeTag, 0),
+  },
+  xAxis: {
+    type: "category",
+    data: divHistory.value.years.map((y) => String(y.year)),
+    axisLine: { show: false },
+    axisTick: { show: false },
+    axisLabel: { fontSize: 10, color: axisColor.value, hideOverlap: true },
+  },
+  yAxis: {
+    type: "value",
+    axisLabel: {
+      fontSize: 10,
+      color: axisColor.value,
+      formatter: (v: number) =>
+        new Intl.NumberFormat(ui.localeTag, { notation: "compact", maximumFractionDigits: 1 }).format(v),
+    },
+    splitLine: { lineStyle: { color: gridColor.value } },
+  },
+  series: [
+    {
+      type: "bar",
+      data: divHistory.value.years.map((y) => Number(y.total)),
+      itemStyle: { color: "#ffd60a", borderRadius: [3, 3, 0, 0] },
+      barMaxWidth: 24,
+    },
+  ],
+}));
+
 // --- allocation pie (market value by ticker) -------------------------------------
-// Allocation grouping: by ticker (default), by account, or by asset type.
+// Allocation grouping: by ticker (default), by account, by asset type, by
+// sector (ISS sector index), by country (manual tag) or by instrument currency.
 // Each mode is offered only when it adds information (>= 2 slices).
-type AllocMode = "ticker" | "account" | "type";
+type AllocMode = "ticker" | "account" | "type" | "sector" | "country" | "currency";
 const allocMode = ref<AllocMode>("ticker");
 
 const allocTickerItems = computed(() =>
@@ -293,13 +373,64 @@ const allocTypeItems = computed(() => {
     .sort((a, b) => b.value - a.value);
 });
 
+/** Positive-market-value positions, shared by the dimension pies (P5). */
+const valuedPositions = computed(() =>
+  portfolio.positions.filter((p) => p.market_value !== null && moneyDecimal(p.market_value).gt(0)),
+);
+
+/** Sector label for a position: record sector → ISS-resolved code → "" (other). */
+function sectorLabel(pos: PositionOut): string {
+  const raw = pos.sector;
+  if (raw !== null && raw.trim() !== "") return raw.trim();
+  const code = portfolio.sectorByTicker.get(pos.ticker.toUpperCase());
+  if (code === null || code === undefined) return "";
+  return t(`sectors.${code}`);
+}
+
+function groupSlices(
+  keyOf: (p: PositionOut) => string,
+  fallback: string,
+): Array<{ name: string; value: number }> {
+  const groups = new Map<string, number>();
+  for (const p of valuedPositions.value) {
+    const key = keyOf(p).trim() || fallback;
+    groups.set(key, (groups.get(key) ?? 0) + Number(moneyDecimal(p.market_value!)));
+  }
+  return [...groups.entries()]
+    .map(([name, value]) => ({ name, value }))
+    .sort((a, b) => b.value - a.value);
+}
+
+const allocSectorItems = computed(() =>
+  groupSlices((p) => sectorLabel(p), t("portfolio.otherType")),
+);
+
+const allocCountryItems = computed(() =>
+  groupSlices(
+    (p) => data.instrumentByTicker.get(p.ticker.toUpperCase())?.country ?? "",
+    t("portfolio.otherType"),
+  ),
+);
+
+const allocCurrencyItems = computed(() =>
+  groupSlices(
+    (p) => data.instrumentByTicker.get(p.ticker.toUpperCase())?.currency ?? "",
+    t("portfolio.otherType"),
+  ),
+);
+
 // Availability is gated on the actual (scope-filtered) data, not on broker
 // counts: a single-broker scope yields a 1-slice account pie, which adds nothing.
+// Dimension pies (sector/country/currency) also stay hidden while everything
+// collapses into one slice — e.g. sectors still loading or all tagged "other".
 const availableModes = computed<AllocMode[]>(() => {
   const modes: AllocMode[] = [];
   if (allocTickerItems.value.length > 0) modes.push("ticker");
   if (allocAccountItems.value.length > 1) modes.push("account");
   if (allocTypeItems.value.length > 1) modes.push("type");
+  if (allocSectorItems.value.length > 1) modes.push("sector");
+  if (allocCountryItems.value.length > 1) modes.push("country");
+  if (allocCurrencyItems.value.length > 1) modes.push("currency");
   return modes;
 });
 
@@ -315,13 +446,22 @@ const allocOptions = computed<Array<{ value: AllocMode; label: string }>>(() =>
   availableModes.value.map((m) => ({ value: m, label: t(`portfolio.by_${m}`) })),
 );
 
-const allocationData = computed(() =>
-  effectiveAllocMode.value === "account"
-    ? allocAccountItems.value
-    : effectiveAllocMode.value === "type"
-      ? allocTypeItems.value
-      : allocTickerItems.value,
-);
+const allocationData = computed(() => {
+  switch (effectiveAllocMode.value) {
+    case "account":
+      return allocAccountItems.value;
+    case "type":
+      return allocTypeItems.value;
+    case "sector":
+      return allocSectorItems.value;
+    case "country":
+      return allocCountryItems.value;
+    case "currency":
+      return allocCurrencyItems.value;
+    default:
+      return allocTickerItems.value;
+  }
+});
 
 const pieOption = computed(() => {
   const items = allocationData.value;
@@ -634,6 +774,54 @@ function weightText(pos: PositionOut): string | null {
         </p>
       </section>
 
+      <!-- Risk / return metrics vs IMOEX (phase 5) -->
+      <section v-if="hasRiskMetrics" class="card p-3">
+        <div class="label px-1 pb-2">{{ t("portfolio.riskMetrics") }}</div>
+        <dl class="grid grid-cols-3 gap-x-3 gap-y-2 px-1">
+          <div v-if="portfolio.riskMetrics.totalReturnPct !== null">
+            <dt class="text-[11px] text-gray-500 dark:text-gray-400">{{ t("portfolio.metricReturn") }}</dt>
+            <dd class="text-sm font-semibold tabular-nums" :class="pctClass(portfolio.riskMetrics.totalReturnPct)">
+              {{ signedPctText(portfolio.riskMetrics.totalReturnPct) }}
+            </dd>
+          </div>
+          <div v-if="portfolio.riskMetrics.benchmarkReturnPct !== null">
+            <dt class="text-[11px] text-gray-500 dark:text-gray-400">IMOEX</dt>
+            <dd class="text-sm font-semibold tabular-nums" :class="pctClass(portfolio.riskMetrics.benchmarkReturnPct)">
+              {{ signedPctText(portfolio.riskMetrics.benchmarkReturnPct) }}
+            </dd>
+          </div>
+          <div v-if="portfolio.riskMetrics.alphaPct !== null">
+            <dt class="text-[11px] text-gray-500 dark:text-gray-400">{{ t("portfolio.metricAlpha") }}</dt>
+            <dd class="text-sm font-semibold tabular-nums" :class="pctClass(portfolio.riskMetrics.alphaPct)">
+              {{ signedPctText(portfolio.riskMetrics.alphaPct) }}
+            </dd>
+          </div>
+          <div v-if="portfolio.riskMetrics.annualVolPct !== null">
+            <dt class="text-[11px] text-gray-500 dark:text-gray-400">{{ t("portfolio.metricVol") }}</dt>
+            <dd class="text-sm font-semibold tabular-nums text-gray-900 dark:text-gray-100">
+              {{ pctText(portfolio.riskMetrics.annualVolPct) }}%
+            </dd>
+          </div>
+          <div v-if="portfolio.riskMetrics.sharpe !== null">
+            <dt class="text-[11px] text-gray-500 dark:text-gray-400">Sharpe</dt>
+            <dd class="text-sm font-semibold tabular-nums text-gray-900 dark:text-gray-100">
+              {{ formatAmount(Number(portfolio.riskMetrics.sharpe).toFixed(2), ui.localeTag) }}
+            </dd>
+          </div>
+          <div v-if="portfolio.riskMetrics.maxDrawdownPct !== null">
+            <dt class="text-[11px] text-gray-500 dark:text-gray-400">{{ t("portfolio.metricDrawdown") }}</dt>
+            <dd
+              class="text-sm font-semibold tabular-nums"
+              :class="moneyDecimal(portfolio.riskMetrics.maxDrawdownPct).gt(0)
+                ? 'text-red-600 dark:text-red-400'
+                : 'text-gray-400'"
+            >
+              {{ pctText(portfolio.riskMetrics.maxDrawdownPct) }}%
+            </dd>
+          </div>
+        </dl>
+      </section>
+
       <!-- Top gainers / losers (transient, from the last quote refresh) -->
       <section v-if="hasMovers" class="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div v-if="portfolio.movers.gainers.length > 0" class="card p-3">
@@ -695,6 +883,36 @@ function weightText(pos: PositionOut): string | null {
         </div>
       </section>
 
+      <!-- Dividend reliability + growth by year (phase 5) -->
+      <section v-if="divHistory.years.length > 0" class="card p-3">
+        <div class="flex items-center justify-between gap-2 px-1 pb-1.5">
+          <span class="label">{{ t("portfolio.dividendHistory") }}</span>
+          <span class="flex items-center gap-2">
+            <span
+              v-if="divHistory.trend !== null"
+              class="rounded-full px-2 py-0.5 text-[10px] font-medium"
+              :class="trendPillClass"
+            >
+              {{ t(`portfolio.growth_${divHistory.trend}`) }}
+            </span>
+            <span
+              class="flex items-center gap-1"
+              :aria-label="t('portfolio.divRating', { rating: divHistory.rating, max: 5 })"
+            >
+              <span
+                v-for="i in 5"
+                :key="i"
+                class="h-1.5 w-1.5 rounded-full"
+                :class="i <= divHistory.rating ? 'bg-amber-400' : 'bg-gray-200 dark:bg-gray-700'"
+              ></span>
+            </span>
+          </span>
+        </div>
+        <div class="h-32 w-full">
+          <VChart :option="divHistoryChartOption" autoresize />
+        </div>
+      </section>
+
       <!-- Summary details (equity, cash, P/L rows kept from the old hero card) -->
       <section class="card overflow-hidden">
         <dl class="divide-y divide-gray-100 px-4 text-sm dark:divide-gray-800">
@@ -747,6 +965,10 @@ function weightText(pos: PositionOut): string | null {
         <div class="h-52 w-full">
           <VChart :option="pieOption" autoresize />
         </div>
+        <!-- Sector lookups can fail (ISS offline) — pie degrades to "other". -->
+        <p v-if="portfolio.sectorError !== null" class="px-1 pt-1 text-[11px] text-amber-600 dark:text-amber-400">
+          {{ portfolio.sectorError }}
+        </p>
       </section>
 
       <!-- Positions -->

@@ -62,6 +62,10 @@ export interface InstrumentRecord {
   list_level: string | null;
   mic: string | null;
   sector: string | null;
+  /** Manual country tag (local-only, P5 diversification): ISS does not expose
+   *  country, so users fill it in on the asset page. Optional because backend
+   *  DTOs and older local rows don't carry it. */
+  country?: string | null;
   currency: string;
   aliases: string[];
   moex_updated_at: string | null;
