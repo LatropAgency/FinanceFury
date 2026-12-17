@@ -245,6 +245,7 @@ export default {
     selectAllVisible: "Select all",
     selectedCount: "{count} selected",
     deleteSelectedConfirm: "Delete {count} selected operations?",
+    deleteSelectedFailed: "Delete failed: {message}",
     allAccounts: "All accounts",
     allYears: "All years",
     date: "Date",

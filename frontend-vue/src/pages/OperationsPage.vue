@@ -67,11 +67,14 @@ const visibleCount = ref(PAGE_SIZE);
 // --- multiselect batch delete (ledger) -----------------------------------------
 const selectMode = ref(false);
 const selectedIds = ref<Set<string>>(new Set());
+const deleting = ref(false);
+const deleteError = ref<string | null>(null);
 
 const selectedCount = computed(() => selectedIds.value.size);
 
 /** Row tap: toggle selection in select mode, otherwise open the editor. */
 function rowClicked(op: OperationRecord): void {
+  if (deleting.value) return; // selection is frozen while a delete is in flight
   if (!selectMode.value) {
     openEdit(op);
     return;
@@ -82,26 +85,36 @@ function rowClicked(op: OperationRecord): void {
   selectedIds.value = next;
 }
 
+function enterSelectMode(): void {
+  selectMode.value = true;
+  deleteError.value = null;
+}
+
 function exitSelectMode(): void {
   selectMode.value = false;
   selectedIds.value = new Set();
+  deleteError.value = null;
 }
 
 /** Select every row matching the current search/filters (not just the rendered pages). */
 function selectAllVisible(): void {
+  if (deleting.value) return;
   selectedIds.value = new Set(filteredRows.value.map((r) => r.op.id));
 }
-
-const deleting = ref(false);
 
 async function deleteSelected(): Promise<void> {
   const ids = [...selectedIds.value];
   if (ids.length === 0 || deleting.value) return;
   if (!window.confirm(t("ops.deleteSelectedConfirm", { count: ids.length }))) return;
   deleting.value = true;
+  deleteError.value = null;
   try {
     await data.deleteOperations(ids);
     exitSelectMode();
+  } catch (err) {
+    // Surface Dexie failures (quota, transaction abort) instead of an
+    // unhandled rejection — selection stays intact so the user can retry.
+    deleteError.value = err instanceof Error ? err.message : String(err);
   } finally {
     deleting.value = false;
   }
@@ -303,7 +316,8 @@ function incomeLabel(key: string): string {
               rounded
               :filled="!selectMode"
               :outline="selectMode"
-              @click="selectMode ? exitSelectMode() : (selectMode = true)"
+              :aria-pressed="selectMode"
+              @click="selectMode ? exitSelectMode() : enterSelectMode()"
             >
               {{ selectMode ? t("ops.cancelSelection") : t("ops.selectOperations") }}
             </Button>
@@ -320,6 +334,13 @@ function incomeLabel(key: string): string {
           @input="search = ($event.target as HTMLInputElement).value"
         />
 
+        <p
+          v-if="deleteError"
+          class="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950/60 dark:text-red-300"
+        >
+          {{ t("ops.deleteSelectedFailed", { message: deleteError }) }}
+        </p>
+
         <template v-if="monthGroups.length > 0">
           <section
             v-for="group in monthGroups"
@@ -334,10 +355,16 @@ function incomeLabel(key: string): string {
                 v-for="row in group.rows"
                 :key="row.op.id"
                 class="flex cursor-pointer items-center justify-between gap-3 px-4 py-2.5 transition-colors duration-150 hover:bg-gray-50 active:bg-gray-100 dark:hover:bg-white/[0.04] dark:active:bg-white/[0.07]"
+                :tabindex="selectMode ? 0 : -1"
                 @click="rowClicked(row.op)"
+                @keydown.enter.prevent="rowClicked(row.op)"
+                @keydown.space.prevent="rowClicked(row.op)"
               >
                 <span
                   v-if="selectMode"
+                  role="checkbox"
+                  :aria-checked="selectedIds.has(row.op.id)"
+                  :aria-label="row.ticker ?? row.accountName"
                   class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition-colors"
                   :class="
                     selectedIds.has(row.op.id)
@@ -380,13 +407,18 @@ function incomeLabel(key: string): string {
           {{ t("ops.noOperations") }}
         </p>
 
-        <!-- Multiselect action bar — floats above the tabbar while selecting -->
+        <!-- Multiselect action bar — floats above the tabbar while selecting.
+             [animation:none] opts out of .stagger-in's rise-in: a fixed bar
+             sliding in late reads as a glitch. -->
         <div
           v-if="selectMode"
-          class="fixed inset-x-0 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-30 px-4 md:bottom-4"
+          class="fixed inset-x-0 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-30 px-4 [animation:none] md:bottom-4"
         >
           <div class="card flex items-center gap-2 px-3 py-2.5 shadow-lg">
-            <span class="shrink-0 text-sm font-medium text-gray-900 dark:text-gray-100">
+            <span
+              aria-live="polite"
+              class="shrink-0 text-sm font-medium text-gray-900 dark:text-gray-100"
+            >
               {{ t("ops.selectedCount", { count: selectedCount }) }}
             </span>
             <div class="flex-1" />

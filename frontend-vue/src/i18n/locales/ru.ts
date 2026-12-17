@@ -246,6 +246,7 @@ export default {
     selectAllVisible: "Выбрать все",
     selectedCount: "Выбрано: {count}",
     deleteSelectedConfirm: "Удалить выбранные операции ({count})?",
+    deleteSelectedFailed: "Не удалось удалить: {message}",
     allAccounts: "Все счета",
     allYears: "Все годы",
     date: "Дата",
