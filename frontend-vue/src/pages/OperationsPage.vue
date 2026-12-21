@@ -2,7 +2,7 @@
 /** Tab 3 — Operations: Ledger / Income / Realized segments + Finam CSV import. */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { Button, Navbar, Searchbar } from "konsta/vue";
+import { Button, Fab, Navbar, Searchbar } from "konsta/vue";
 import FilterChip from "@/components/FilterChip.vue";
 import type { FinamParseResult } from "@core/domain/finam";
 import type { OperationRecord } from "@core/db/records";
@@ -40,6 +40,7 @@ const segmentOptions = computed<Array<{ value: Segment; label: string }>>(() => 
 const search = ref("");
 const editOp = ref<OperationRecord | null>(null);
 const editOpen = ref(false);
+const newOpen = ref(false);
 
 function openEdit(op: OperationRecord): void {
   editOp.value = op;
@@ -621,8 +622,19 @@ function incomeLabel(key: string): string {
       </template>
     </main>
 
-    <!-- Operation edit sheet -->
+    <!-- New operation (moved from the Capital screen FAB); hidden while
+         multiselect is active — its action bar occupies the same strip. -->
+    <Fab
+      v-if="data.accounts.length > 0 && !selectMode"
+      class="fixed right-4 z-30 bottom-[calc(5rem+env(safe-area-inset-bottom))]"
+      @click="newOpen = true"
+    >
+      <span class="text-lg leading-none">+</span>
+    </Fab>
+
+    <!-- Operation edit / new sheets (closed BottomSheets render nothing) -->
     <OperationSheet :opened="editOpen" :op="editOp" @close="editOpen = false" />
+    <OperationSheet :opened="newOpen" :op="null" @close="newOpen = false" />
 
     <!-- Finam import: account picker + file -->
     <BottomSheet

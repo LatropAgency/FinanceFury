@@ -2,7 +2,7 @@
 /** Tab 1 — Capital dashboard: hero, range segments, history chart, allocation, accounts, recent ops. */
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { Fab, Navbar } from "konsta/vue";
+import { Navbar } from "konsta/vue";
 import VChart from "vue-echarts";
 import "@/charts/echarts";
 import type { CapitalComponentOut } from "@core/domain/capital";
@@ -15,15 +15,12 @@ import { formatSmartDate } from "@/utils/dates";
 import AsOfBar from "@/components/AsOfBar.vue";
 import DatePicker from "@/components/DatePicker.vue";
 import EmptyState from "@/components/EmptyState.vue";
-import OperationSheet from "@/components/OperationSheet.vue";
 import SegmentedControl from "@/components/SegmentedControl.vue";
 
 const { t } = useI18n();
 const capital = useCapitalStore();
 const data = useDataStore();
 const ui = useUiStore();
-
-const sheetOpen = ref(false);
 
 const rangeOptions = computed<Array<{ value: HistoryRangePreset; label: string }>>(() =>
   HISTORY_RANGE_OPTIONS.map((opt) => ({ value: opt.value, label: t(`capital.range.${opt.value}`) })),
@@ -409,15 +406,5 @@ const smartLabels = computed(() => ({ today: t("view.today"), yesterday: t("pick
         </ul>
       </section>
     </main>
-
-    <Fab
-      v-if="data.accounts.length > 0"
-      class="fixed right-4 z-30 bottom-[calc(5rem+env(safe-area-inset-bottom))]"
-      @click="sheetOpen = true"
-    >
-      <span class="text-lg leading-none">+</span>
-    </Fab>
-
-    <OperationSheet :opened="sheetOpen" :op="null" @close="sheetOpen = false" />
   </div>
 </template>
