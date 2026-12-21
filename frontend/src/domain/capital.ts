@@ -420,6 +420,7 @@ export function buildCapitalHistory(
   data: ReadData,
   dates: readonly string[],
   currency: string | null = null,
+  opts: { everyDay?: boolean } = {},
 ): CapitalHistoryPointOut[] {
   if (dates.length === 0) {
     return [];
@@ -432,11 +433,19 @@ export function buildCapitalHistory(
   const staticAccounts = leafAccounts.filter((a) => !a.formula);
 
   const eventDates = new Set(collectCapitalEventDates(data));
-  // Non-formula capital is stepwise; only recompute on balance/broker event days.
-  const changeDays = new Set<string>([dates[0], dates[dates.length - 1]]);
-  for (const d of dates) {
-    if (eventDates.has(d)) {
-      changeDays.add(d);
+  // Backend parity: non-formula capital is stepwise, recomputed only on
+  // balance/broker event days (backend capital.py change_days). `everyDay`
+  // opts into recomputing the whole spine so price/FX movement shows on the
+  // chart between events — the Vue app passes it, the parity port keeps the
+  // default.
+  const changeDays = new Set<string>(
+    opts.everyDay ? dates : [dates[0], dates[dates.length - 1]],
+  );
+  if (!opts.everyDay) {
+    for (const d of dates) {
+      if (eventDates.has(d)) {
+        changeDays.add(d);
+      }
     }
   }
   const sortedChangeDays = [...changeDays].sort();

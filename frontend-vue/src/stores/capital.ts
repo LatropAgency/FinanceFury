@@ -47,8 +47,10 @@ export const useCapitalStore = defineStore("capital", () => {
     return resolveCapitalHistoryDates(data.readData, opts);
   });
 
+  // everyDay: recompute each spine day so price/FX movement shows on the chart
+  // line, not just event days (backend parity keeps the stepwise default).
   const history = computed(() =>
-    buildCapitalHistory(data.readData, historyDates.value, ui.displayCurrency),
+    buildCapitalHistory(data.readData, historyDates.value, ui.displayCurrency, { everyDay: true }),
   );
 
   function setHistoryRange(preset: HistoryRangePreset): void {

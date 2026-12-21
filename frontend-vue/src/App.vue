@@ -21,14 +21,16 @@ const route = useRoute();
 const router = useRouter();
 
 /**
- * Last refresh failures (quotes + CBR), surfaced app-wide — a silent failure
- * means stale prices with no indication. Portfolio renders the same detail
- * inline, so the global banner is suppressed there.
+ * Last refresh failures (quotes / CBR / price backfill / FX archive),
+ * surfaced app-wide — a silent failure means stale data with no indication.
+ * Portfolio renders the same detail inline, so the global banner is
+ * suppressed there.
  */
 const syncErrors = computed(() => [
   ...(prices.quoteResult?.errors ?? []),
   ...(prices.cbrResult?.errors ?? []),
   ...(prices.backfillResult?.errors ?? []),
+  ...(prices.fxHistoryResult?.errors ?? []),
 ]);
 
 /**

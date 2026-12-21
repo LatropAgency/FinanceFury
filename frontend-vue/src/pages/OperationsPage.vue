@@ -396,6 +396,7 @@ function incomeLabel(key: string): string {
           :value="search"
           :placeholder="t('ops.searchOperations')"
           @input="search = ($event.target as HTMLInputElement).value"
+          @clear="search = ''"
         />
 
         <p

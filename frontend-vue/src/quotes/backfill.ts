@@ -11,10 +11,10 @@
  * and persists dated rows so the replay prices every day of the window.
  *
  * Idempotency: row ids follow the engine scheme (`source:instrumentId:TICKER:
- * date`), so re-fetches overwrite via bulkPut. The coverage gate skips an
- * instrument whose earliest row already reaches the window start (tolerance
- * absorbs weekends/holidays — first event dates often fall on non-trading
- * days). Today's row belongs to the quote refresh and is never written here;
+ * date`), so re-fetches overwrite via bulkPut. The coverage gates skip an
+ * instrument already covered at both ends of the window (tolerance absorbs
+ * weekends/holidays — first event dates often fall on non-trading days).
+ * Today's row belongs to the quote refresh and is never written here;
  * manual rows are never overwritten. Narrow race (accepted): a manual row
  * entered *after* the backfill on an already-covered date coexists with the
  * auto row, and `priceAsOf` breaks same-date ties by iteration order — the
@@ -37,18 +37,25 @@ export const BACKFILL_TOLERANCE_DAYS = 7;
 
 export interface BackfillItem {
   target: QuoteTarget;
-  /** Inclusive fetch-window start (the first capital event date). */
+  /** Inclusive fetch-window start (window start, or the day after the last row). */
   from: string;
   /** Inclusive fetch-window end (today); rows dated this day are skipped. */
   to: string;
 }
 
 /**
- * Which targets need a backfill. An instrument is covered when it has any
- * price row dated on or before `firstEventDate + tolerance` — its history
- * reaches the window start, so the capital replay can price every day. An
- * instrument with no rows at all always needs one. Returns [] when the window
- * has not started yet (first event date in the future).
+ * Which targets need a backfill, with two coverage gates (same tolerance on
+ * both ends, absorbing weekends/holidays):
+ * - head: the earliest row must reach `firstEventDate + tolerance`, else the
+ *   replay has no prices at the window start → fetch the whole window;
+ * - tail: the latest row must reach `today - tolerance`, else recent days are
+ *   missing (app not opened for a while) → fetch only `[latest + 1, today]`.
+ * Rows dated today belong to the quote refresh (written fresh on every boot)
+ * and say nothing about the days before them, so they count for neither gate.
+ * An instrument with no historical rows always needs the full window. Returns
+ * [] when the window has not started yet (first event date in the future).
+ * Holiday false positives are idempotent and cheap (one refetch); false
+ * negatives would leave a flat chart line, so the gates lean to re-fetching.
  */
 export function planBackfill(
   targets: readonly QuoteTarget[],
@@ -58,20 +65,34 @@ export function planBackfill(
 ): BackfillItem[] {
   if (firstEventDate > today) return [];
   const earliest = new Map<string, string>();
+  const latest = new Map<string, string>();
   for (const p of prices) {
     // Manual rows price exactly one day — they cannot establish that the
-    // replay is covered across the window, so they don't count toward the gate.
+    // replay is covered across the window, so they don't count toward the gates.
     if (p.source === "manual") continue;
+    if (p.date >= today) continue; // quote-refresh row: not history coverage
     const cur = earliest.get(p.instrument_id);
     if (cur === undefined || p.date < cur) earliest.set(p.instrument_id, p.date);
+    const l = latest.get(p.instrument_id);
+    if (l === undefined || p.date > l) latest.set(p.instrument_id, p.date);
   }
-  const cutoff = shiftIsoDays(firstEventDate, BACKFILL_TOLERANCE_DAYS);
+  const headCutoff = shiftIsoDays(firstEventDate, BACKFILL_TOLERANCE_DAYS);
+  const tailCutoff = shiftIsoDays(today, -BACKFILL_TOLERANCE_DAYS);
+  const headUncovered = (t: QuoteTarget): boolean => {
+    const e = earliest.get(t.instrumentId);
+    return e === undefined || e > headCutoff;
+  };
   return targets
     .filter((t) => {
-      const e = earliest.get(t.instrumentId);
-      return e === undefined || e > cutoff;
+      if (headUncovered(t)) return true;
+      const l = latest.get(t.instrumentId);
+      return l === undefined || l < tailCutoff;
     })
-    .map((t) => ({ target: t, from: firstEventDate, to: today }));
+    .map((t) => {
+      if (headUncovered(t)) return { target: t, from: firstEventDate, to: today };
+      // Head covered, tail gap → only the missing tail (e defined ⇒ l defined).
+      return { target: t, from: shiftIsoDays(latest.get(t.instrumentId)!, 1), to: today };
+    });
 }
 
 /** A daily (date, close) point as returned by both history clients. */

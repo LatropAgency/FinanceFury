@@ -18,6 +18,7 @@ flowchart LR
   Throttle -->|CBR due| Cbr["CBR daily FX sync"]
   Engine --> Backfill["price history backfill<br/>(coverage-gated, no throttle)"]
   Cbr --> Backfill
+  Backfill --> FxArchive["CBR FX history archive<br/>(row-gated, proxy-only)"]
   Manual["Manual refresh / stale check"] --> Engine
   Engine --> Route{"routeTickers"}
   Route -->|has "-"| Okx["OKX v5"]
@@ -27,6 +28,7 @@ flowchart LR
   Engine --> Prices["prices / fx_rates (Dexie)"]
   Cbr --> Prices
   Backfill --> Prices
+  FxArchive --> Prices
 ```
 
 ### Routing
@@ -46,19 +48,19 @@ Both MOEX boards request `SECID,LAST,LCLOSEPRICE,LASTCHANGEPRCNT`; CETS omits `L
 - Each timestamp is stamped **only on success** — an offline/stalled boot doesn't burn the window; next launch retries for free
 - Age check is clock-skew safe (future stamps don't suppress refreshes forever)
 - The app never requires manual price entry: every instrument with an auto source is covered on boot
-- Failures never throw: they land in `quoteResult.errors` / `cbrResult.errors` / `backfillResult.errors` and are shown in the global amber banner (`App.vue`, hidden on Portfolio which renders the same detail inline); cached rows stay untouched
+- Failures never throw: they land in `quoteResult.errors` / `cbrResult.errors` / `backfillResult.errors` / `fxHistoryResult.errors` and are shown in the global amber banner (`App.vue`, hidden on Portfolio which renders the same detail inline); cached rows stay untouched
 - Status banners beside it: **degraded** (`banner.moexNoProxy` + link to Settings, hidden on the Settings route) when MOEX targets exist but no proxy is configured — suppressed when `VITE_PROXY_DISABLED=1` (a deliberate direct-fetch setup, not a missing config); **stale** (`banner.stalePrices` with the newest price-row date) when that date is older than today
-- The `window` "online" event re-runs whichever refresh last errored (`retryFailedSync`, quotes / CBR / backfill) — a boot while offline self-heals on reconnect
+- The `window` "online" event re-runs whichever refresh last errored (`retryFailedSync`, quotes / CBR / backfill / FX archive) — a boot while offline self-heals on reconnect
 
 ### Price history backfill (`quotes/backfill.ts`)
 
 The quote engine writes a single row stamped `today`, so capital history before the first collection date has no prices — the replay prices positions at zero and the hero delta explodes against a cash-only base. On **every** boot (after the quotes/CBR phases, **no meta throttle**), `backfillPriceHistory()` fills the window `[firstEventDate, today]` for every valued instrument that is not covered yet:
 
-- **Coverage gate** (`planBackfill`): an instrument is covered iff it has a price row dated ≤ `firstEventDate + BACKFILL_TOLERANCE_DAYS (7)` — the tolerance absorbs weekends/holidays at the window start (first events often fall on non-trading days). Covered → nothing planned; uncovered → (re)fetched. The gate is self-throttling: a completed backfill plans to nothing on the next boot, a failed one stays uncovered and retries — no meta stamp needed. Window start = `collectCapitalEventDates(data.readData)[0]`; nothing happens when there are no capital events or the window hasn't started yet.
+- **Coverage gates** (`planBackfill`), same tolerance (`BACKFILL_TOLERANCE_DAYS = 7`, absorbs weekends/holidays) on both ends: **head** — the earliest auto row must reach `firstEventDate + tolerance`, else the replay has no prices at the window start → fetch the whole window; **tail** — the latest auto row must reach `today − tolerance`, else recent days are missing (app not opened for a while) → fetch only `[latest + 1, today]`. Rows dated today belong to the quote refresh and count for neither gate; manual rows never count. The gates are self-throttling: a completed backfill plans to nothing on the next boot, a failed one stays uncovered and retries — no meta stamp needed. Window start = `collectCapitalEventDates(data.readData)[0]`; nothing happens when there are no capital events or the window hasn't started yet.
 - **Sources** — same routing as quotes (`routeTickers` / `isCurrencyTicker`): `BTC-USDT`-style tickers → OKX history-candles (1D bars, 100 rows/request; note the cursor params are inverted from intuition — `before` is the exclusive **lower** bound, `after` the exclusive **upper** bound, rows newest-first, so the fetch pins `before` at the window start and walks `after` backwards); `_TOM` → MOEX ISS per-security history on **CETS**; everything else → **TQBR** (100 rows/request, `start` paging). All traffic goes through the same proxy as quotes — no new proxy routes.
 - **Write rules** (`buildBackfillRecords`): deterministic engine-scheme ids (`source:instrumentId:TICKER:date`) → idempotent bulkPut overwrite; rows dated `today` or later are skipped (the quote refresh owns today's row — a history close would clobber the fresher intraday quote); `(instrument, date)` pairs that already carry a `manual` row are skipped, so the backfill never overwrites a manual price. Narrow accepted race: a manual row entered *after* the backfill on a covered date coexists with the auto row (`priceAsOf` breaks the same-date tie by iteration order).
 - **Failure semantics**: a failed instrument's partial rows are never persisted — a half-filled window would read as covered and strand the gap — so errors land in `backfillResult.errors` (global banner) and the whole instrument retries on the next boot / `online` event. An `upsertPrices` failure is recorded the same way (nothing lands → the gate stays open).
-- FX is **not** backfilled: the CBR sync is today-only, so non-RUB display windows still convert past dates at the newest available rate — unchanged display semantics, noted as a known limit.
+- FX is **not** backfilled here — past rate dates are filled by the FX history archive below (`quotes/fxArchive.ts`): before it, a chart day with no CBR row ≤ D resolved `getRate` to null and `convertAmount` collapsed the non-RUB leg to zero.
 
 ### Resilience (`frontend-vue/src/quotes/moex.ts`)
 
@@ -78,6 +80,17 @@ Browsers can't validate the MOEX certificate chain (Russian Trusted Root CA), so
 ### FX
 
 CBR daily rates into `fx_rates` (`source=cbr`), synced at boot (throttled 15 min) and via the Settings button. Read precedence: latest `manual` ≤ D, else latest `cbr` ≤ D. Manual rows are never overwritten.
+
+### FX history archive (`quotes/fxArchive.ts`)
+
+The daily CBR sync is today-only, so past chart days resolve `getRate` to null and `convertAmount` collapses non-RUB legs to zero. `syncFxHistory()` fills the window `[firstEventDate, today]` at boot (last phase, after backfill; never blocks the UI):
+
+- **Proxy-only** — `www.cbr.ru` sends no CORS headers (verified empirically), so the run is gated on `hasQuoteProxy()`; with no proxy configured nothing is fetched. The archive endpoint `/scripts/XML_daily.asp?date_req=DD.MM.YYYY` returns the latest rate block **on-or-before** the requested date, in the same XML_daily format as the daily feed (windows-1251) → `parseCbrDaily` parses it as-is.
+- **Currency gate** — `requiredFxCurrencies()` plans only currencies capital history actually consumes (leaf-account conversion legs; crypto routes through USD and never consumes its own coin rate). Empty set (RUB-only data) → skip entirely.
+- **Calendar gate** — `planFxHistory()` plans Tue–Sat dates without a cached row (blocks are dated Tue–Sat; Sun/Mon `date_req` falls back to the prior Saturday, already covered). Rows are keyed by the **returned block date** (`cbr-<currency>-<ISO date>`, same scheme as the daily sync — never collides with manual rows), so holiday requests are idempotent overwrites of the prior block; a requested holiday never becomes covered and is re-requested each boot (cheap — the chart day is priced by the prior block; known per-boot tax).
+- **Chunking & abort** — sequential chunks of `FX_ARCHIVE_CHUNK_SIZE = 6` (browsers cap ~6 connections per host), **newest-first** (`missing.reverse()`): a fully-failed chunk aborts the run only when even the newest dates fail (network/proxy down); a rejection at the old end (window older than the archive's coverage) just cuts the old tail, which the row-gate re-requests next boot.
+- **Persist & errors** — rows persist once at the end even after an abort; a failed IndexedDB write records an error and leaves the gate open; fetch errors dedupe into `fxHistoryResult.errors` → global amber banner; the `online` event re-runs it (`retryFailedSync`).
+- **Volume** — one-time: a 10-year window ≈ 2,840 Tue–Sat dates ≈ 470 sequential chunks on the first boot, after which the row-gate closes.
 
 ### Dividends & sector metadata
 

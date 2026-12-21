@@ -19,6 +19,13 @@ import { runQuoteRefresh, type QuoteTarget } from "@/quotes/engine";
 import { planBackfill, buildBackfillRecords, fetchTargetHistory } from "@/quotes/backfill";
 import { collectCapitalEventDates } from "@core/domain/capital";
 import { fetchCbrDaily } from "@/quotes/cbr";
+import {
+  FX_ARCHIVE_CHUNK_SIZE,
+  fetchCbrArchiveDate,
+  planFxHistory,
+  requiredFxCurrencies,
+} from "@/quotes/fxArchive";
+import { hasQuoteProxy } from "@/quotes/proxy";
 import { errMessage } from "@/quotes/moex";
 import { useDataStore } from "./data";
 import { useUiStore } from "./ui";
@@ -289,9 +296,12 @@ export const usePricesStore = defineStore("prices", () => {
     }
     // History backfill is idempotent via the row-coverage gate (no meta
     // throttle): a covered DB plans to nothing, an uncovered one fills. Runs
-    // last so the fast quote/CBR refreshes land before the slow multi-page
-    // history fetches. Guards its own in-flight state; never throws.
+    // before the FX archive so price movement (the hero delta) lands first.
+    // Guards its own in-flight state; never throws.
     await backfillPriceHistory();
+    // FX history archive runs last — same row-based gate (covered dates plan
+    // to nothing), proxy-gated, no-op for RUB-only data. Never throws.
+    await syncFxHistory();
   }
 
   // --- CBR daily FX sync -------------------------------------------------------
@@ -389,15 +399,96 @@ export const usePricesStore = defineStore("prices", () => {
     backfillStatus.value = "done";
   }
 
+  // --- FX history archive ------------------------------------------------------
+  const fxHistoryStatus = ref<"idle" | "running" | "done">("idle");
+  /** Last archive run outcome: rows written + deduped fetch errors. */
+  const fxHistoryResult = ref<{ fetched: number; errors: string[] } | null>(null);
+
   /**
-   * Re-run whichever refresh last errored (quotes / CBR / backfill) — wired to
-   * the `window` "online" event so a boot while offline self-heals on
-   * reconnect. Each function guards its own in-flight state; never throws.
+   * Fill missing past CBR rate dates over the capital window so the chart
+   * converts non-RUB holdings on every day (convertAmount backfills to the
+   * latest rate on-or-before each day). Proxy-only — the archive sends no CORS
+   * headers — and a no-op when no capital history consumes FX (RUB-only data).
+   * Row-based gate, no meta throttle: covered dates plan to nothing, holiday
+   * fallbacks are idempotent overwrites, and a failed/partial run leaves the
+   * missing dates open for the next boot. A fully-failed chunk aborts the run
+   * early instead of burning timeouts on every chunk — and the plan runs
+   * newest-first, so that abort only fires when even the newest dates fail
+   * (network/proxy down); a rejection at the old end (window older than the
+   * archive's coverage) just cuts the old tail, which the row-gate re-requests.
+   * Never throws.
+   */
+  async function syncFxHistory(): Promise<void> {
+    if (fxHistoryStatus.value === "running") return;
+    if (!hasQuoteProxy()) return; // archive is proxy-only
+    if (requiredFxCurrencies(data.readData, ui.displayCurrency).length === 0) return;
+    const eventDates = collectCapitalEventDates(data.readData);
+    if (eventDates.length === 0) return; // no capital window to fill
+    const today = todayIso();
+    const covered = new Set(
+      data.fxRates.filter((r) => r.source === "cbr").map((r) => r.date),
+    );
+    const missing = planFxHistory(covered, eventDates[0], today);
+    if (missing.length === 0) return; // history fully cached
+    fxHistoryStatus.value = "running";
+    fxHistoryResult.value = null;
+    const errors: string[] = [];
+    const records: FxRateRecord[] = [];
+    const ts = nowIso();
+    let down = false;
+    // Newest-first: the abort below then fires only when even the newest
+    // dates fail (network/proxy down). A rejection at the old end (window
+    // older than the archive's coverage) can't strand the recent dates —
+    // it just cuts the old tail, which the row-gate re-requests next boot.
+    missing.reverse();
+    for (let i = 0; i < missing.length && !down; i += FX_ARCHIVE_CHUNK_SIZE) {
+      const chunk = missing.slice(i, i + FX_ARCHIVE_CHUNK_SIZE);
+      const results = await Promise.all(chunk.map((d) => fetchCbrArchiveDate(d)));
+      // Whole chunk failed → network/proxy down; stop and retry on next boot.
+      if (results.every((r) => r.daily === null)) down = true;
+      for (const r of results) {
+        if (r.error !== null) errors.push(r.error);
+        const daily = r.daily;
+        if (daily === null) continue;
+        // Key by the returned block date — holiday requests fall back to the
+        // prior block, and re-writing that row is an idempotent overwrite.
+        for (const rate of daily.rates) {
+          records.push({
+            id: `cbr-${rate.currency}-${daily.date}`,
+            currency: rate.currency,
+            date: daily.date,
+            rub_per_unit: rate.rub_per_unit,
+            source: "cbr",
+            local_updated_at: ts,
+          });
+        }
+      }
+    }
+    let persisted = 0;
+    if (records.length > 0) {
+      try {
+        await data.upsertFxRates(records);
+        persisted = records.length;
+      } catch (err) {
+        // IndexedDB write failed — nothing landed, so the gate stays open.
+        errors.push(errMessage(err));
+      }
+    }
+    fxHistoryResult.value = { fetched: persisted, errors: [...new Set(errors)] };
+    fxHistoryStatus.value = "done";
+  }
+
+  /**
+   * Re-run whichever refresh last errored (quotes / CBR / backfill / FX
+   * archive) — wired to the `window` "online" event so a boot while offline
+   * self-heals on reconnect. Each function guards its own in-flight state;
+   * never throws.
    */
   function retryFailedSync(): void {
     if ((quoteResult.value?.errors.length ?? 0) > 0) void refreshQuotes();
     if ((cbrResult.value?.errors.length ?? 0) > 0) void syncCbrRates();
     if ((backfillResult.value?.errors.length ?? 0) > 0) void backfillPriceHistory();
+    if ((fxHistoryResult.value?.errors.length ?? 0) > 0) void syncFxHistory();
   }
 
   return {
@@ -425,6 +516,9 @@ export const usePricesStore = defineStore("prices", () => {
     backfillStatus,
     backfillResult,
     backfillPriceHistory,
+    fxHistoryStatus,
+    fxHistoryResult,
+    syncFxHistory,
     retryFailedSync,
   };
 });

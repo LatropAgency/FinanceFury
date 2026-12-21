@@ -40,10 +40,12 @@ describe("planBackfill", () => {
     expect(items[0]!.to).toBe("2026-12-21");
   });
 
-  it("skips instruments whose earliest row reaches the window start (within tolerance)", () => {
-    // firstEvent 2024-09-09 + 7d tolerance → cutoff 2024-09-16.
+  it("skips instruments covered at both ends of the window", () => {
+    // firstEvent 2024-09-09 + 7d tolerance → head cutoff 2024-09-16;
+    // today 2026-12-21 − 7d → tail cutoff 2026-12-14.
     const prices = [
-      price("i-sber", "2024-09-10"), // <= cutoff → covered
+      price("i-sber", "2024-09-10"), // head covered
+      price("i-sber", "2026-12-20"), // tail covered
       // i-btc has no rows → needs backfill
     ];
     const items = planBackfill(targets, prices, "2024-09-09", "2026-12-21");
@@ -51,9 +53,13 @@ describe("planBackfill", () => {
   });
 
   it("re-fetches instruments whose earliest row is past the tolerance", () => {
-    const prices = [price("i-sber", "2024-09-17")]; // > 2024-09-16 → uncovered
+    const prices = [
+      price("i-sber", "2024-09-17"), // > 2024-09-16 → head uncovered
+      price("i-sber", "2026-12-20"),
+    ];
     const items = planBackfill(targets, prices, "2024-09-09", "2026-12-21");
     expect(items.map((i) => i.target.instrumentId)).toEqual(["i-sber", "i-btc"]);
+    expect(items[0]!.from).toBe("2024-09-09"); // head uncovered → full window
   });
 
   it("ignores manual rows when judging coverage (they price a single day only)", () => {
@@ -65,13 +71,56 @@ describe("planBackfill", () => {
     expect(items.map((i) => i.target.instrumentId)).toEqual(["i-sber", "i-btc"]);
   });
 
-  it("treats the tolerance boundary as covered, one day past as uncovered", () => {
+  it("treats the head tolerance boundary as covered, one day past as uncovered", () => {
     const boundary = `2024-09-${String(9 + BACKFILL_TOLERANCE_DAYS).padStart(2, "0")}`; // 2024-09-16
     const single = [{ ticker: "SBER", instrumentId: "i-sber" }];
-    expect(planBackfill(single, [price("i-sber", boundary)], "2024-09-09", "2026-12-21")).toEqual([]);
+    const recent = price("i-sber", "2026-12-20"); // tail covered, isolates the head gate
     expect(
-      planBackfill(single, [price("i-sber", "2024-09-17")], "2024-09-09", "2026-12-21"),
+      planBackfill(single, [price("i-sber", boundary), recent], "2024-09-09", "2026-12-21"),
+    ).toEqual([]);
+    expect(
+      planBackfill(single, [price("i-sber", "2024-09-17"), recent], "2024-09-09", "2026-12-21"),
     ).toHaveLength(1);
+  });
+
+  it("fetches only the missing tail when the head is covered", () => {
+    // Head covered (2024-09-10), but history stops 2026-12-10 < tail cutoff
+    // 2026-12-14 → fetch [2026-12-11, today] instead of the full window.
+    const single = [{ ticker: "SBER", instrumentId: "i-sber" }];
+    const items = planBackfill(
+      single,
+      [price("i-sber", "2024-09-10"), price("i-sber", "2026-12-10")],
+      "2024-09-09",
+      "2026-12-21",
+    );
+    expect(items).toHaveLength(1);
+    expect(items[0]!.from).toBe("2026-12-11");
+    expect(items[0]!.to).toBe("2026-12-21");
+  });
+
+  it("treats the tail tolerance boundary as covered, one day past as a gap", () => {
+    const single = [{ ticker: "SBER", instrumentId: "i-sber" }];
+    const head = price("i-sber", "2024-09-10");
+    // latest = today − 7 → covered; latest = today − 8 → gap from today − 7.
+    expect(
+      planBackfill(single, [head, price("i-sber", "2026-12-14")], "2024-09-09", "2026-12-21"),
+    ).toEqual([]);
+    const items = planBackfill(single, [head, price("i-sber", "2026-12-13")], "2024-09-09", "2026-12-21");
+    expect(items).toHaveLength(1);
+    expect(items[0]!.from).toBe("2026-12-14");
+  });
+
+  it("ignores today's row for both gates (the quote refresh owns it)", () => {
+    const single = [{ ticker: "SBER", instrumentId: "i-sber" }];
+    // Only head row + today's refresh row → history still stops at 2024-09-10.
+    const items = planBackfill(
+      single,
+      [price("i-sber", "2024-09-10"), price("i-sber", "2026-12-21")],
+      "2024-09-09",
+      "2026-12-21",
+    );
+    expect(items).toHaveLength(1);
+    expect(items[0]!.from).toBe("2024-09-11");
   });
 });
 

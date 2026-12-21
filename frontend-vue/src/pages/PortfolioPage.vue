@@ -1190,7 +1190,7 @@ function weightText(pos: PositionOut): string | null {
             {{ q.label }}
           </FilterChip>
         </div>
-        <Searchbar rounded :value="search" :placeholder="t('portfolio.searchPositions')" @input="search = ($event.target as HTMLInputElement).value" />
+        <Searchbar rounded :value="search" :placeholder="t('portfolio.searchPositions')" @input="search = ($event.target as HTMLInputElement).value" @clear="search = ''" />
         <!-- Sort + display currency + show-sold toggle -->
         <div class="flex flex-wrap items-center gap-2 px-1">
           <div class="min-w-0 flex-1 basis-full sm:basis-auto">
