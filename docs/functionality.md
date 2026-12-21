@@ -63,7 +63,7 @@ Section tabs (local state, no routing changes): **Обзор · Дивиденд
 
 - Tax mode: net / gross
 - Year chips when more than one year of data exists
-- Received vs planned cards; events grouped by month with monthly totals
+- Received vs planned cards; events grouped by month with monthly totals, newest month and newest event first
 - Event kinds: **dividends** (derived from the user's own dividend operations), **coupons / amortizations / redemptions** (MOEX ISS bondization — 10 s timeout, same-day cache in `meta`)
 
 ### Goals (`/goals`)

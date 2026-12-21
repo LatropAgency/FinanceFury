@@ -43,7 +43,7 @@ export interface CalendarEvent {
 }
 
 export interface CalendarMonth {
-  /** `YYYY-MM`, ascending. */
+  /** `YYYY-MM`; groups are newest-first, events inside newest-first too. */
   month: string;
   total: string;
   events: CalendarEvent[];
@@ -55,6 +55,11 @@ function byDate(a: CalendarEvent, b: CalendarEvent): number {
   if (a.date < b.date) return -1;
   if (a.date > b.date) return 1;
   return a.ticker < b.ticker ? -1 : a.ticker > b.ticker ? 1 : 0;
+}
+
+/** Newest first (whole comparator reversed). */
+function byDateDesc(a: CalendarEvent, b: CalendarEvent): number {
+  return -byDate(a, b);
 }
 
 export const useCalendarStore = defineStore("calendar", () => {
@@ -222,7 +227,7 @@ export const useCalendarStore = defineStore("calendar", () => {
       : events.value.filter((ev) => Number(ev.date.slice(0, 4)) === yearFilter.value),
   );
 
-  /** Month groups with per-month totals, ascending. */
+  /** Month groups with per-month totals, newest month first. */
   const months = computed<CalendarMonth[]>(() => {
     const byMonth = new Map<string, { total: PyDecimal; events: CalendarEvent[] }>();
     for (const ev of filtered.value) {
@@ -237,8 +242,12 @@ export const useCalendarStore = defineStore("calendar", () => {
       }
     }
     return [...byMonth.entries()]
-      .sort(([a], [b]) => (a < b ? -1 : 1))
-      .map(([month, v]) => ({ month, total: pyStr(v.total), events: v.events }));
+      .sort(([a], [b]) => (a < b ? 1 : -1))
+      .map(([month, v]) => ({
+        month,
+        total: pyStr(v.total),
+        events: [...v.events].sort(byDateDesc),
+      }));
   });
 
   /** Totals for the stat header: received vs planned (display currency). */
