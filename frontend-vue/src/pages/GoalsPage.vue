@@ -12,13 +12,12 @@ import "@/charts/echarts";
 import {
   GOAL_SCENARIOS,
   convertGoalAmount,
+  goalBaselines,
   goalOnTrack,
   projectGoal,
   type GoalScenario,
 } from "@core/domain/goals";
 import type { GoalRecord } from "@core/db/records";
-import { buildCapitalSummary } from "@core/domain/capital";
-import { buildDividendForecast } from "@core/domain/analytics";
 import { useDataStore } from "@/stores/data";
 import { useUiStore } from "@/stores/ui";
 import { currencySymbol, formatCompactNumber, formatMoney } from "@/format/money";
@@ -73,19 +72,21 @@ function goalAmountInDisplay(goal: GoalRecord): string {
   return convertGoalAmount(goal.amount, goal.currency, data.fxRates, ui.displayCurrency, ui.asOf);
 }
 
+/** Account name for the goal's scope; null when unset or deleted. */
+function accountName(goal: GoalRecord): string | null {
+  if (!goal.account_id) return null;
+  return data.accounts.find((a) => a.id === goal.account_id)?.name ?? null;
+}
+
 const projection = computed(() => {
   const goal = selectedGoal.value;
   if (!goal) return null;
-  const summary = buildCapitalSummary(data.readData, ui.asOf, ui.displayCurrency);
-  const forecast = buildDividendForecast(
-    data.readData,
-    data.accounts.map((a) => a.id),
-    ui.displayCurrency,
-    ui.asOf,
-  );
+  // Capital + dividend forecast scoped to the goal's broker account (legacy
+  // goals without one fall back to total capital inside goalBaselines).
+  const baselines = goalBaselines(data.readData, goal.account_id, ui.asOf, ui.displayCurrency);
   return projectGoal({
-    capital: summary.total,
-    annualDividend: forecast.total,
+    capital: baselines.capital,
+    annualDividend: baselines.annualDividend,
     monthlyTopup: convertGoalAmount(
       goal.monthly_topup,
       goal.currency,
@@ -220,6 +221,7 @@ const chartOption = computed(() => {
             <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
               {{ formatMoney(goalAmountInDisplay(goal), ui.displayCurrency, ui.localeTag) }}
               · {{ formatDate(goal.target_date, ui.localeTag) }}
+              <template v-if="accountName(goal)"> · {{ accountName(goal) }}</template>
             </p>
           </div>
           <span

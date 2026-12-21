@@ -4,10 +4,12 @@
  * index arithmetic (year×12+month), no Date objects.
  */
 import { describe, it, expect } from "vitest";
-import type { FxRateRecord } from "../../db/records";
+import type { AccountRecord, FxRateRecord, OperationRecord } from "../../db/records";
+import type { ReadData } from "../readData";
 import {
   GOAL_SCENARIOS,
   convertGoalAmount,
+  goalBaselines,
   goalOnTrack,
   projectGoal,
   roundGoalMoney,
@@ -163,5 +165,75 @@ describe("roundGoalMoney", () => {
   it("returns unparseable text unchanged (the form gate rejects it)", () => {
     expect(roundGoalMoney("abc")).toBe("abc");
     expect(roundGoalMoney("NaN")).toBe("NaN");
+  });
+});
+
+describe("goalBaselines", () => {
+  function account(id: string): AccountRecord {
+    return {
+      id,
+      name: id,
+      kind: "broker",
+      currency: "RUB",
+      include_in_capital: true,
+      haircut_pct: "0",
+      note: null,
+      formula: null,
+      parent_id: null,
+      created_at: "2024-01-01",
+      local_updated_at: "2024-01-01",
+    };
+  }
+
+  function deposit(accountId: string, amount: string): OperationRecord {
+    return {
+      id: `op-${accountId}-${amount}`,
+      account_id: accountId,
+      op_time: null,
+      seq: 0,
+      instrument_id: null,
+      quantity: null,
+      price: null,
+      amount,
+      currency: "RUB",
+      dividend_gross: null,
+      tax: null,
+      comment: null,
+      source: "manual",
+      source_hash: null,
+      import_batch_id: null,
+      created_at: "2024-01-01",
+      local_updated_at: "2024-01-01",
+      op_date: "2024-01-01",
+      type: "deposit",
+    };
+  }
+
+  const d: ReadData = {
+    accounts: [account("acc-1"), account("acc-2")],
+    instruments: [],
+    operations: [deposit("acc-1", "1000"), deposit("acc-2", "500")],
+    prices: [],
+    fxRates: [],
+    balances: [],
+  };
+  const AS_OF = "2024-06-01";
+
+  it("scopes capital to the goal account and marks it scoped", () => {
+    const out = goalBaselines(d, "acc-1", AS_OF, "RUB");
+    expect(out.scoped).toBe(true);
+    expect(out.capital).toBe("1000");
+  });
+
+  it("legacy rows without an account fall back to total capital", () => {
+    const out = goalBaselines(d, undefined, AS_OF, "RUB");
+    expect(out.scoped).toBe(false);
+    expect(out.capital).toBe("1500");
+  });
+
+  it("a deleted/unknown account id also falls back to total capital", () => {
+    const out = goalBaselines(d, "acc-gone", AS_OF, "RUB");
+    expect(out.scoped).toBe(false);
+    expect(out.capital).toBe("1500");
   });
 });

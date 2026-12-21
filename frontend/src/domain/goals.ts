@@ -20,6 +20,9 @@
 import { Decimal } from "decimal.js";
 import type { FxRateRecord, GoalType } from "../db/records";
 import { convertAmount } from "./fx";
+import type { ReadData } from "./readData";
+import { buildCapitalSummary } from "./capital";
+import { buildDividendForecast } from "./analytics";
 import {
   type PyDecimal,
   pyDecimal,
@@ -147,6 +150,45 @@ export function goalOnTrack(
   if (!last) return false;
   const value = metric === "capital" ? last.capital[scenario] : last.income[scenario];
   return pyCmp(pyDecimal(value), pyDecimal(targetAmount)) >= 0;
+}
+
+export interface GoalBaselines {
+  /** Projection capital base (display currency, decimal string): the goal
+   * account's value when its scope resolves, else total net worth. */
+  capital: string;
+  /** Forecast annual dividend income over the same scope (decimal string). */
+  annualDividend: string;
+  /** True when the goal's account scope resolved to a capital component. */
+  scoped: boolean;
+}
+
+/**
+ * Baselines for a goal projection — capital and dividend forecast scoped to
+ * the goal's broker account. Legacy rows (no `account_id`) or ids that don't
+ * resolve to a capital component (deleted, group, excluded) fall back to total
+ * capital and all accounts, so old goals keep projecting as before.
+ */
+export function goalBaselines(
+  data: ReadData,
+  accountId: string | undefined,
+  asOf: string,
+  currency: string,
+): GoalBaselines {
+  const summary = buildCapitalSummary(data, asOf, currency);
+  const component = accountId
+    ? summary.components.find((c) => c.account_id === accountId)
+    : undefined;
+  const forecast = buildDividendForecast(
+    data,
+    component ? [accountId!] : data.accounts.map((a) => a.id),
+    currency,
+    asOf,
+  );
+  return {
+    capital: component ? component.amount_reporting : summary.total,
+    annualDividend: forecast.total,
+    scoped: component !== undefined,
+  };
 }
 
 /**

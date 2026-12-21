@@ -77,7 +77,7 @@ erDiagram
 
 Stores: `accounts`, `instruments` (unique ticker), `operations`, `import_batches`, `prices`, `fx_rates`, `balance_snapshots`, `goals`, `meta`.
 
-**Goal amounts carry their own currency** (`GoalRecord.currency`, optional — rows created before the field existed read as RUB); `convertGoalAmount` (`@core/domain/goals`) converts at the as-of rate, decimal string in/out (a missing rate converts to zero — entry sites must check `getRate` first and never zero user input).
+**Goal amounts carry their own currency** (`GoalRecord.currency`, optional — rows created before the field existed read as RUB); `convertGoalAmount` (`@core/domain/goals`) converts at the as-of rate, decimal string in/out (a missing rate converts to zero — entry sites must check `getRate` first and never zero user input). **Goals carry a required broker-account link** (`GoalRecord.account_id`, optional on legacy rows): `goalBaselines` scopes the projection capital to that account's capital component and the dividend forecast to its ops; unresolvable ids fall back to total capital (all accounts).
 
 **Money-as-string invariant:** every amount is a decimal **string** (`"533.00"`); arithmetic goes through `@core/domain/decimal` helpers only — never `Number` math on money. The UI trust boundary enforces it: every free-text money input (operation amounts, trade qty/price, manual price override, manual FX rate) is gated by `isValidDecimal` (`frontend-vue/src/utils/decimal.ts`, sharing the core `STRICT_DEC` grammar), so junk (`"1,5"`, `"abc"`) can never reach storage — it would throw during every replay/valuation read.
 

@@ -14,7 +14,7 @@ import { useUiStore } from "@/stores/ui";
 import BottomSheet from "@/components/BottomSheet.vue";
 import DatePicker from "@/components/DatePicker.vue";
 import SegmentedControl from "@/components/SegmentedControl.vue";
-import { inputClass } from "@/utils/inputStyles";
+import { inputClass, selectClass } from "@/utils/inputStyles";
 
 const props = defineProps<{
   opened: boolean;
@@ -34,6 +34,7 @@ const TYPES: ReadonlyArray<{ value: GoalType; label: string }> = [
 const form = reactive({
   name: "",
   type: "capital" as GoalType,
+  account_id: "",
   amount: "",
   currency: "RUB",
   target_date: "",
@@ -92,6 +93,9 @@ watch(
     const goal = props.goal;
     form.name = goal?.name ?? "";
     form.type = goal?.type ?? "capital";
+    // Legacy rows carry no account — require a fresh pick (first broker as
+    // the starting suggestion); new goals start at the first broker too.
+    form.account_id = goal?.account_id ?? data.brokerAccounts[0]?.id ?? "";
     form.amount = goal ? roundGoalMoney(goal.amount) : "";
     // Legacy rows carry no currency — they read as RUB (convertGoalAmount rule).
     form.currency = goal ? goal.currency ?? "RUB" : ui.displayCurrency;
@@ -114,6 +118,8 @@ function strictDecimal(raw: string): Decimal | null {
 
 const canSave = computed(() => {
   if (!form.name.trim() || !form.target_date) return false;
+  // Account association is required — the projection is scoped to it.
+  if (!form.account_id) return false;
   const amount = strictDecimal(form.amount);
   if (amount === null || !amount.isPositive()) return false;
   // Top-up is optional; when present it must be a non-negative decimal.
@@ -132,6 +138,7 @@ async function save(): Promise<void> {
   const payload = {
     name: form.name.trim(),
     type: form.type,
+    account_id: form.account_id,
     amount: strictDecimal(form.amount)!.toString(),
     currency: form.currency,
     target_date: form.target_date,
@@ -192,6 +199,19 @@ async function remove(): Promise<void> {
         <span class="text-xs text-gray-500 dark:text-gray-400">{{ t("goals.type") }}</span>
         <SegmentedControl v-model="form.type" :options="TYPES" />
       </div>
+
+      <label class="flex min-w-0 flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
+        {{ t("goals.account") }}
+        <select v-model="form.account_id" :class="selectClass">
+          <option v-if="!form.account_id" value="" disabled>{{ t("goals.accountPick") }}</option>
+          <option v-for="account in data.brokerAccounts" :key="account.id" :value="account.id">
+            {{ account.name }}
+          </option>
+        </select>
+        <p v-if="data.brokerAccounts.length === 0" class="text-xs text-amber-600 dark:text-amber-400">
+          {{ t("goals.accountNone") }}
+        </p>
+      </label>
 
       <div class="flex min-w-0 flex-col gap-1">
         <span class="text-xs text-gray-500 dark:text-gray-400">{{ t("goals.currency") }}</span>

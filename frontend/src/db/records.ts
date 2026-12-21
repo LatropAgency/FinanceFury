@@ -151,6 +151,11 @@ export interface GoalRecord {
   name: string;
   /** "capital" = target net worth; "dividends" = target annual dividend income. */
   type: GoalType;
+  /** Broker account the goal tracks — progress is measured against that
+   * account's value and its dividend forecast. Rows created before the field
+   * existed carry no value and read as total capital until edited (editor
+   * requires the pick on every save). */
+  account_id?: string;
   /** Target amount, decimal string in `currency`. */
   amount: string;
   /** Currency code of `amount`/`monthly_topup` (e.g. "RUB"). Rows created

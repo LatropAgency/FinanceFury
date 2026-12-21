@@ -61,6 +61,8 @@ export interface OperationInput {
 export interface GoalInput {
   name: string;
   type: GoalType;
+  /** Broker account the goal tracks (progress base + dividend scope). */
+  account_id: string;
   /** Target amount, decimal string. */
   amount: string;
   /** Currency code of amount/monthly_topup (e.g. "RUB"). */
@@ -446,6 +448,7 @@ export const useDataStore = defineStore("data", () => {
       id: newId(),
       name: input.name.trim(),
       type: input.type,
+      account_id: input.account_id,
       amount: input.amount,
       currency: input.currency,
       target_date: input.target_date,
