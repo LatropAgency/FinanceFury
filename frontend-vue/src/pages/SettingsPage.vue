@@ -20,7 +20,6 @@ import { clearSession, isSignedIn, startSignIn } from "@core/drive/auth";
 import { deleteFile, listSnapshots, snapshotFileName } from "@core/drive/api";
 import type { SnapshotMeta } from "@core/drive/api";
 import { migrateFromBackend } from "@core/migration/seed";
-import { loadTestData, clearTestData } from "@/demo/testData";
 import { useDataStore } from "@/stores/data";
 import { usePricesStore } from "@/stores/prices";
 import { useUiStore, type ThemeMode } from "@/stores/ui";
@@ -216,7 +215,8 @@ const historyOpen = ref(false);
 /** Advanced tools (recovery key, legacy migration) stay collapsed by default. */
 const advancedOpen = ref(false);
 
-/** Demo dataset (dev aid): id-scoped load/clear, real rows untouched. */
+/** Demo dataset (dev-only aid, import.meta.env.DEV): id-scoped load/clear, real rows untouched. The loader is a dynamic import so production builds never fetch it. */
+const IS_DEV = import.meta.env.DEV;
 const testDataBusy = ref(false);
 const testDataMsg = ref<string | null>(null);
 const testDataError = ref<string | null>(null);
@@ -236,12 +236,16 @@ async function runTestDataAction(action: () => Promise<void>, doneMsg: string): 
   }
 }
 
-function loadTestDataAction(): Promise<void> {
+async function loadTestDataAction(): Promise<void> {
+  if (!IS_DEV) return;
+  const { loadTestData } = await import("@/demo/testData");
   return runTestDataAction(loadTestData, t("settings.testDataLoaded"));
 }
 
-function clearTestDataAction(): Promise<void> {
-  if (!window.confirm(t("settings.clearTestDataConfirm"))) return Promise.resolve();
+async function clearTestDataAction(): Promise<void> {
+  if (!IS_DEV) return;
+  if (!window.confirm(t("settings.clearTestDataConfirm"))) return;
+  const { clearTestData } = await import("@/demo/testData");
   return runTestDataAction(clearTestData, t("settings.testDataCleared"));
 }
 
@@ -785,7 +789,7 @@ function signOut(): void {
                 </div>
               </div>
             </div>
-            <div class="px-4 py-3">
+            <div v-if="IS_DEV" class="px-4 py-3">
               <div class="flex items-start gap-3">
                 <SettingIcon name="warning" tone="orange" />
                 <div class="min-w-0 flex-1 space-y-2">
