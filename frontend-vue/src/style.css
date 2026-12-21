@@ -37,6 +37,73 @@ body {
   main.full-width > div {
     max-width: none;
   }
+  /* Each page also has an inner <main> (stagger-in); its div children
+     (chart-row, cal-months-grid, chip rows) match `main > div` too —
+     drop the cap for them inside full-screen as well. */
+  main.full-width main > div {
+    max-width: none;
+  }
+  /* Deliberate exception: Settings stays a readable column even in
+     full-screen mode — settings rows at full width are unreadable. */
+  main.full-width > div.settings-root {
+    max-width: 46rem;
+    margin-inline: auto;
+  }
+}
+
+/* Settings → "На весь экран" (full screen): screens reflow to use the width.
+   The .full-width class exists on mobile too, so every rule is gated: lg
+   (1024px) for the reflow — between md and lg the column merely widens, and
+   phone layouts (<768px) are untouched. */
+@media (min-width: 1024px) {
+  /* Stat cards gain columns (4 cards: value / profit / passive / yield). */
+  main.full-width .stats-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  main.full-width .chart-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  main.full-width .cal-months-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+  main.full-width .goals-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+  /* Positions become aligned columns: ticker | qty | price | weight |
+     value (+P/L). Min column widths fit the lg viewport (~752px content). */
+  main.full-width .pos-grid {
+    display: grid;
+    grid-template-columns: minmax(9rem, 1.6fr) 5.5rem 7rem 5.5rem minmax(9rem, 1fr);
+    align-items: center;
+    gap: 0.75rem;
+  }
+  main.full-width .pos-head {
+    display: grid;
+  }
+  main.full-width .pos-col {
+    display: block;
+  }
+  main.full-width .pos-sub {
+    display: none;
+  }
+}
+
+/* Chart / month wrappers are single-column grids on narrow screens — the
+   gap reproduces the old space-y-4 spacing — and pair up in full-screen. */
+.chart-row,
+.cal-months-grid {
+  display: grid;
+  gap: 1rem;
+}
+
+/* Positions column header and per-column cells exist only in full-screen
+   mode; everywhere else rows keep the compact two-block layout. */
+.pos-head,
+.pos-col {
+  display: none;
 }
 
 body {

@@ -419,7 +419,7 @@ function signOut(): void {
 </script>
 
 <template>
-  <div>
+  <div class="settings-root">
     <Navbar :title="t('tabs.settings')" />
 
     <main class="settings-page stagger-in px-4 pb-10 pt-3">

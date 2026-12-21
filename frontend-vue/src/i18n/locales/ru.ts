@@ -149,6 +149,7 @@ export default {
     equity: "Акции",
     cash: "Средства на счетах",
     marketValue: "Рыночная стоимость",
+    weight: "Доля",
     cost: "Затраты",
     quantity: "Количество",
     avgPrice: "Средняя цена",

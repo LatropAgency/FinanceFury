@@ -345,20 +345,22 @@ const smartLabels = { today: t("view.today"), yesterday: t("picker.yesterday") }
         />
       </div>
 
-      <!-- Capital history chart -->
-      <section v-if="capital.history.length > 1" class="card p-3">
-        <div class="h-44 w-full">
-          <VChart :option="chartOption" autoresize />
-        </div>
-      </section>
+      <div v-if="capital.history.length > 1 || hasPie" class="chart-row">
+        <!-- Capital history chart -->
+        <section v-if="capital.history.length > 1" class="card p-3">
+          <div class="h-44 w-full">
+            <VChart :option="chartOption" autoresize />
+          </div>
+        </section>
 
-      <!-- Allocation by kind -->
-      <section v-if="hasPie" class="card p-3">
-        <div class="label px-1 pb-1.5">{{ t("capital.allocation") }}</div>
-        <div class="h-52 w-full">
-          <VChart :option="pieOption" autoresize />
-        </div>
-      </section>
+        <!-- Allocation by kind -->
+        <section v-if="hasPie" class="card p-3">
+          <div class="label px-1 pb-1.5">{{ t("capital.allocation") }}</div>
+          <div class="h-52 w-full">
+            <VChart :option="pieOption" autoresize />
+          </div>
+        </section>
+      </div>
 
       <!-- Accounts grouped by kind -->
       <section v-for="[kind, components] in componentsByKind" :key="kind" class="card overflow-hidden">

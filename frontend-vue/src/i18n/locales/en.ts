@@ -150,6 +150,7 @@ export default {
     marketValue: "Market value",
     cost: "Cost",
     quantity: "Quantity",
+    weight: "Weight",
     avgPrice: "Avg price",
     unrealized: "Unrealized P/L",
     realized: "Realized P/L",

@@ -106,7 +106,7 @@ watch(() => cal.heldTickers.join(","), () => void cal.ensureSchedules());
       </p>
 
       <!-- Month-grouped events -->
-      <template v-if="cal.months.length > 0">
+      <div v-if="cal.months.length > 0" class="cal-months-grid">
         <section v-for="m in cal.months" :key="m.month" class="card overflow-hidden">
           <div
             class="label flex items-center justify-between border-b border-gray-100 px-4 py-2.5 dark:border-white/5"
@@ -144,7 +144,7 @@ watch(() => cal.heldTickers.join(","), () => void cal.ensureSchedules());
             </li>
           </ul>
         </section>
-      </template>
+      </div>
       <p v-else class="py-6 text-center text-sm text-gray-400">{{ t("calendar.empty") }}</p>
     </main>
   </div>

@@ -186,7 +186,7 @@ const chartOption = computed(() => {
     <main class="flex flex-col gap-4 px-4 pt-3">
 
       <!-- Goal cards: tap to select, long-press-free edit via a pencil chip. -->
-      <section v-if="sortedGoals.length > 0" class="flex flex-col gap-2">
+      <section v-if="sortedGoals.length > 0" class="goals-list flex flex-col gap-2">
         <button
           v-for="goal in sortedGoals"
           :key="goal.id"

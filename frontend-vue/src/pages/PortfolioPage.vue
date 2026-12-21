@@ -817,7 +817,7 @@ function weightText(pos: PositionOut): string | null {
       <!-- ============ Обзор ============ -->
       <template v-if="activeTab === 'overview'">
       <!-- Stat cards: value / profit / passive income % / yield -->
-      <section class="grid grid-cols-2 gap-3">
+      <section class="stats-grid grid grid-cols-2 gap-3">
         <div class="card p-3">
           <div class="label">{{ t("portfolio.marketValue") }}</div>
           <div class="mt-1 text-sm font-semibold tabular-nums text-gray-900 dark:text-gray-100">
@@ -1037,6 +1037,7 @@ function weightText(pos: PositionOut): string | null {
         {{ t("portfolio.dividendsEmpty") }}
       </p>
 
+      <div v-if="cal.dividendEvents.length > 0" class="chart-row">
       <!-- Dividends received per month (display currency, tax-mode aware) -->
       <section v-if="dividendByMonth.length > 0" class="card p-3">
         <div class="label px-1 pb-1.5">{{ t("portfolio.dividendsByMonth") }}</div>
@@ -1103,10 +1104,12 @@ function weightText(pos: PositionOut): string | null {
           <VChart :option="divHistoryChartOption" autoresize />
         </div>
       </section>
+      </div>
       </template>
 
       <!-- ============ Обзор (continued) ============ -->
       <template v-if="activeTab === 'overview'">
+      <div class="chart-row">
       <!-- Summary details (equity, cash, P/L rows kept from the old hero card) -->
       <section class="card overflow-hidden">
         <dl class="divide-y divide-gray-100 px-4 text-sm dark:divide-gray-800">
@@ -1169,6 +1172,7 @@ function weightText(pos: PositionOut): string | null {
           {{ portfolio.sectorError }}
         </p>
       </section>
+      </div>
 
       <!-- Positions -->
       <section v-if="portfolio.positions.length > 0" class="space-y-2">
@@ -1206,11 +1210,18 @@ function weightText(pos: PositionOut): string | null {
           </FilterChip>
         </div>
         <div class="card overflow-hidden">
+          <div class="pos-head pos-grid label border-b border-gray-100 px-4 py-2.5 dark:border-white/5">
+            <span>{{ t("ops.ticker") }}</span>
+            <span class="text-right">{{ t("portfolio.quantity") }}</span>
+            <span class="text-right">{{ t("ops.price") }}</span>
+            <span class="text-right">{{ t("portfolio.weight") }}</span>
+            <span class="text-right">{{ t("portfolio.marketValue") }}</span>
+          </div>
           <ul class="divide-y divide-gray-100 dark:divide-gray-800">
             <li
               v-for="pos in sortedPositions"
               :key="pos.ticker"
-              class="flex cursor-pointer items-center justify-between gap-3 px-4 py-2.5 transition-colors duration-150 hover:bg-gray-50 active:bg-gray-100 dark:hover:bg-white/[0.04] dark:active:bg-white/[0.07]"
+              class="pos-grid flex cursor-pointer items-center justify-between gap-3 px-4 py-2.5 transition-colors duration-150 hover:bg-gray-50 active:bg-gray-100 dark:hover:bg-white/[0.04] dark:active:bg-white/[0.07]"
               @click="openAsset(pos)"
             >
               <div class="min-w-0">
@@ -1225,12 +1236,21 @@ function weightText(pos: PositionOut): string | null {
                     {{ t("portfolio.noPrice") }}
                   </span>
                 </div>
-                <div class="truncate text-xs text-gray-500 dark:text-gray-400">
+                <div class="pos-sub truncate text-xs text-gray-500 dark:text-gray-400">
                   {{ formatAmount(pos.quantity, ui.localeTag) }} ×
                   {{ pos.price !== null ? formatMoney(pos.price, summaryCurrency, ui.localeTag) : "—" }}
                   <span v-if="weightText(pos)"> · {{ weightText(pos) }}</span>
                 </div>
               </div>
+              <span class="pos-col text-right text-sm tabular-nums text-gray-900 dark:text-gray-100">
+                {{ formatAmount(pos.quantity, ui.localeTag) }}
+              </span>
+              <span class="pos-col text-right text-sm tabular-nums text-gray-900 dark:text-gray-100">
+                {{ pos.price !== null ? formatMoney(pos.price, summaryCurrency, ui.localeTag) : "—" }}
+              </span>
+              <span class="pos-col text-right text-sm tabular-nums text-gray-500 dark:text-gray-400">
+                {{ weightText(pos) ?? "—" }}
+              </span>
               <div class="shrink-0 text-right">
                 <div class="text-sm tabular-nums text-gray-900 dark:text-gray-100">
                   {{ pos.market_value !== null ? formatMoney(pos.market_value, summaryCurrency, ui.localeTag) : "—" }}

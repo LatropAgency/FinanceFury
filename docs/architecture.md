@@ -96,6 +96,8 @@ Stores: `accounts`, `instruments` (unique ticker), `operations`, `import_batches
 
 Styling: Konsta components + Tailwind utility classes; accent blue-600; fixed bottom tabbar (~5rem + safe-area inset); bottom sheets for editors; `window.confirm` for destructive actions.
 
+Full-screen content width («На весь экран», Settings → Appearance, desktop-only): `main.full-width` drops the 46rem column cap (style.css, ≥768px), and at ≥1024px screens reflow: portfolio stat cards 4-up (`.stats-grid`), chart cards pair side-by-side (`.chart-row` wrappers on Capital history+pie, Portfolio dividends charts and summary+pie, Asset price+position), positions become aligned columns (`.pos-grid`: ticker / qty / price / weight / value+P/L, with `.pos-head` header and `.pos-col` cells shown only in full-screen, compact subline `.pos-sub` hidden), calendar month cards two-up (`.cal-months-grid`), goal cards two-up (`.goals-list`). Settings stays capped at 46rem (`div.settings-root` exception) — settings rows are unreadable full-width. Between 768–1024px the column merely widens; phone layouts are untouched (the `.full-width` class exists on mobile too, so every rule is media-gated).
+
 ## Quote routing
 
 `routeTickers` (engine.ts) splits instrument tickers:

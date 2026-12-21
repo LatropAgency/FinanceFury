@@ -278,6 +278,7 @@ async function saveCountry(): Promise<void> {
         </p>
       </section>
 
+      <div v-if="quote !== null || position !== null" class="chart-row">
       <!-- Price -->
       <section v-if="quote !== null || position !== null" class="card p-4">
         <div class="flex items-baseline justify-between gap-3">
@@ -367,6 +368,7 @@ async function saveCountry(): Promise<void> {
           </div>
         </dl>
       </section>
+      </div>
 
       <!-- Quick-add -->
       <section class="flex gap-2 overflow-x-auto px-1 py-0.5">
