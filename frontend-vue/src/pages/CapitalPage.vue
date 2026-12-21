@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** Tab 1 — Capital dashboard: hero, range segments, history chart, allocation, accounts, recent ops. */
+/** Tab 1 — Capital dashboard: hero, range segments, history chart, allocation, accounts. */
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { Navbar } from "konsta/vue";
@@ -11,7 +11,6 @@ import { useCapitalStore } from "@/stores/capital";
 import { useDataStore } from "@/stores/data";
 import { useUiStore } from "@/stores/ui";
 import { formatAmount, formatCompactNumber, formatMoney, moneyDecimal } from "@/format/money";
-import { formatSmartDate } from "@/utils/dates";
 import AsOfBar from "@/components/AsOfBar.vue";
 import DatePicker from "@/components/DatePicker.vue";
 import EmptyState from "@/components/EmptyState.vue";
@@ -237,13 +236,6 @@ const componentsByKind = computed<Array<[string, CapitalComponentOut[]]>>(() => 
   return [...map.entries()];
 });
 
-// --- recent operations peek ------------------------------------------------------
-const recentOps = computed(() =>
-  [...data.operations]
-    .sort((a, b) => b.op_date.localeCompare(a.op_date) || b.seq - a.seq)
-    .slice(0, 3),
-);
-
 function onCustomFrom(value: string | null): void {
   capital.setCustomRange(value, capital.customTo);
 }
@@ -251,7 +243,6 @@ function onCustomTo(value: string | null): void {
   capital.setCustomRange(capital.customFrom, value);
 }
 
-const smartLabels = computed(() => ({ today: t("view.today"), yesterday: t("picker.yesterday") }));
 </script>
 
 <template>
@@ -383,28 +374,6 @@ const smartLabels = computed(() => ({ today: t("view.today"), yesterday: t("pick
         </ul>
       </section>
 
-      <!-- Recent operations peek -->
-      <section class="card overflow-hidden">
-        <div class="border-b border-gray-100 px-4 py-2.5 dark:border-white/5">
-          <span class="label">{{ t("capital.recentOps") }}</span>
-        </div>
-        <ul v-if="recentOps.length" class="divide-y divide-gray-100 dark:divide-gray-800">
-          <li
-            v-for="op in recentOps"
-            :key="op.id"
-            class="flex items-baseline justify-between gap-3 px-4 py-2.5"
-          >
-            <span class="min-w-0 truncate text-sm text-gray-900 dark:text-gray-100">
-              {{ formatSmartDate(op.op_date, ui.localeTag, smartLabels) }} ·
-              {{ t(`types.${op.type}`, op.type) }}
-              <span v-if="op.comment" class="text-xs text-gray-400">· {{ op.comment }}</span>
-            </span>
-            <span class="shrink-0 text-sm tabular-nums text-gray-900 dark:text-gray-100">
-              {{ formatMoney(op.amount, op.currency, ui.localeTag) }}
-            </span>
-          </li>
-        </ul>
-      </section>
     </main>
   </div>
 </template>

@@ -140,7 +140,6 @@ export default {
     dayDelta: "Day",
     monthDelta: "Month",
     allocation: "Allocation",
-    recentOps: "Recent operations",
     range: {
       "1m": "1M",
       "3m": "3M",

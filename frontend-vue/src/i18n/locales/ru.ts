@@ -142,7 +142,6 @@ export default {
     dayDelta: "День",
     monthDelta: "Месяц",
     allocation: "Структура капитала",
-    recentOps: "Последние операции",
     range: {
       "1m": "1 мес.",
       "3m": "3 мес.",
