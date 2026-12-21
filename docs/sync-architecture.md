@@ -49,7 +49,7 @@ Both MOEX boards request `SECID,LAST,LCLOSEPRICE,LASTCHANGEPRCNT`; CETS omits `L
 - Age check is clock-skew safe (future stamps don't suppress refreshes forever)
 - The app never requires manual price entry: every instrument with an auto source is covered on boot
 - Failures never throw: they land in `quoteResult.errors` / `cbrResult.errors` / `backfillResult.errors` / `fxHistoryResult.errors` and are shown in the global amber banner (`App.vue`, hidden on Portfolio which renders the same detail inline); cached rows stay untouched
-- Status banners beside it: **degraded** (`banner.moexNoProxy` + link to Settings, hidden on the Settings route) when MOEX targets exist but no proxy is configured — suppressed when `VITE_PROXY_DISABLED=1` (a deliberate direct-fetch setup, not a missing config); **stale** (`banner.stalePrices` with the newest price-row date) when that date is older than today
+- Status banners beside it: **degraded** (`banner.moexNoProxy` + link to Settings, hidden on the Settings route) when MOEX targets exist but no proxy is configured — suppressed when `VITE_PROXY_DISABLED=1` or the runtime disable switch is on (a deliberate direct-fetch setup, not a missing config); **stale** (`banner.stalePrices` with the newest price-row date) when that date is older than today
 - The `window` "online" event re-runs whichever refresh last errored (`retryFailedSync`, quotes / CBR / backfill / FX archive) — a boot while offline self-heals on reconnect
 
 ### Price history backfill (`quotes/backfill.ts`)
@@ -71,11 +71,12 @@ The quote engine writes a single row stamped `today`, so capital history before 
 
 Browsers can't validate the MOEX certificate chain (Russian Trusted Root CA), so requests go through `quote-proxy` (Node, TLS validation skipped **for the `/moex` route only**; 30 s cache, single-flight). Dev: vite proxies `/quotes/moex|okx|cbr` (`VITE_PROXY_URL=/quotes`). Production: absolute `VITE_PROXY_URL` to a deployed instance (`render.yaml`, keep-warm workflow). When no proxy is set, quotes fall back to **direct browser fetch** — works for OKX/CBR (they echo CORS), but MOEX fails certificate validation without the proxy.
 
-**Three proxy-URL sources: disable flag wins, then runtime** (`frontend-vue/src/quotes/proxy.ts`):
+**Four proxy sources, in precedence: disable wins, then runtime URL, then build env** (`frontend-vue/src/quotes/proxy.ts`):
 
 - `VITE_PROXY_DISABLED=1` — build-time kill-switch: forces direct fetches over everything below (the proxy is optional; direct fetch works where the device trusts the Russian chain — MOEX echoes CORS, verified empirically).
+- Runtime disable flag — Dexie meta `quoteProxyDisabled`, the Settings → Advanced switch («Отключить прокси»): the per-device equivalent of the kill-switch for a deployed PWA. Reactive (`runtimeProxyDisabled`), so routing and the degraded banner flip without a reload; meta write errors leave the UI untouched.
+- Runtime URL — Dexie meta `quoteProxyUrl`, edited in Settings → Advanced («Прокси для котировок»). `initRuntimeProxy()` loads both at the top of `boot()` (BootGate) before any quote fetch; a failed meta read falls back to the env values. Saving applies immediately — `runtimeProxy` is a reactive ref, so `hasQuoteProxy()`, the degraded banner and fetch routing flip without a reload. Empty runtime value falls back to the build-time URL; invalid non-empty input in Settings surfaces an inline error instead of silently degrading. Both sources pass the same pure `normalizeProxyUrl` validator (absolute http(s) or same-origin prefix; protocol-relative and bare hosts rejected with a console warning).
 - `VITE_PROXY_URL` — build-time env (`PROXY_URL` constant).
-- Runtime URL — Dexie meta `quoteProxyUrl`, edited in Settings → Advanced («Прокси для котировок»). `initRuntimeProxyUrl()` loads it at the top of `boot()` (BootGate) before any quote fetch; a failed meta read falls back to the env URL. Saving applies immediately — `runtimeProxy` is a reactive ref, so `hasQuoteProxy()`, the degraded banner and fetch routing flip without a reload. Empty runtime value falls back to the build-time URL; invalid non-empty input in Settings surfaces an inline error instead of silently degrading. Both sources pass the same pure `normalizeProxyUrl` validator (absolute http(s) or same-origin prefix; protocol-relative and bare hosts rejected with a console warning).
 
 ### FX
 

@@ -10,6 +10,8 @@ import {
   PROXY_META_KEY,
   effectiveProxyUrl,
   normalizeProxyUrl,
+  runtimeProxyDisabled,
+  saveRuntimeProxyDisabled,
   saveRuntimeProxyUrl,
 } from "@/quotes/proxy";
 import { BALANCES_TEMPLATE_CSV, balancesExportFilename, buildBalancesCsv, parseBalancesCsv } from "@core/domain/balancesCsv";
@@ -276,6 +278,7 @@ const proxyUrlInput = ref("");
 const proxyUrlBusy = ref(false);
 const proxyUrlMsg = ref<string | null>(null);
 const proxyUrlError = ref<string | null>(null);
+const proxyToggleError = ref<string | null>(null);
 
 /** Effective base for the status line: runtime override, else build-time env. */
 const effectiveProxyBase = computed(() => effectiveProxyUrl());
@@ -308,6 +311,17 @@ async function saveProxyUrl(): Promise<void> {
     proxyUrlError.value = err instanceof Error ? err.message : String(err);
   } finally {
     proxyUrlBusy.value = false;
+  }
+}
+
+/** Disable switch (Settings → Advanced): flips the runtime flag; the ref only
+ * moves after a successful meta write, so a failed persist leaves the UI honest. */
+async function toggleProxyDisabled(): Promise<void> {
+  proxyToggleError.value = null;
+  try {
+    await saveRuntimeProxyDisabled(!runtimeProxyDisabled.value);
+  } catch (err) {
+    proxyToggleError.value = err instanceof Error ? err.message : String(err);
   }
 }
 
@@ -887,9 +901,11 @@ function signOut(): void {
                     <div class="settings-row-sub mt-0.5">{{ t("settings.proxyUrlHint") }}</div>
                   </div>
                   <div class="text-xs text-gray-400">
-                    {{ effectiveProxyBase !== ""
-                      ? t("settings.proxyUrlActive", { url: effectiveProxyBase })
-                      : t("settings.proxyUrlDirect") }}
+                    {{ runtimeProxyDisabled
+                      ? t("settings.proxyDisabledActive")
+                      : effectiveProxyBase !== ""
+                        ? t("settings.proxyUrlActive", { url: effectiveProxyBase })
+                        : t("settings.proxyUrlDirect") }}
                   </div>
                   <input
                     v-model="proxyUrlInput"
@@ -906,6 +922,22 @@ function signOut(): void {
                   </Button>
                   <p v-if="proxyUrlMsg" class="text-xs text-emerald-600 dark:text-emerald-400">{{ proxyUrlMsg }}</p>
                   <p v-if="proxyUrlError" class="text-xs text-red-600 dark:text-red-400">{{ proxyUrlError }}</p>
+                  <button
+                    type="button"
+                    class="flex w-full items-center justify-between gap-3 rounded-lg px-1 py-1 text-left"
+                    role="switch"
+                    :aria-checked="runtimeProxyDisabled"
+                    @click="toggleProxyDisabled"
+                  >
+                    <span class="min-w-0">
+                      <span class="settings-row-title block">{{ t("settings.proxyDisabled") }}</span>
+                      <span class="settings-row-sub block">{{ t("settings.proxyDisabledHint") }}</span>
+                    </span>
+                    <span class="ios-switch shrink-0" :class="{ 'ios-switch-on': runtimeProxyDisabled }" aria-hidden="true">
+                      <span class="ios-switch-knob"></span>
+                    </span>
+                  </button>
+                  <p v-if="proxyToggleError" class="text-xs text-red-600 dark:text-red-400">{{ proxyToggleError }}</p>
                 </div>
               </div>
             </div>

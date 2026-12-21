@@ -7,7 +7,7 @@ import { useUiStore } from "@/stores/ui";
 import { usePricesStore } from "@/stores/prices";
 import { useSyncStore } from "@/stores/sync";
 import { routeTickers } from "@/quotes/engine";
-import { PROXY_DISABLED, hasQuoteProxy } from "@/quotes/proxy";
+import { PROXY_DISABLED, hasQuoteProxy, runtimeProxyDisabled } from "@/quotes/proxy";
 import { formatDate, todayIso } from "@/utils/dates";
 import { runBackup } from "@core/sync/backup";
 import BootGate from "@/app/BootGate.vue";
@@ -39,12 +39,12 @@ const syncErrors = computed(() => [
  * fail. Say so instead of letting prices silently age; link to Settings where
  * the proxy URL can be set. `runtimeProxy` is reactive (via hasQuoteProxy),
  * so the banner disappears the moment the user saves a URL. `VITE_PROXY_DISABLED=1`
- * is a deliberate direct-fetch setup (trusted chain), not a missing config —
- * no banner there.
+ * or the runtime disable switch (Settings → Advanced) are deliberate
+ * direct-fetch setups (trusted chain), not a missing config — no banner there.
  */
 const moexDegraded = computed(() => {
   const moex = routeTickers(prices.quoteTargets.map((q) => q.ticker)).moex;
-  return moex.length > 0 && !hasQuoteProxy() && !PROXY_DISABLED;
+  return moex.length > 0 && !hasQuoteProxy() && !PROXY_DISABLED && !runtimeProxyDisabled.value;
 });
 
 /** Stale prices: valued instruments exist but no quote row is dated today. */

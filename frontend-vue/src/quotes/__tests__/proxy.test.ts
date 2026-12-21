@@ -90,15 +90,36 @@ describe("runtime proxy override (Settings → Advanced)", () => {
     expect(p.proxyUrl("cbr", "x")).toBe("https://build.example.com/cbr/x");
   });
 
-  it("initRuntimeProxyUrl loads the persisted URL at boot", async () => {
+  it("initRuntimeProxy loads the persisted URL at boot", async () => {
     const first = await loadProxy("");
     await first.saveRuntimeProxyUrl("https://rt.example.com");
     vi.resetModules();
     const fresh = await import("../proxy");
     expect(fresh.hasQuoteProxy()).toBe(false); // module state starts empty
-    await fresh.initRuntimeProxyUrl();
+    await fresh.initRuntimeProxy();
     expect(fresh.hasQuoteProxy()).toBe(true);
     expect(fresh.proxyUrl("moex", "/engines/x")).toBe("https://rt.example.com/moex/engines/x");
+  });
+
+  it("runtime disable flag forces direct fetches over a runtime URL", async () => {
+    const p = await loadProxy("https://build.example.com");
+    await p.saveRuntimeProxyUrl("https://runtime.example.com");
+    expect(await p.saveRuntimeProxyDisabled(true)).toBe(true);
+    expect(p.hasQuoteProxy()).toBe(false);
+    expect(p.effectiveProxyUrl()).toBe("");
+    expect(await p.saveRuntimeProxyDisabled(false)).toBe(false);
+    expect(p.hasQuoteProxy()).toBe(true);
+  });
+
+  it("initRuntimeProxy restores the persisted disable flag at boot", async () => {
+    const first = await loadProxy("");
+    await first.saveRuntimeProxyUrl("https://rt.example.com");
+    await first.saveRuntimeProxyDisabled(true);
+    vi.resetModules();
+    const fresh = await import("../proxy");
+    await fresh.initRuntimeProxy();
+    expect(fresh.runtimeProxyDisabled.value).toBe(true);
+    expect(fresh.hasQuoteProxy()).toBe(false);
   });
 });
 

@@ -9,6 +9,8 @@
  * Sources, in precedence order:
  * - `VITE_PROXY_DISABLED=1` (build-time env kill-switch) — forces direct
  *   fetches over everything below, for devices that trust the Russian chain;
+ * - the runtime disable flag (Settings → Advanced switch, Dexie meta) — the
+ *   per-device equivalent of the kill-switch for a deployed PWA;
  * - a runtime URL persisted in Dexie meta (Settings → Advanced), which wins
  *   over the build-time value when set — so a deployed PWA can point at any
  *   proxy without a rebuild;
@@ -23,6 +25,9 @@ import { getMeta, setMeta } from "@core/db/schema";
 
 /** Dexie meta key holding the runtime proxy URL ("" = unset → build-time env). */
 export const PROXY_META_KEY = "quoteProxyUrl";
+
+/** Dexie meta key holding the runtime disable flag ("1" = direct fetches). */
+export const PROXY_DISABLED_META_KEY = "quoteProxyDisabled";
 
 /**
  * Pure validation — `""` when unset or invalid, every consumer gates on this.
@@ -90,13 +95,27 @@ export const PROXY_DISABLED: boolean = import.meta.env.VITE_PROXY_DISABLED === "
  */
 export const runtimeProxy = ref("");
 
-/** Boot-time load of the persisted runtime URL. Never throws (Dexie errors fall back to env). */
-export async function initRuntimeProxyUrl(): Promise<void> {
+/** Runtime disable flag (Settings → Advanced switch). Reactive, same contract. */
+export const runtimeProxyDisabled = ref(false);
+
+/** Boot-time load of the persisted runtime URL + disable flag. Never throws
+ * (Dexie errors fall back to the build-time env). */
+export async function initRuntimeProxy(): Promise<void> {
   try {
     runtimeProxy.value = normalizeProxyUrl(await getMeta(PROXY_META_KEY), PROXY_META_KEY);
+    runtimeProxyDisabled.value = (await getMeta(PROXY_DISABLED_META_KEY)) === "1";
   } catch {
     runtimeProxy.value = "";
+    runtimeProxyDisabled.value = false;
   }
+}
+
+/** Apply + persist the runtime disable flag; the ref flips only after a
+ * successful meta write. Returns the new flag value. */
+export async function saveRuntimeProxyDisabled(disabled: boolean): Promise<boolean> {
+  await setMeta(PROXY_DISABLED_META_KEY, disabled ? "1" : "");
+  runtimeProxyDisabled.value = disabled;
+  return disabled;
 }
 
 /** Apply + persist a runtime URL; returns the normalized value ("" = invalid/unset). */
@@ -108,9 +127,10 @@ export async function saveRuntimeProxyUrl(value: string): Promise<string> {
   return normalized;
 }
 
-/** Effective base: the disable flag wins over everything, then runtime override, then build-time env. */
+/** Effective base: build-time kill-switch, then runtime disable flag, then
+ * runtime override, then build-time env. */
 export function effectiveProxyUrl(): string {
-  if (PROXY_DISABLED) return "";
+  if (PROXY_DISABLED || runtimeProxyDisabled.value) return "";
   return runtimeProxy.value !== "" ? runtimeProxy.value : PROXY_URL;
 }
 

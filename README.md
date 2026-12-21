@@ -34,7 +34,7 @@ Dev environment lives in `frontend-vue/.env.local` (gitignored):
 
 Dev/testing origin is **port 5174** (registered in the Google OAuth client).
 
-Production builds need an **absolute** `VITE_PROXY_URL` pointing at a deployed `quote-proxy` (see `render.yaml` + the Deployed demo section below). A **runtime URL** (Settings → Advanced «Прокси для котировок», persisted in Dexie meta `quoteProxyUrl`) wins over this env var — a deployed PWA can point at any proxy without a rebuild; empty there falls back to the build-time value. `VITE_PROXY_DISABLED=1` overrides both sources and forces direct fetches (degraded banner suppressed) — use it when the device trusts the MOEX certificate chain.
+Production builds need an **absolute** `VITE_PROXY_URL` pointing at a deployed `quote-proxy` (see `render.yaml` + the Deployed demo section below). A **runtime URL** (Settings → Advanced «Прокси для котировок», persisted in Dexie meta `quoteProxyUrl`) wins over this env var — a deployed PWA can point at any proxy without a rebuild; empty there falls back to the build-time value. A **runtime disable switch** (Settings → Advanced «Отключить прокси», Dexie meta `quoteProxyDisabled`) and `VITE_PROXY_DISABLED=1` both force direct fetches over every source (degraded banner suppressed) — use either when the device trusts the MOEX certificate chain.
 
 ### Checks
 

@@ -30,7 +30,7 @@ import {
 } from "@core/drive/auth";
 import { listSnapshots, type SnapshotMeta } from "@core/drive/api";
 import { ensureKey, runBackup, scheduleVisibilityBackup } from "@core/sync/backup";
-import { initRuntimeProxyUrl } from "@/quotes/proxy";
+import { initRuntimeProxy } from "@/quotes/proxy";
 import { isAutoBackupEnabled, setAutoBackupEnabled, stopAutoBackup } from "@core/sync/autoBackup";
 import { KeyMismatchError, restoreLatest } from "@core/sync/restore";
 import { importKey } from "@core/crypto/snapshotCrypto";
@@ -77,9 +77,10 @@ function enterCachedMode(dbEmpty: boolean): void {
 }
 
 async function boot(): Promise<void> {
-  // Runtime proxy URL (Settings → Advanced) must be live before any quote
-  // fetch below; a failed meta read falls back to the build-time env URL.
-  await initRuntimeProxyUrl();
+  // Runtime proxy settings (Settings → Advanced: URL + disable flag) must be
+  // live before any quote fetch below; a failed meta read falls back to the
+  // build-time env URL.
+  await initRuntimeProxy();
 
   if (DEV_SKIP_DRIVE) {
     phase.value = { kind: "ready" };
