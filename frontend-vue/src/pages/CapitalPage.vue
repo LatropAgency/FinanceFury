@@ -261,7 +261,12 @@ function onCustomTo(value: string | null): void {
         <div class="hero-value mt-1.5 tabular-nums text-gray-900 dark:text-gray-100">
           {{ heroValue }}
         </div>
-        <div v-if="deltaPct !== null" class="mt-2 flex items-center gap-1.5">
+        <!-- All-time % against the first (near-empty) point is meaningless —
+             all-time performance lives in the Portfolio risk section. -->
+        <div
+          v-if="deltaPct !== null && capital.historyRange !== 'all'"
+          class="mt-2 flex items-center gap-1.5"
+        >
           <span class="delta-pill" :class="deltaPositive ? 'delta-up' : 'delta-down'">
             <span class="text-[10px]">{{ deltaPositive ? "▲" : "▼" }}</span>
             {{ deltaPositive ? "+" : "" }}{{ formatAmount(deltaPct, ui.localeTag) }}%
