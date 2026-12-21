@@ -1296,15 +1296,17 @@ function weightText(pos: PositionOut): string | null {
 
       <!-- ============ Отчёт ============ -->
       <template v-if="activeTab === 'report'">
-        <div class="flex items-center gap-2">
-          <div class="min-w-0 flex-1">
+        <!-- Stacked on phones (two segments + chip never fit one row); single
+             row from sm up — same wrap pattern as the positions toolbar. -->
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="min-w-0 flex-1 basis-full sm:basis-auto">
             <SegmentedControl
               :model-value="reportGroup"
               :options="reportGroupOptions"
               @update:model-value="reportGroup = $event"
             />
           </div>
-          <div class="min-w-0 flex-1">
+          <div class="min-w-0 flex-1 basis-full sm:basis-auto">
             <SegmentedControl
               :model-value="reportPeriod"
               :options="reportPeriodOptions"

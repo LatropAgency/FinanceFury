@@ -2,7 +2,7 @@
 /** Monthly report metrics table (Snowball "Отчет" parity): metrics as rows,
     periods (months/quarters/years) as horizontally scrolling columns. Mirrors
     the CSV export exactly — same filtered/grouped rows. */
-import { computed } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import type { ReportGroup, ReportRow } from "@core/domain/reportCsv";
 import { useUiStore } from "@/stores/ui";
@@ -13,6 +13,24 @@ const props = defineProps<{ rows: readonly ReportRow[]; group: ReportGroup }>();
 
 const { t } = useI18n();
 const ui = useUiStore();
+
+/** Right-edge fade while columns remain behind the scroll edge — the clipped
+    last column otherwise reads as a rendering bug (no scrollbar at rest). */
+const scrollEl = ref<HTMLDivElement | null>(null);
+const moreRight = ref(false);
+
+function syncFade(): void {
+  const el = scrollEl.value;
+  moreRight.value = !!el && el.scrollWidth - el.clientWidth - el.scrollLeft > 4;
+}
+
+onMounted(() => {
+  syncFade();
+  window.addEventListener("resize", syncFade);
+});
+onBeforeUnmount(() => window.removeEventListener("resize", syncFade));
+// Group/period switches or data edits rebuild the table; re-check after render.
+watch(() => [props.rows, props.group], () => void nextTick(syncFade));
 
 /** `signed` rows get red/green tint; money cells round to whole units. */
 const rowDefs = computed<Array<{ key: keyof ReportRow; label: string; signed: boolean }>>(() => [
@@ -58,42 +76,51 @@ function columnLabel(period: string): string {
 
 <template>
   <div class="card p-3">
-    <div class="overflow-x-auto">
-      <table class="w-full text-xs">
-        <thead>
-          <tr>
-            <th class="sticky-col label px-2 py-1.5 text-left"></th>
-            <th
-              v-for="row in props.rows"
-              :key="row.period"
-              class="whitespace-nowrap px-2 py-1.5 text-right font-semibold text-gray-500 dark:text-gray-400"
+    <div class="relative">
+      <div ref="scrollEl" class="overflow-x-auto" @scroll.passive="syncFade">
+        <table class="w-full text-xs">
+          <thead>
+            <tr>
+              <th class="sticky-col label px-2 py-1.5 text-left"></th>
+              <th
+                v-for="row in props.rows"
+                :key="row.period"
+                class="whitespace-nowrap px-2 py-1.5 text-right font-semibold text-gray-500 dark:text-gray-400"
+              >
+                {{ columnLabel(row.period) }}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="def in rowDefs"
+              :key="def.key"
+              class="border-t border-gray-100 dark:border-white/5"
             >
-              {{ columnLabel(row.period) }}
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="def in rowDefs"
-            :key="def.key"
-            class="border-t border-gray-100 dark:border-white/5"
-          >
-            <th
-              class="sticky-col whitespace-nowrap px-2 py-1.5 text-left font-medium text-gray-700 dark:text-gray-300"
-            >
-              {{ def.label }}
-            </th>
-            <td
-              v-for="row in props.rows"
-              :key="row.period"
-              class="whitespace-nowrap px-2 py-1.5 text-right tabular-nums"
-              :class="cellClass(row, def)"
-            >
-              {{ cellText(row, def.key) }}
-            </td>
-          </tr>
-        </tbody>
-      </table>
+              <th
+                class="sticky-col whitespace-nowrap px-2 py-1.5 text-left font-medium text-gray-700 dark:text-gray-300"
+              >
+                {{ def.label }}
+              </th>
+              <td
+                v-for="row in props.rows"
+                :key="row.period"
+                class="whitespace-nowrap px-2 py-1.5 text-right tabular-nums"
+                :class="cellClass(row, def)"
+              >
+                {{ cellText(row, def.key) }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <!-- Scroll affordance: fades the clipped right edge while more columns
+           remain; matches the card bg so scrolled cells don't bleed through. -->
+      <div
+        v-show="moreRight"
+        class="table-fade pointer-events-none absolute inset-y-0 right-0 w-10"
+        aria-hidden="true"
+      ></div>
     </div>
   </div>
 </template>

@@ -207,6 +207,16 @@ body {
   background: #151b26;
 }
 
+/* Right-edge fade over a horizontally scrollable table while more columns
+   remain behind the edge — the clipped column otherwise reads as a bug
+   (iOS shows no scrollbar at rest). Card-bg gradient, sticky-col colors. */
+.table-fade {
+  background: linear-gradient(to left, #fff 25%, transparent);
+}
+.dark .table-fade {
+  background: linear-gradient(to left, #151b26 25%, transparent);
+}
+
 /* ---- Hero net-worth card ------------------------------------------------- */
 
 .hero-card {

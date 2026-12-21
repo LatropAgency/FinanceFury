@@ -48,7 +48,7 @@ Section tabs (local state, no routing changes): **Обзор · Дивиденд
 - Dividend forecast: top-8 upcoming + by-month chart; passive-income donut (forecast share per asset, top-8 + «другое») and forecast-yield bars (forecast ÷ market value × 100); 5-dot reliability rating = `round(5 × (0.6·coverage + 0.4·trend))`, too little history → 2 dots
 
 **Отчёт**
-- Monthly report table (Snowball parity): rows = period-end value, period-start value, change, realized P&L, dividends, taxes, fees, buys, sells, deal count, deposits, withdrawals; columns = periods. Grouping **По месяцам / По кварталам / По годам** (quarter/year buckets sum flows, take first start / last end); period filter **Всё / 1 год / 3 года / С начала года**. Change & realized tinted red/green by sign; period label column sticky; empty rows → inline hint
+- Monthly report table (Snowball parity): rows = period-end value, period-start value, change, realized P&L, dividends, taxes, fees, buys, sells, deal count, deposits, withdrawals; columns = periods. Grouping **По месяцам / По кварталам / По годам** (quarter/year buckets sum flows, take first start / last end); period filter **Всё / 1 год / 3 года / С начала года**. Change & realized tinted red/green by sign; period label column sticky; empty rows → inline hint. On narrow screens the grouping/period/export controls stack vertically; a right-edge fade over the table signals further columns behind the horizontal scroll
 - «Отчёт CSV» export mirrors the table exactly (grouping + period applied); filename follows grouping (`monthly_report.csv` / `quarterly_report.csv` / `yearly_report.csv`); utf-8-sig, `;` delimiter; amounts in the reporting currency via cached FX only
 
 ### Asset (`/asset/:isin`)
