@@ -6,7 +6,8 @@
     <script>
       // GitHub Pages SPA shim: history-mode routes 404 on the server.
       // Preserve the requested path in a query param and bounce back to index.html.
-      // main.ts reads ?p= (must start with "/") and restores it via replaceState.
+      // router/index.ts reads ?p= (must start with "/") and restores it via
+      // replaceState before createWebHistory captures the URL.
       (function () {
         var pathname = window.location.pathname;
         var search = window.location.search;

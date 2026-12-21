@@ -1,5 +1,14 @@
 import { createRouter, createWebHistory } from "vue-router";
 
+// GitHub Pages SPA shim (public/404.html): restore the originally requested path
+// BEFORE createWebHistory captures window.location — module imports are evaluated
+// before main.ts's body, so the shim must live here, not in main.ts.
+// Must start with "/" — never an off-site URL.
+const shimmed = new URLSearchParams(window.location.search).get("p");
+if (shimmed && shimmed.startsWith("/")) {
+  window.history.replaceState({}, "", decodeURIComponent(shimmed));
+}
+
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   // New navigation starts at the top — position lists are long, so tapping a
