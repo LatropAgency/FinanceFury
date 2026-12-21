@@ -36,7 +36,7 @@ Section tabs (local state, no routing changes): **Обзор · Дивиденд
 
 **Обзор**
 - Stat cards: market value, profit, passive income %, XIRR; summary rows (equity, free cash «Средства на счетах» — ledger-derived, unrealized/realized P&L, dividends)
-- Positions table sortable by market value / cost / unrealized / dividend yield / name; div yield 2 dp, weight 1 dp (weight = share of the scoped portfolio — all brokers or the selected broker, not per-account); «показывать проданные» toggle; currency segmented control
+- Positions table sortable by market value / cost / unrealized / dividend yield / name; div yield 2 dp, weight 1 dp (weight = share of the scoped portfolio — all brokers or the selected broker, not per-account); «показывать проданные» toggle; currency segmented control (RUB/USD always offered, plus every account currency and the current pick — switching away never hides the way back)
 - Allocation pies: ticker / account / type / sector / country / currency — a mode is offered only when it yields ≥ 2 slices (ticker always); «По вложениям» toggle switches the pie basis between market value and invested amount (position cost; accounts use remaining cost)
 - Value dynamics chart vs IMOEX (dashed benchmark): both series are time-weighted index-100 (TWR) — daily returns chain-linked net of that day's buy/sell cash flow, so a trade no longer shows up as a fake jump; headline «Опережает/Отстаёт от IMOEX на Y п.п.» over the selected range: gap = |portfolio TWR − benchmark TWR| in percentage points (no money amount — under TWR a RUB difference is meaningless)
 - Daily movers: top-10 gainers/losers from the live quote fetch (% change)

@@ -723,9 +723,12 @@ function openAsset(pos: PositionOut): void {
   router.push(`/asset/${encodeURIComponent(pos.isin ?? pos.ticker)}`);
 }
 
-/** Display-currency toggle: every currency actually in use, plus the current pick. */
+/** Display-currency toggle: RUB/USD baseline (React-parity fixed toggle) plus
+    account currencies and the current pick. The baseline must be fixed — deriving
+    options from the current pick alone hides e.g. USD after switching to RUB. */
 const currencyOptions = computed<Array<{ value: string; label: string }>>(() => {
-  const set = new Set<string>(data.brokerAccounts.map((a) => a.currency));
+  const set = new Set<string>(["RUB", "USD"]);
+  for (const acc of data.brokerAccounts) set.add(acc.currency);
   set.add(ui.displayCurrency);
   return [...set].sort().map((c) => ({ value: c, label: c }));
 });
