@@ -6,10 +6,13 @@
  * that don't trust its Russian Trusted Root CA. When unset, fetches go
  * direct (the historical behavior — fine on devices that trust the chain).
  *
- * Two sources, runtime first:
- * - `VITE_PROXY_URL` (build-time env, `PROXY_URL` below);
+ * Sources, in precedence order:
+ * - `VITE_PROXY_DISABLED=1` (build-time env kill-switch) — forces direct
+ *   fetches over everything below, for devices that trust the Russian chain;
  * - a runtime URL persisted in Dexie meta (Settings → Advanced), which wins
- *   when set — so a deployed PWA can point at any proxy without a rebuild.
+ *   over the build-time value when set — so a deployed PWA can point at any
+ *   proxy without a rebuild;
+ * - `VITE_PROXY_URL` (build-time env, `PROXY_URL` below).
  *
  * The proxy is a passthrough: it returns the raw upstream body, so the
  * moex/okx parsers here stay untouched — only the URL changes.
@@ -73,6 +76,14 @@ export function normalizeProxyUrl(raw: string | undefined, label = "VITE_PROXY_U
 export const PROXY_URL: string = normalizeProxyUrl(import.meta.env.VITE_PROXY_URL);
 
 /**
+ * Build-time kill-switch: `VITE_PROXY_DISABLED=1` forces direct fetches even
+ * when a proxy URL is configured (runtime meta or build env). The proxy is
+ * optional by design — direct fetches work wherever the device trusts MOEX's
+ * Russian Trusted Root CA and MOEX echoes CORS (verified empirically).
+ */
+export const PROXY_DISABLED: boolean = import.meta.env.VITE_PROXY_DISABLED === "1";
+
+/**
  * Runtime override (Settings → Advanced). A reactive ref so `hasQuoteProxy()`
  * flips immediately in the UI after the user saves a URL — banners and fetch
  * gating both read through here.
@@ -97,8 +108,9 @@ export async function saveRuntimeProxyUrl(value: string): Promise<string> {
   return normalized;
 }
 
-/** Effective base: runtime override wins, build-time env is the fallback. */
+/** Effective base: the disable flag wins over everything, then runtime override, then build-time env. */
 export function effectiveProxyUrl(): string {
+  if (PROXY_DISABLED) return "";
   return runtimeProxy.value !== "" ? runtimeProxy.value : PROXY_URL;
 }
 

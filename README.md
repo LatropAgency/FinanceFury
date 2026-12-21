@@ -30,10 +30,11 @@ Dev environment lives in `frontend-vue/.env.local` (gitignored):
 | `VITE_GOOGLE_CLIENT_SECRET` | (OAuth secret) | Drive backup sign-in |
 | `VITE_SKIP_DRIVE=0` | `0` | `1` disables Drive entirely (dev builds only) |
 | `VITE_PROXY_URL=/quotes` | `/quotes` | Same-origin quote routes via the vite dev proxy (`vite.config.ts` → `/quotes/moex\|okx\|cbr`) |
+| `VITE_PROXY_DISABLED=` | (unset) | `1` forces direct quote fetches even when a proxy URL is configured — the proxy is optional; direct fetch works where the device trusts the Russian Trusted Root CA |
 
 Dev/testing origin is **port 5174** (registered in the Google OAuth client).
 
-Production builds need an **absolute** `VITE_PROXY_URL` pointing at a deployed `quote-proxy` (see `render.yaml` + the Deployed demo section below). A **runtime URL** (Settings → Advanced «Прокси для котировок», persisted in Dexie meta `quoteProxyUrl`) wins over this env var — a deployed PWA can point at any proxy without a rebuild; empty there falls back to the build-time value.
+Production builds need an **absolute** `VITE_PROXY_URL` pointing at a deployed `quote-proxy` (see `render.yaml` + the Deployed demo section below). A **runtime URL** (Settings → Advanced «Прокси для котировок», persisted in Dexie meta `quoteProxyUrl`) wins over this env var — a deployed PWA can point at any proxy without a rebuild; empty there falls back to the build-time value. `VITE_PROXY_DISABLED=1` overrides both sources and forces direct fetches (degraded banner suppressed) — use it when the device trusts the MOEX certificate chain.
 
 ### Checks
 

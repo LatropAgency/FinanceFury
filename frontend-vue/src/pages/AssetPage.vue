@@ -22,6 +22,7 @@ import { useUiStore } from "@/stores/ui";
 import { formatAmount, formatMoney, moneyDecimal } from "@/format/money";
 import { errMessage } from "@/quotes/moex";
 import { formatDate } from "@/utils/dates";
+import { quoteDisplayPrice } from "@/utils/quoteDisplay";
 import { isValidDecimal } from "@/utils/decimal";
 import { inputClass } from "@/utils/inputStyles";
 
@@ -78,6 +79,19 @@ const position = computed(
 const summaryCurrency = computed(() => portfolio.perBroker[0]?.currency ?? ui.displayCurrency);
 
 const quote = computed(() => prices.quotesByTicker.get(ticker.value) ?? null);
+
+/**
+ * Quote price in the display currency — raw price rows carry no currency
+ * (MOEX=RUB, OKX=USDT), so the quote line must convert like every builder
+ * does; showing the raw value mislabels foreign-currency quotes.
+ */
+const quotePriceDisplay = computed<string | null>(() => {
+  const q = quote.value;
+  if (q === null) return null;
+  // ui.asOf, not q.date: the portfolio builder converts at asOf, so this line
+  // and the portfolio row must share the rate date.
+  return quoteDisplayPrice(q.price, q.source, ui.asOf, data.fxRates, ui.displayCurrency);
+});
 
 /**
  * Manual price form shown only when no *usable* automatic quote exists —
@@ -310,7 +324,7 @@ async function saveCountry(): Promise<void> {
       <section v-if="quote !== null || position !== null" class="card p-4">
         <div class="flex items-baseline justify-between gap-3">
           <span class="text-sm tabular-nums font-semibold text-gray-900 dark:text-gray-100">
-            {{ quote !== null ? formatMoney(quote.price, summaryCurrency, ui.localeTag) : "—" }}
+            {{ quotePriceDisplay !== null ? formatMoney(quotePriceDisplay, ui.displayCurrency, ui.localeTag) : "—" }}
           </span>
           <span v-if="quote !== null" class="text-xs text-gray-500 dark:text-gray-400">
             {{ t("portfolio.lastPriceDate", { date: formatDate(quote.date, ui.localeTag) }) }}

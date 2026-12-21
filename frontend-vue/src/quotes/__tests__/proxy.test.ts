@@ -101,3 +101,39 @@ describe("runtime proxy override (Settings → Advanced)", () => {
     expect(fresh.proxyUrl("moex", "/engines/x")).toBe("https://rt.example.com/moex/engines/x");
   });
 });
+
+describe("VITE_PROXY_DISABLED kill-switch", () => {
+  beforeEach(async () => {
+    await db.meta.clear();
+  });
+
+  async function load(url: string, disabled: string | undefined): Promise<typeof import("../proxy")> {
+    vi.resetModules();
+    vi.stubEnv("VITE_PROXY_URL", url);
+    vi.stubEnv("VITE_PROXY_DISABLED", disabled ?? "");
+    return await import("../proxy");
+  }
+
+  it("disabled=1 forces direct fetches over a build-time URL", async () => {
+    const p = await load("https://build.example.com", "1");
+    expect(p.PROXY_DISABLED).toBe(true);
+    expect(p.hasQuoteProxy()).toBe(false);
+    expect(p.effectiveProxyUrl()).toBe("");
+  });
+
+  it("disabled=1 wins over the runtime meta URL too", async () => {
+    const p = await load("https://build.example.com", "1");
+    await p.saveRuntimeProxyUrl("https://runtime.example.com");
+    expect(p.hasQuoteProxy()).toBe(false);
+    expect(p.effectiveProxyUrl()).toBe("");
+  });
+
+  it("empty or any non-1 value keeps the configured proxy", async () => {
+    const p = await load("https://build.example.com", "");
+    expect(p.PROXY_DISABLED).toBe(false);
+    expect(p.hasQuoteProxy()).toBe(true);
+    const q = await load("https://build.example.com", "true");
+    expect(q.PROXY_DISABLED).toBe(false);
+    expect(q.hasQuoteProxy()).toBe(true);
+  });
+});

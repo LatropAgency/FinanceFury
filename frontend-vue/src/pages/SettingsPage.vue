@@ -830,7 +830,7 @@ function signOut(): void {
                   <li
                     v-for="meta in group.metas"
                     :key="meta.fileId"
-                    class="flex items-center justify-between gap-2 border-t border-gray-100 px-4 py-2.5 dark:border-gray-800"
+                    class="flex items-center justify-between gap-2 border-t border-gray-100 px-4 py-2.5 transition-colors duration-150 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-white/[0.04]"
                   >
                     <!-- Tapping the row opens the detail sheet (date/size/diff vs current). -->
                     <button
