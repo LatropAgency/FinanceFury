@@ -147,7 +147,7 @@ Per leaf with `include_in_capital`: broker → live ledger equity; `formula` set
 
 ### FX precedence
 
-Latest `manual` ≤ D, else latest `cbr` ≤ D; lazy CBR fetch when missing. Past CBR dates are filled by the FX history archive (`quotes/fxArchive.ts`) — block-dated `cbr` rows — so `getRate` resolves for every chart day in the cached window.
+Latest `manual` ≤ D, else latest `cbr` ≤ D. Past CBR dates are filled by the FX history archive (`quotes/fxArchive.ts`) — block-dated `cbr` rows — so `getRate` resolves for every chart day in the cached window; when no row covers D, the latest known row wins (client-side fallback — charts and reports convert at the best available rate instead of collapsing to zero; null only when the currency has no rows at all).
 
 ## Known limits
 

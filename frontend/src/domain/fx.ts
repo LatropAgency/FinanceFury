@@ -8,6 +8,10 @@
  *   written by the explicit Settings › Курсы daily sync and by imported
  *   history; ad-hoc overrides are `manual`. Lookup precedence still mirrors
  *   get_rate: newer of latest-manual vs latest-cbr on-or-before the date wins.
+ * - Uncovered dates fall back to the latest known row instead of null: with
+ *   no quote proxy the CBR archive never loads, so only today's row exists
+ *   and every historical date would convert to zero. Charts and reports
+ *   convert at the best available rate instead of collapsing.
  *
  * Money-as-string: inputs/outputs are PyDecimal; callers serialize with pyStr.
  */
@@ -43,6 +47,9 @@ export function getLatestRate(
 /**
  * Python CbrService.get_rate: RUB → 1; otherwise the newer of the latest
  * manual and latest cbr rates on-or-before `asOf`; null when neither exists.
+ *
+ * Client-side fallback: when no row covers `asOf`, the latest known row wins
+ * (see module docstring) — null only when the currency has no rows at all.
  */
 export function getRate(
   rates: readonly FxRateRecord[],
@@ -53,6 +60,11 @@ export function getRate(
   if (code === "RUB") {
     return ONE;
   }
+  return newerOf(rates, code, asOf) ?? newerOf(rates, code, "9999-12-31");
+}
+
+/** Newer of latest-manual vs latest-cbr on-or-before `asOf`; null if neither. */
+function newerOf(rates: readonly FxRateRecord[], code: string, asOf: string): PyDecimal | null {
   const manual = getLatestRate(rates, code, asOf, "manual");
   const cbr = getLatestRate(rates, code, asOf, "cbr");
   if (manual && cbr) {

@@ -163,9 +163,13 @@ describe("buildValueHistory", () => {
 
     // 02-10: 10 × 120 USD = 1200 → ×90 = 108000 RUB.
     expect(pts.at(-1)).toEqual({ date: "2024-02-10", value: "108000", flow: "0" });
-    // 01-10: backfill 120 USD → 1200 × 90... but no rate ≤ 01-10 → ZERO →
-    // trimmed as a leading zero point (its buy flow converts to ZERO too).
-    expect(pts).toEqual([{ date: "2024-02-10", value: "108000", flow: "0" }]);
+    // 01-10: uncovered date → getRate falls back to the latest known rate (90,
+    // see fx.test.ts): 10 × 120 backfilled USD × 90 = 108000 RUB, and the buy
+    // flow converts too (1000 USD × 90 = 90000) instead of collapsing to ZERO.
+    expect(pts).toEqual([
+      { date: "2024-01-10", value: "108000", flow: "90000" },
+      { date: "2024-02-10", value: "108000", flow: "0" },
+    ]);
   });
 
   it("aggregates accounts with different change days (forward-fill across union)", () => {

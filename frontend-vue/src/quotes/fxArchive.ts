@@ -3,11 +3,12 @@
  * converts non-RUB holdings on every chart day.
  *
  * Why: only today's CBR rate is synced (stores/prices.ts syncCbrRates), so
- * past chart days resolve `getRate` to null and `convertAmount` collapses to
- * ZERO — a USD/EUR holding's line reads zero before the first sync date. The
- * archive endpoint `XML_daily.asp?date_req=DD.MM.YYYY` returns the latest rate
- * block on-or-before the requested date, in the same XML_daily format the
- * daily feed serves, so parseCbrDaily parses it as-is.
+ * past chart days have no covering rate row — without the archive `getRate`
+ * falls back to the latest known rate (today's), flattening history at one
+ * rate; the archive restores real per-date conversion. The archive endpoint
+ * `XML_daily.asp?date_req=DD.MM.YYYY` returns the latest rate block
+ * on-or-before the requested date, in the same XML_daily format the daily
+ * feed serves, so parseCbrDaily parses it as-is.
  *
  * Proxy-only: www.cbr.ru sends no CORS headers (verified) and the JSON mirror
  * has no archive, so the store gates this on hasQuoteProxy() — with no proxy

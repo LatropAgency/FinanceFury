@@ -83,7 +83,9 @@ CBR daily rates into `fx_rates` (`source=cbr`), synced at boot (throttled 15 min
 
 ### FX history archive (`quotes/fxArchive.ts`)
 
-The daily CBR sync is today-only, so past chart days resolve `getRate` to null and `convertAmount` collapses non-RUB legs to zero. `syncFxHistory()` fills the window `[firstEventDate, today]` at boot (last phase, after backfill; never blocks the UI):
+The daily CBR sync is today-only, so past chart days would resolve `getRate` to null and `convertAmount` collapse non-RUB legs to zero. `syncFxHistory()` fills the window `[firstEventDate, today]` at boot (last phase, after backfill; never blocks the UI):
+
+- **Uncovered-date fallback** — `getRate` (`@core/domain/fx`) no longer returns null when no row exists on/before the date: it falls back to the latest known row (manual-over-cbr precedence still applies), so charts/reports convert at the best available rate instead of collapsing to zero. This matters most without a proxy, where the archive never loads and only today's row exists — historical surfaces still convert (at today's rate) rather than reading $0. Null only when the currency has no rows at all.
 
 - **Proxy-only** — `www.cbr.ru` sends no CORS headers (verified empirically), so the run is gated on `hasQuoteProxy()`; with no proxy configured nothing is fetched. The archive endpoint `/scripts/XML_daily.asp?date_req=DD.MM.YYYY` returns the latest rate block **on-or-before** the requested date, in the same XML_daily format as the daily feed (windows-1251) → `parseCbrDaily` parses it as-is.
 - **Currency gate** — `requiredFxCurrencies()` plans only currencies capital history actually consumes (leaf-account conversion legs; crypto routes through USD and never consumes its own coin rate). Empty set (RUB-only data) → skip entirely.
