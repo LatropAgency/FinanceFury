@@ -70,3 +70,121 @@ export async function fetchOkxQuote(instId: string): Promise<{ quote: OkxQuote |
     error: `OKX ${instId}: ${lastError instanceof Error ? lastError.message : String(lastError)}`,
   };
 }
+
+// --- daily candle history (price backfill) ---
+
+export interface OkxCandle {
+  /** ISO date (YYYY-MM-DD, UTC — 1D-bar timestamps are UTC midnight). */
+  date: string;
+  /** Daily close, decimal string > 0. */
+  close: string;
+}
+
+interface OkxCandlesJson {
+  code?: string;
+  msg?: string;
+  /** [ts, o, h, l, c, vol, volCcy, volCcyQuote, confirm], newest-first. */
+  data?: string[][];
+}
+
+/** Rows per request — history-candles caps at 100. */
+export const OKX_CANDLE_LIMIT = 100;
+const DAY_MS = 86_400_000;
+
+/**
+ * Pure parser for one history-candles page. Throws on a non-"0" API code
+ * (mirrors parseOkxTicker); rows outside `[fromMs, ∞)` are skipped (the page may
+ * extend past the window start on the final page). `oldestTs` is the oldest
+ * timestamp in the batch (drives `before` pagination), null when no usable row.
+ */
+export function parseOkxCandles(json: OkxCandlesJson, fromMs: number): {
+  candles: OkxCandle[];
+  oldestTs: number | null;
+} {
+  if (json.code !== "0") {
+    throw new Error(`OKX ${json.code ?? "?"}: ${json.msg ?? "unknown error"}`);
+  }
+  const candles: OkxCandle[] = [];
+  let oldestTs: number | null = null;
+  for (const row of json.data ?? []) {
+    const ts = Number(row[0]);
+    if (!Number.isFinite(ts)) continue;
+    if (oldestTs === null || ts < oldestTs) oldestTs = ts;
+    if (ts < fromMs) continue; // before the requested window
+    const close = Number(row[4]);
+    if (!Number.isFinite(close) || close <= 0) continue;
+    candles.push({ date: new Date(ts).toISOString().slice(0, 10), close: String(close) });
+  }
+  return { candles, oldestTs };
+}
+
+/**
+ * Fetch 1D candles for `instId` from `from` to `till` (inclusive), paging 100
+ * rows per request. OKX's cursor params are inverted from intuition (verified
+ * against the live API): `before` is the exclusive LOWER bound (returns ts >
+ * before) and `after` is the exclusive UPPER bound (returns ts < after), rows
+ * newest-first. So `before` stays pinned at the window start while the `after`
+ * upper bound walks backwards via each page's oldest timestamp. Direct first
+ * (publicly trusted cert), proxy fallback on failure — same routing as
+ * fetchOkxQuote. Never throws — failures land in `error` (partial candles
+ * still returned).
+ */
+export async function fetchOkxCandles(
+  instId: string,
+  from: string,
+  till: string,
+): Promise<{ candles: OkxCandle[]; error: string | null }> {
+  const fromMs = Date.parse(`${from}T00:00:00Z`);
+  const tillMs = Date.parse(`${till}T00:00:00Z`);
+  const candles: OkxCandle[] = [];
+  const lower = fromMs - 1; // exclusive lower bound — includes the `from` candle
+  let upper = tillMs + DAY_MS; // exclusive upper bound — includes the `till` candle
+  for (;;) {
+    const query =
+      `/v5/market/history-candles?instId=${encodeURIComponent(instId)}&bar=1D` +
+      `&before=${lower}&after=${upper}&limit=${OKX_CANDLE_LIMIT}`;
+    const urls = [`${BASE}${query}`];
+    if (hasQuoteProxy()) urls.push(proxyUrl("okx", `/api${query}`));
+
+    let json: OkxCandlesJson | null = null;
+    let lastError: unknown = null;
+    let fetched = false;
+    for (const url of urls) {
+      try {
+        const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        json = (await res.json()) as OkxCandlesJson;
+        // API-level errors are definitive — proxying would not recover them.
+        if (json.code !== undefined && json.code !== "0") {
+          return { candles, error: `OKX ${instId}: ${json.code}: ${json.msg ?? "unknown error"}` };
+        }
+        fetched = true;
+        break;
+      } catch (err) {
+        lastError = err;
+      }
+    }
+    if (!fetched || json === null) {
+      return {
+        candles,
+        error: `OKX ${instId}: ${lastError instanceof Error ? lastError.message : String(lastError)}`,
+      };
+    }
+
+    let batch: ReturnType<typeof parseOkxCandles>;
+    try {
+      batch = parseOkxCandles(json, fromMs);
+    } catch (err) {
+      // 200 JSON without a usable code (malformed/block payload) — the parser
+      // throws; same definitive-failure class as a non-"0" code.
+      return { candles, error: `OKX ${instId}: ${err instanceof Error ? err.message : String(err)}` };
+    }
+    candles.push(...batch.candles);
+    const rows = json.data ?? [];
+    // Stop on the last page, or once the batch reaches the window start (every
+    // remaining page would be entirely pre-`from`).
+    if (rows.length < OKX_CANDLE_LIMIT || batch.oldestTs === null || batch.oldestTs <= fromMs) break;
+    upper = batch.oldestTs; // page further back (exclusive upper bound)
+  }
+  return { candles, error: null };
+}

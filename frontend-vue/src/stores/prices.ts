@@ -16,6 +16,8 @@ import type { FxRateRecord, PriceRecord } from "@core/db/records";
 import { newId, nowIso } from "@/utils/time";
 import { todayIso } from "@/utils/dates";
 import { runQuoteRefresh, type QuoteTarget } from "@/quotes/engine";
+import { planBackfill, buildBackfillRecords, fetchTargetHistory } from "@/quotes/backfill";
+import { collectCapitalEventDates } from "@core/domain/capital";
 import { fetchCbrDaily } from "@/quotes/cbr";
 import { errMessage } from "@/quotes/moex";
 import { useDataStore } from "./data";
@@ -285,6 +287,11 @@ export const usePricesStore = defineStore("prices", () => {
         }
       }
     }
+    // History backfill is idempotent via the row-coverage gate (no meta
+    // throttle): a covered DB plans to nothing, an uncovered one fills. Runs
+    // last so the fast quote/CBR refreshes land before the slow multi-page
+    // history fetches. Guards its own in-flight state; never throws.
+    await backfillPriceHistory();
   }
 
   // --- CBR daily FX sync -------------------------------------------------------
@@ -326,14 +333,71 @@ export const usePricesStore = defineStore("prices", () => {
     }
   }
 
+  // --- historical price backfill ------------------------------------------------
+  const backfillStatus = ref<"idle" | "running" | "done">("idle");
+  /** Last backfill outcome: rows written + per-instrument fetch errors. */
+  const backfillResult = ref<{ backfilled: number; errors: string[] } | null>(null);
+
   /**
-   * Re-run whichever refresh last errored (quotes / CBR) — wired to the
-   * `window` "online" event so a boot while offline self-heals on reconnect.
-   * Both functions guard their own in-flight state; never throws.
+   * Fill the capital-history window with dated price rows for every valued
+   * instrument whose history does not yet reach the window start
+   * (planBackfill). Runs after the boot quote refresh; the row-based coverage
+   * gate makes it idempotent — a completed backfill plans to nothing on the
+   * next boot, while a failed instrument stays uncovered and retries. Partial
+   * fetches are never persisted (a half-filled window would read as covered
+   * and strand the gap), so errors surface and the whole instrument retries.
+   * An instrument with no history at all (delisted, or a typo'd ticker) stays
+   * uncovered and silently retries each boot — one small request, the same
+   * silent semantics as the engine's missing quote. Never throws.
+   */
+  async function backfillPriceHistory(): Promise<void> {
+    if (backfillStatus.value === "running") return;
+    const targets = quoteTargets.value;
+    if (targets.length === 0) return;
+    const eventDates = collectCapitalEventDates(data.readData);
+    if (eventDates.length === 0) return; // no capital window to fill
+    const today = todayIso();
+    const items = planBackfill(targets, data.prices, eventDates[0], today);
+    if (items.length === 0) return; // every instrument already covered
+    backfillStatus.value = "running";
+    backfillResult.value = null;
+    const errors: string[] = [];
+    const records: PriceRecord[] = [];
+    const manualDates = new Set(
+      data.prices
+        .filter((p) => p.source === "manual")
+        .map((p) => `${p.instrument_id}:${p.date}`),
+    );
+    for (const item of items) {
+      const { points, source, error } = await fetchTargetHistory(item.target, item.from, item.to);
+      if (error) {
+        errors.push(error); // skip partial rows — retry the whole instrument later
+        continue;
+      }
+      records.push(...buildBackfillRecords(item.target, points, source, today, manualDates, nowIso()));
+    }
+    let persisted = 0;
+    try {
+      await data.upsertPrices(records);
+      persisted = records.length;
+    } catch (err) {
+      // IndexedDB write failed — nothing landed, so the coverage gate stays
+      // open and the next boot retries the whole set.
+      errors.push(errMessage(err));
+    }
+    backfillResult.value = { backfilled: persisted, errors };
+    backfillStatus.value = "done";
+  }
+
+  /**
+   * Re-run whichever refresh last errored (quotes / CBR / backfill) — wired to
+   * the `window` "online" event so a boot while offline self-heals on
+   * reconnect. Each function guards its own in-flight state; never throws.
    */
   function retryFailedSync(): void {
     if ((quoteResult.value?.errors.length ?? 0) > 0) void refreshQuotes();
     if ((cbrResult.value?.errors.length ?? 0) > 0) void syncCbrRates();
+    if ((backfillResult.value?.errors.length ?? 0) > 0) void backfillPriceHistory();
   }
 
   return {
@@ -358,6 +422,9 @@ export const usePricesStore = defineStore("prices", () => {
     cbrStatus,
     cbrResult,
     syncCbrRates,
+    backfillStatus,
+    backfillResult,
+    backfillPriceHistory,
     retryFailedSync,
   };
 });

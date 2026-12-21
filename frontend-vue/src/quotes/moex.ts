@@ -238,3 +238,48 @@ export async function fetchImoexHistory(
   }
   return { points, error: null };
 }
+
+// --- per-security daily history (price backfill) ---
+
+/**
+ * Fetch a security's daily closes from `from` to `till` (inclusive), paging 100
+ * rows per request. Same ISS history shape as IMOEX (TRADEDATE/CLOSE, trading
+ * days only), so `parseImoexHistory` parses it unchanged. Stocks live on TQBR,
+ * the `_TOM` FX/metals family on CETS — `board` picks the engine path. Rows are
+ * oldest-first; partial points before a failure are still returned. Never
+ * throws — failures land in `error`.
+ */
+export async function fetchMoexSecurityHistory(
+  ticker: string,
+  from: string,
+  till: string,
+  board: MoexBoard = "stock",
+): Promise<{ points: ImoexPoint[]; error: string | null }> {
+  const engine =
+    board === "currency"
+      ? "/history/engines/currency/markets/selt/boards/CETS"
+      : "/history/engines/stock/markets/shares/boards/TQBR";
+  const basePath =
+    `${engine}/securities/${encodeURIComponent(ticker)}.json` +
+    `?iss.only=history&history.columns=TRADEDATE,CLOSE` +
+    `&from=${encodeURIComponent(from)}&till=${encodeURIComponent(till)}`;
+  const points: ImoexPoint[] = [];
+  let start = 0;
+  for (;;) {
+    const path = `${basePath}&start=${start}`;
+    const url = hasQuoteProxy() ? proxyUrl("moex", path) : `${BASE}${path}`;
+    let json: ImoexHistoryJson;
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      json = (await res.json()) as ImoexHistoryJson;
+    } catch (err) {
+      return { points, error: `MOEX ${ticker}: ${errMessage(err)}` };
+    }
+    points.push(...parseImoexHistory(json));
+    const rows = json.history?.data ?? [];
+    if (rows.length < IMOEX_PAGE_SIZE) break; // last page reached
+    start += IMOEX_PAGE_SIZE;
+  }
+  return { points, error: null };
+}

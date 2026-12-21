@@ -90,10 +90,10 @@ Stores: `accounts`, `instruments` (unique ticker), `operations`, `import_batches
 | `router` | `/` capital · `/portfolio` · `/asset/:isin` · `/calendar` · `/goals` · `/operations` · `/settings` |
 | `stores` | Pinia: `data` (CRUD over Dexie), `capital`, `portfolio`, `operations`, `calendar`, `prices`, `ui` |
 | `pages` | Capital, Portfolio (Обзор/Дивиденды/Отчёт tabs — local state), Asset, Calendar, Goals, Operations, Settings |
-| `quotes` | `engine.ts` (routing), `moex.ts`, `okx.ts`, `cbr.ts`, `dividends.ts`, `sectors.ts`, `instruments.ts`, `proxy.ts` |
+| `quotes` | `engine.ts` (routing), `moex.ts`, `okx.ts`, `cbr.ts`, `backfill.ts` (historical price backfill), `dividends.ts`, `sectors.ts`, `instruments.ts`, `proxy.ts` |
 | `i18n` | ru / en locale files — **every user-facing string** goes through `t()` |
 | `demo` | Dev-only demo dataset (`testData.ts`) — synthetic tickers, all ids `test-`-prefixed; id-scoped `loadTestData`/`clearTestData` over Dexie (Settings → Advanced), numbers pinned by `__tests__/testData.test.ts` |
-| `app/BootGate.vue` | Boot sequence: Drive sign-in card when signed out — «Войти через Google» or «Продолжить без Drive» (local-only, no backup); then load all data → `autoRefreshOnBoot()` (quotes + CBR rates) |
+| `app/BootGate.vue` | Boot sequence: Drive sign-in card when signed out — «Войти через Google» or «Продолжить без Drive» (local-only, no backup); then load all data → `autoRefreshOnBoot()` (quotes + CBR rates + price history backfill) |
 
 Styling: Konsta components + Tailwind utility classes; accent blue-600; fixed bottom tabbar (~5rem + safe-area inset); bottom sheets for editors; `window.confirm` for destructive actions.
 
@@ -141,7 +141,7 @@ Identity ≈ 0 when prices cover all open lots. Finam CSV carries **no balances*
 
 Per leaf with `include_in_capital`: broker → live ledger equity; `formula` set → evaluate; else → latest `balance_snapshots` ≤ as-of. Then `haircut_pct`, payables negative, crypto via OKX `COIN-USDT` + FX → reporting currency.
 
-**History replay:** `replaySeries` (`@core/domain/ledger.ts`) walks the sorted operation list once and snapshots `cash` + deep-copied position lots at each requested date (same transitions as `replay()`, no per-date re-sort). `buildCapitalHistory` consumes it for broker leaf accounts, forward-fills non-broker balances and steps only on balance/broker event days; `buildAccountSeries` (`analytics.ts`) uses the same helper for the value/TWR timeline. Both advance per-instrument price cursors over ascending price rows instead of rescanning all prices per date. Golden read-model fixtures stay byte-identical.
+**History replay:** `replaySeries` (`@core/domain/ledger.ts`) walks the sorted operation list once and snapshots `cash` + deep-copied position lots at each requested date (same transitions as `replay()`, no per-date re-sort). `buildCapitalHistory` consumes it for broker leaf accounts, forward-fills non-broker balances and steps only on balance/broker event days; `buildAccountSeries` (`analytics.ts`) uses the same helper for the value/TWR timeline. Both advance per-instrument price cursors over ascending price rows instead of rescanning all prices per date. Golden read-model fixtures stay byte-identical. The window is only as old as the earliest price row — `quotes/backfill.ts` fills it on boot with daily closes (MOEX ISS history / OKX 1D candles) for every uncovered instrument, so history deltas and the hero range delta reflect real price movement instead of a cash-only base (see [sync-architecture.md](sync-architecture.md)).
 
 ### FX precedence
 

@@ -28,6 +28,7 @@ const router = useRouter();
 const syncErrors = computed(() => [
   ...(prices.quoteResult?.errors ?? []),
   ...(prices.cbrResult?.errors ?? []),
+  ...(prices.backfillResult?.errors ?? []),
 ]);
 
 /**
