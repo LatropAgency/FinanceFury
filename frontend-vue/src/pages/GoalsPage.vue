@@ -235,15 +235,22 @@ const chartOption = computed(() => {
         <section class="card">
           <!-- Fixed-height wrapper: vue-echarts injects height:100% that beats
                layered Tailwind utilities (see style.css). -->
-          <div class="h-56 w-full">
+          <!-- monthsToTarget = 0 (due/past): the projection collapses to a single
+               point — a chart of one flat dot reads as broken, so show a note. -->
+          <div v-if="projection.monthsToTarget > 0" class="h-56 w-full">
             <VChart :option="chartOption" autoresize />
           </div>
-          <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+          <p
+            class="text-xs text-gray-500 dark:text-gray-400"
+            :class="{ 'mt-2': projection.monthsToTarget > 0 }"
+          >
             {{
-              t(selectedGoal.type === "dividends" ? "goals.projectionNoteIncome" : "goals.projectionNote", {
-                months: projection.monthsToTarget,
-                currency: currencySymbol(ui.displayCurrency, ui.localeTag),
-              })
+              projection.monthsToTarget > 0
+                ? t(selectedGoal.type === "dividends" ? "goals.projectionNoteIncome" : "goals.projectionNote", {
+                    months: projection.monthsToTarget,
+                    currency: currencySymbol(ui.displayCurrency, ui.localeTag),
+                  })
+                : t("goals.projectionReached")
             }}
           </p>
         </section>

@@ -310,7 +310,7 @@ async function saveCountry(): Promise<void> {
             :placeholder="t('asset.countryPlaceholder')"
             :class="`flex-1 ${inputClass}`"
           />
-          <Button small filled rounded :disabled="countrySaving" @click="saveCountry">
+          <Button small inline filled rounded :disabled="countrySaving" @click="saveCountry">
             {{ t("common.save") }}
           </Button>
         </div>
@@ -344,6 +344,7 @@ async function saveCountry(): Promise<void> {
             />
             <Button
               small
+              inline
               filled
               rounded
               :disabled="!canSaveOverride || overrideSaving"

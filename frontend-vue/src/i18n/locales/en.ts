@@ -39,6 +39,7 @@ export default {
     offTrack: "Off track",
     projectionNote: "Projected over {months} mo from today's capital ({currency})",
     projectionNoteIncome: "Projected annual dividend income over {months} mo ({currency})",
+    projectionReached: "Goal date has arrived or passed — no projection to show.",
     deleteConfirm: "Delete this goal?",
     saveFailed: "Failed to save: {message}",
   },

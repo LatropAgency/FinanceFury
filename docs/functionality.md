@@ -69,7 +69,7 @@ Section tabs (local state, no routing changes): **Обзор · Дивиденд
 ### Goals (`/goals`)
 
 - Goal types: capital / dividends; sorted by nearest target date, then creation
-- 3-scenario projection: **topup** (green) / **flat** (grey) / **reinvest** (blue), amber dashed target line; on-track indicator
+- 3-scenario projection: **topup** (green) / **flat** (grey) / **reinvest** (blue), amber dashed target line; on-track indicator. When the target date has arrived or passed (months-to-target = 0) the projection collapses to a single point, so the chart is replaced by a short note instead
 - Projection math: income scales with capital — `income(cap) = annualForecast × cap / C₀`, spread evenly (annual ÷ 12)
 - Goals are included in Drive snapshots from snapshot version 2 on (amounts stay decimal strings); restoring an older v1 copy leaves local goals untouched instead of wiping them
 
