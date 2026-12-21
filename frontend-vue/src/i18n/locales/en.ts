@@ -8,6 +8,7 @@ export default {
     goals: "Goals",
     operations: "Operations",
     settings: "Settings",
+    menu: "Menu",
   },
   goals: {
     newGoal: "New goal",

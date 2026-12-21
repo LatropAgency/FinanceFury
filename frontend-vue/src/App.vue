@@ -33,11 +33,35 @@ const showTabbar = computed(() => route.name !== "not-found");
       <App class="!static">
         <div class="flex min-h-dvh flex-col md:flex-row">
           <aside
+            id="app-sidebar"
             v-if="showTabbar"
             class="sidebar hidden md:flex md:w-60 md:shrink-0 md:flex-col"
+            :class="{ 'sidebar-collapsed': ui.sidebarCollapsed }"
           >
-            <div class="px-5 pb-4 pt-6">
+            <div class="sidebar-top">
               <span class="sidebar-brand">{{ $t("app.name") }}</span>
+              <button
+                type="button"
+                class="burger"
+                :aria-label="$t('tabs.menu')"
+                :aria-expanded="!ui.sidebarCollapsed"
+                aria-controls="app-sidebar"
+                :title="$t('tabs.menu')"
+                @click="ui.sidebarCollapsed = !ui.sidebarCollapsed"
+              >
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M4 6.5h16M4 12h16M4 17.5h16" />
+                </svg>
+              </button>
             </div>
             <nav class="flex-1 space-y-1 px-3">
               <button
@@ -45,10 +69,11 @@ const showTabbar = computed(() => route.name !== "not-found");
                 :key="tab.name"
                 class="sidebar-link"
                 :class="{ 'sidebar-link-active': route.name === tab.name }"
+                :title="ui.sidebarCollapsed ? $t(tab.labelKey) : undefined"
                 @click="router.push(tab.to)"
               >
                 <TabIcon :name="tab.name" class="h-5 w-5 shrink-0" />
-                <span>{{ $t(tab.labelKey) }}</span>
+                <span class="sidebar-label">{{ $t(tab.labelKey) }}</span>
               </button>
             </nav>
           </aside>

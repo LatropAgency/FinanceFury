@@ -69,6 +69,8 @@ export const useUiStore = defineStore("ui", () => {
   const hideAmounts = persistedRef<boolean>("ui.hideAmounts", false);
   /** Desktop content width: false = centered 46rem column, true = full width. */
   const fullWidth = persistedRef<boolean>("ui.fullWidth", false);
+  /** Desktop sidebar collapsed to an icon rail (burger toggle in App.vue). */
+  const sidebarCollapsed = persistedRef<boolean>("ui.sidebarCollapsed", false);
   const localeTag = computed(() => LOCALE_TAGS[locale.value]);
 
   function setAsOf(value: string): void {
@@ -97,6 +99,7 @@ export const useUiStore = defineStore("ui", () => {
     displayCurrency,
     hideAmounts,
     fullWidth,
+    sidebarCollapsed,
     localeTag,
     setAsOf,
     resetAsOf,

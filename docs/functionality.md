@@ -17,7 +17,7 @@ Binding constraints (see also `AGENTS.md` §1); any change must either satisfy t
 
 ## Screens
 
-Bottom tabbar: **Портфель · Календарь · Цели · Операции · Настройки**; **Капитал** is the home screen (`/`).
+Bottom tabbar: **Портфель · Календарь · Цели · Операции · Настройки**; **Капитал** is the home screen (`/`). On desktop (≥768px) a left sidebar replaces the tabbar: the burger button beside the brand collapses it to a 4.5rem icon rail with a 200ms width animation (labels fade out, hover tooltips from the tab names, state persisted in `ui.sidebarCollapsed`, default expanded). Mobile is unchanged (sidebar hidden, bottom tabbar only).
 
 ### Capital (`/`)
 
