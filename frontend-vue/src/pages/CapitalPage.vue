@@ -35,7 +35,9 @@ const deltaPct = computed<string | null>(() => {
   if (pts.length < 2) return null;
   const first = moneyDecimal(pts[0]!.total);
   const last = moneyDecimal(pts[pts.length - 1]!.total);
-  if (first.isZero()) return null;
+  // Percent change is meaningless off a zero/negative base (e.g. negative cash
+  // before prices were set) — suppress it, same as the KPI deltas below.
+  if (!first.gt(0)) return null;
   return last.minus(first).div(first).mul(100).toFixed(1);
 });
 

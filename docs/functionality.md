@@ -23,7 +23,7 @@ Cross-cutting mobile/a11y behaviour: every tap target is ≥44px (segmented cont
 
 ### Capital (`/`)
 
-- Net-worth hero with a 650 ms count-up animation (honors `prefers-reduced-motion`)
+- Net-worth hero with a 650 ms count-up animation (honors `prefers-reduced-motion`); the range-delta pill (over the selected history range) is suppressed when the base ≤ 0, same rule as the KPI deltas below
 - Day/month KPI deltas — month delta only when history spans > 31 days; percent deltas suppressed when the base ≤ 0
 - Capital-structure pie (7-color palette, donut 48–70% radius)
 - Recent operations (last 3)
@@ -35,7 +35,7 @@ Section tabs (local state, no routing changes): **Обзор · Дивиденд
 
 **Обзор**
 - Stat cards: market value, profit, passive income %, XIRR; summary rows (equity, free cash «Средства на счетах» — ledger-derived, unrealized/realized P&L, dividends)
-- Positions table sortable by market value / cost / unrealized / dividend yield / name; div yield 2 dp, weight 1 dp; «показывать проданные» toggle; currency segmented control
+- Positions table sortable by market value / cost / unrealized / dividend yield / name; div yield 2 dp, weight 1 dp (weight = share of the scoped portfolio — all brokers or the selected broker, not per-account); «показывать проданные» toggle; currency segmented control
 - Allocation pies: ticker / account / type / sector / country / currency — a mode is offered only when it yields ≥ 2 slices (ticker always); «По вложениям» toggle switches the pie basis between market value and invested amount (position cost; accounts use remaining cost)
 - Value dynamics chart vs IMOEX (dashed benchmark): both series are time-weighted index-100 (TWR) — daily returns chain-linked net of that day's buy/sell cash flow, so a trade no longer shows up as a fake jump; headline «Опережает/Отстаёт от IMOEX на Y п.п.» over the selected range: gap = |portfolio TWR − benchmark TWR| in percentage points (no money amount — under TWR a RUB difference is meaningless)
 - Daily movers: top-10 gainers/losers from the live quote fetch (% change)

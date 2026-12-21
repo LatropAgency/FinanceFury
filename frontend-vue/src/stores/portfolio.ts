@@ -38,7 +38,7 @@ import {
   type RiskMetricsOut,
   type ValueHistoryPoint,
 } from "@core/domain/analytics";
-import { pyAbs, pyCmp, pyDecimal, pyDiv, pyMul, pySub, pyStr } from "@core/domain/decimal";
+import { pyAbs, pyAdd, pyCmp, pyDecimal, pyDiv, pyMul, pySub, pyStr } from "@core/domain/decimal";
 import { getMeta, setMeta } from "@core/db/schema";
 import { resolvePresetRange, type HistoryRangePreset } from "@core/utils/dateRange";
 import { errMessage, fetchImoexHistory, type ImoexPoint } from "@/quotes/moex";
@@ -138,14 +138,26 @@ export const usePortfolioStore = defineStore("portfolio", () => {
     activeBrokerId.value ? (perBroker.value[0]?.xirr ?? null) : null,
   );
 
-  const positions = computed<PositionOut[]>(() =>
-    scopeBrokerIds.value.flatMap((id) =>
+  const positions = computed<PositionOut[]>(() => {
+    const list = scopeBrokerIds.value.flatMap((id) =>
       buildPositions(data.readData, id, ui.asOf, {
         currency: ui.displayCurrency,
         showSold: showSold.value,
       }),
-    ),
-  );
+    );
+    // buildPositions scopes weight to a single broker; in the aggregated
+    // "all brokers" view re-base each weight on the combined market value so
+    // the column reads as a true portfolio share (single-broker view unchanged).
+    let total = pyDecimal("0");
+    for (const p of list) {
+      if (p.market_value !== null) total = pyAdd(total, pyDecimal(p.market_value));
+    }
+    if (pyCmp(total, pyDecimal("0")) === 0) return list;
+    return list.map((p) => ({
+      ...p,
+      weight: p.market_value === null ? null : pyStr(pyDiv(pyDecimal(p.market_value), total)),
+    }));
+  });
 
   /** Income items merged across brokers by group key (exact decimal sums). */
   const income = computed<IncomeItemOut[]>(() => {
