@@ -69,6 +69,13 @@ CBR daily rates into `fx_rates` (`source=cbr`), synced at boot (throttled 15 min
 
 Not fetched from third-party feeds: the dividend calendar is derived from the user's own dividend operations (`quotes/dividends.ts`); sector comes from the ISS security card, cached in `meta` (`quotes/sectors.ts`).
 
+### Instrument autocomplete & details (`quotes/instruments.ts`)
+
+Same never-throw / optional-proxy / pure-parser conventions as `sectors.ts`. Two ISS endpoints, both through the quote proxy:
+
+- **Autocomplete index** — the TQBR board `securities` listing (~30 KB, SECID/SHORTNAME/ISIN), cached in `meta` for **7 days** (`moex.secIndex`), inflight-deduped, failures uncached. ISS's dedicated `/securities/search/` endpoint returns empty rows, so the cached board list is the working source; local instruments are always merged in first.
+- **Detail card** — `/securities/{SECID}.json?iss.only=description` (~3 KB) fills name / short_name / ISIN / type / reg_number / face_value / list_level into the instrument record. `data.ts` `enrichInstrument()` gates refetches on `moex_updated_at` (null or **> 30 days** old), dedupes inflight per ticker, and is fire-and-forget from `ensureInstrument` (new tickers) and the Asset page mount watch. A failed fetch leaves `moex_updated_at` null, so it retries on the next visit. Per-attempt timeout 10 s.
+
 ---
 
 ## 2. Drive backup & restore

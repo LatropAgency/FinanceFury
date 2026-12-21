@@ -90,7 +90,7 @@ Stores: `accounts`, `instruments` (unique ticker), `operations`, `import_batches
 | `router` | `/` capital · `/portfolio` · `/asset/:isin` · `/calendar` · `/goals` · `/operations` · `/settings` |
 | `stores` | Pinia: `data` (CRUD over Dexie), `capital`, `portfolio`, `operations`, `calendar`, `prices`, `ui` |
 | `pages` | Capital, Portfolio (Обзор/Дивиденды/Отчёт tabs — local state), Asset, Calendar, Goals, Operations, Settings |
-| `quotes` | `engine.ts` (routing), `moex.ts`, `okx.ts`, `cbr.ts`, `dividends.ts`, `sectors.ts`, `proxy.ts` |
+| `quotes` | `engine.ts` (routing), `moex.ts`, `okx.ts`, `cbr.ts`, `dividends.ts`, `sectors.ts`, `instruments.ts`, `proxy.ts` |
 | `i18n` | ru / en locale files — **every user-facing string** goes through `t()` |
 | `demo` | Dev-only demo dataset (`testData.ts`) — synthetic tickers, all ids `test-`-prefixed; id-scoped `loadTestData`/`clearTestData` over Dexie (Settings → Advanced), numbers pinned by `__tests__/testData.test.ts` |
 | `app/BootGate.vue` | Boot sequence: load all data → `autoRefreshOnBoot()` (quotes + CBR rates) |
@@ -114,6 +114,8 @@ Full-screen content width («На весь экран», Settings → Appearance
 | Stocks / ETFs | everything else | MOEX stock board **TQBR** |
 
 Both MOEX boards use the same marketdata columns (`SECID,LAST,LCLOSEPRICE,LASTCHANGEPRCNT`); CETS omits `LCLOSEPRICE`, so those quotes fall back to `LAST`. Fetches retry up to 3 attempts (750 ms backoff, no retry on 4xx) because MOEX edges stall intermittently. All traffic goes through `/quotes/*` (dev proxy) or `VITE_PROXY_URL` (production).
+
+**Instrument metadata** bypasses price routing: `quotes/instruments.ts` fetches the cached TQBR board listing (autocomplete index) and per-security ISS description cards (name/ISIN/type enrichment) through the same proxy; `data.ts` `enrichInstrument()` merges cards into instrument records gated on `moex_updated_at`. Details and TTLs in [sync-architecture.md](sync-architecture.md).
 
 ## Calculation formulas
 

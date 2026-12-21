@@ -11,6 +11,7 @@ import BottomSheet from "@/components/BottomSheet.vue";
 import DatePicker from "@/components/DatePicker.vue";
 import FilterChip from "@/components/FilterChip.vue";
 import { inputClass } from "@/utils/inputStyles";
+import { suggestTickers, type TickerSuggestion } from "@/quotes/instruments";
 
 const props = defineProps<{
   opened: boolean;
@@ -101,6 +102,92 @@ watch(
 
 const isTrade = computed(() => TRADE_TYPES.has(form.type));
 const isCorpAction = computed(() => CORP_TYPES.has(form.type));
+
+// --- ticker autocomplete (local instruments + cached MOEX index) -----------------
+const tickerFocused = ref(false);
+const tickerHighlight = ref(-1);
+/** Escape dismisses the popup but keeps focus; the next query change reopens it. */
+const tickerDismissed = ref(false);
+
+const tickerSuggestions = computed<TickerSuggestion[]>(() => {
+  const q = form.ticker.trim().toUpperCase();
+  return q === "" ? [] : suggestTickers(q, data.instruments, data.moexSecIndex);
+});
+
+const tickerListOpen = computed(
+  () => tickerFocused.value && !tickerDismissed.value && tickerSuggestions.value.length > 0,
+);
+
+// The suggestion list changed: invalidate the keyboard highlight position (it
+// indexes into the list, so a re-order or re-fetch makes it stale).
+watch(tickerSuggestions, () => {
+  tickerHighlight.value = -1;
+});
+
+// Only a real query change reopens a popup dismissed with Escape — an async
+// index load or enrichment reload must NOT resurrect it.
+watch(() => form.ticker, () => {
+  tickerDismissed.value = false;
+});
+
+// Fresh sheet = fresh popup state (a blurred-away input may not fire @blur).
+watch(
+  () => props.opened,
+  (opened) => {
+    if (!opened) return;
+    tickerFocused.value = false;
+    tickerDismissed.value = false;
+    tickerHighlight.value = -1;
+  },
+);
+
+function focusTicker(): void {
+  tickerFocused.value = true;
+  tickerDismissed.value = false;
+  void data.ensureMoexSecIndex();
+}
+
+/** Blur clears focus AND the highlight: a hidden list must not leave a dangling
+ *  aria-activedescendant, and refocus must not pre-select a stale option. */
+function onTickerBlur(): void {
+  tickerFocused.value = false;
+  tickerHighlight.value = -1;
+}
+
+function pickSuggestion(s: TickerSuggestion): void {
+  form.ticker = s.ticker;
+  tickerFocused.value = false;
+  tickerHighlight.value = -1;
+}
+
+function onTickerKeydown(event: KeyboardEvent): void {
+  if (event.key === "Escape") {
+    if (tickerListOpen.value) {
+      // Dismiss the popup only; consume Escape so BottomSheet's window-level
+      // Esc-close doesn't fire and drop the whole form.
+      event.stopPropagation();
+      tickerDismissed.value = true;
+      tickerHighlight.value = -1;
+    }
+    // Popup closed: let Escape bubble up — BottomSheet closes the sheet.
+    return;
+  }
+  if (!tickerListOpen.value) return;
+  const count = tickerSuggestions.value.length;
+  if (event.key === "ArrowDown") {
+    event.preventDefault();
+    tickerHighlight.value = (tickerHighlight.value + 1) % count;
+  } else if (event.key === "ArrowUp") {
+    event.preventDefault();
+    tickerHighlight.value = (tickerHighlight.value - 1 + count) % count;
+  } else if (event.key === "Enter" && tickerHighlight.value >= 0) {
+    const s = tickerSuggestions.value[tickerHighlight.value];
+    if (s !== undefined) {
+      event.preventDefault();
+      pickSuggestion(s);
+    }
+  }
+}
 
 /** Buy/sell: amount derives from qty×price when both present (exact decimal).
  * Corporate actions: cash is untouched — amount is always "0". */
@@ -270,7 +357,7 @@ async function remove(): Promise<void> {
           </label>
         </div>
 
-        <label class="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
+        <label class="relative flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
           {{ t("ops.ticker") }}
           <input
             v-model="form.ticker"
@@ -278,7 +365,41 @@ async function remove(): Promise<void> {
             autocomplete="off"
             :placeholder="t('ops.tickerPlaceholder')"
             :class="inputClass"
+            role="combobox"
+            aria-autocomplete="list"
+            :aria-expanded="tickerListOpen"
+            :aria-controls="tickerListOpen ? 'ticker-listbox' : undefined"
+            :aria-activedescendant="tickerHighlight >= 0 ? `ticker-opt-${tickerHighlight}` : undefined"
+            @focus="focusTicker"
+            @blur="onTickerBlur"
+            @keydown="onTickerKeydown"
           />
+          <!-- mousedown.prevent keeps focus on the input so the click lands -->
+          <ul
+            v-if="tickerListOpen"
+            id="ticker-listbox"
+            class="absolute left-0 right-0 top-full z-20 mt-1 max-h-56 overflow-y-auto rounded-xl border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-700 dark:bg-gray-800"
+            role="listbox"
+          >
+            <li
+              v-for="(s, i) in tickerSuggestions"
+              :id="`ticker-opt-${i}`"
+              :key="s.ticker"
+              role="option"
+              :aria-selected="i === tickerHighlight"
+              class="flex cursor-pointer items-baseline gap-2 px-3 py-1.5 text-sm"
+              :class="i === tickerHighlight ? 'bg-blue-50 dark:bg-blue-950/50' : ''"
+              @mousedown.prevent="pickSuggestion(s)"
+            >
+              <span class="font-medium text-gray-900 dark:text-gray-100">{{ s.ticker }}</span>
+              <span
+                v-if="s.name !== null"
+                class="min-w-0 truncate text-xs text-gray-500 dark:text-gray-400"
+              >
+                {{ s.name }}
+              </span>
+            </li>
+          </ul>
         </label>
 
         <div v-if="isTrade" class="grid grid-cols-2 gap-3">

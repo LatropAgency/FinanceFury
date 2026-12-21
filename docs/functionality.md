@@ -54,6 +54,7 @@ Section tabs (local state, no routing changes): **Обзор · Дивиденд
 
 - ISIN-first lookup with ticker fallback; position, dividend yield vs remaining cost (2 dp)
 - Inline country editor (manual tag); sector auto-fetched from the MOEX ISS security card (12 sector indices), cached in `meta` without TTL
+- Instrument details (name, ISIN, type, reg number, face value, listing level) auto-fill from the MOEX ISS description card when the record is stale (`moex_updated_at` null or > 30 days old) — background, never blocks the UI, retried on the next visit if the fetch fails; this is what makes an ISIN deep link resolve for a ticker entered without one. Header shows a tinted-initials ticker avatar (same on Portfolio position rows)
 - Manual price form appears **only** when no usable auto quote exists: missing, manual-only, or older than 7 days (`QUOTE_STALE_MS`)
 - Quick-add: buy / sell / dividend
 
@@ -104,6 +105,8 @@ Nothing is fetched from brokers; no server database. See [sync-architecture.md](
 
 Free-text money inputs (operation amounts and trade qty/price, manual price overrides, manual FX rates) only accept strict decimal strings — junk like «1,5» or «abc» keeps the Save button disabled, because any other value would throw during every valuation read. Legacy trade shapes stay saveable: qty-without-price, price-without-qty, or a prefilled amount.
 
+The operation form's ticker field is a combobox: it autocompletes from local instruments and a cached MOEX TQBR board index (exact > prefix > substring > name match; arrow keys + Enter pick, Escape dismisses — with the popup open, Escape closes only the popup, a second one closes the sheet). Typing a new ticker auto-creates the instrument record and background-fills its name/ISIN/type from the ISS card (see Asset).
+
 ## Valuation rules
 
 Per leaf account with `include_in_capital`:
@@ -134,6 +137,8 @@ Crypto → OKX price × coin amount; FX converts to the reporting currency (manu
 | CBR currency set | USD, EUR, PLN, BYN | `quotes/cbr.ts` |
 | Manual-price staleness | > 7 days without an auto quote | `pages/AssetPage.vue` |
 | Sector cache | ISS card, cached in `meta`, no TTL (null cached too) | `quotes/sectors.ts` |
+| Ticker index cache | MOEX TQBR board listing, cached in `meta` (`moex.secIndex`) for 7 days | `quotes/instruments.ts` |
+| Detail enrichment gate | Refetch ISS description card only when `moex_updated_at` null or > 30 days old | `stores/data.ts` |
 | Bond schedule cache | Same-day, in `meta` | `quotes/dividends.ts` |
 | Operations page size | 60 (infinite scroll) | `pages/OperationsPage.vue` |
 | Chart/risk series | Time-weighted index (TWR): `R_d = (V_d − F_d)/V_{d−1}`, flow netted at day close; empty-book days hold flat and re-base | `@core/domain/analytics.ts` |

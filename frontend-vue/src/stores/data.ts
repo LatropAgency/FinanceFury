@@ -26,6 +26,7 @@ import type {
   PriceRecord,
 } from "@core/db/records";
 import { newId, nowIso } from "@/utils/time";
+import { fetchIssCard, loadMoexSecIndex, type MoexSecInfo } from "@/quotes/instruments";
 
 export interface AccountInput {
   name: string;
@@ -79,6 +80,8 @@ export const useDataStore = defineStore("data", () => {
   const goals = ref<GoalRecord[]>([]);
   const loaded = ref(false);
   const loading = ref(false);
+  /** Cached TQBR index for ticker autocomplete; loaded lazily on first use. */
+  const moexSecIndex = ref<MoexSecInfo[]>([]);
 
   /** Single source for the pure domain builders (@core/domain/*). */
   const readData = computed<ReadData>(() => ({
@@ -260,6 +263,8 @@ export const useDataStore = defineStore("data", () => {
     };
     await db.instruments.put(rec);
     await reloadInstruments();
+    // Background-fill MOEX metadata (name/ISIN/type) for the brand-new ticker.
+    void enrichInstrument(rec);
     return rec;
   }
 
@@ -282,6 +287,55 @@ export const useDataStore = defineStore("data", () => {
     };
     await db.instruments.put(updated);
     await reloadInstruments();
+  }
+
+  // --- MOEX metadata enrichment (phase 5) -------------------------------------
+  let secIndexLoaded = false;
+  let secIndexLoading: Promise<void> | null = null;
+
+  /** Load the TQBR autocomplete index once; an empty result retries next call. */
+  function ensureMoexSecIndex(): Promise<void> {
+    if (secIndexLoaded) return Promise.resolve();
+    if (secIndexLoading !== null) return secIndexLoading;
+    secIndexLoading = loadMoexSecIndex()
+      .then((list) => {
+        moexSecIndex.value = list;
+        secIndexLoaded = list.length > 0;
+      })
+      .finally(() => {
+        secIndexLoading = null;
+      });
+    return secIndexLoading;
+  }
+
+  /** 30-day gate on card enrichment — beyond it the card is refetched. */
+  const MOEX_REFRESH_MS = 30 * 24 * 3_600_000;
+  const enrichInflight = new Map<string, Promise<void>>();
+
+  function moexStale(inst: InstrumentRecord): boolean {
+    if (inst.moex_updated_at === null) return true;
+    const age = Date.now() - Date.parse(inst.moex_updated_at);
+    return !Number.isFinite(age) || age > MOEX_REFRESH_MS;
+  }
+
+  /**
+   * Fill name/ISIN/type from the MOEX card when stale. Never throws — a failed
+   * fetch leaves `moex_updated_at` null, so the next visit retries.
+   */
+  function enrichInstrument(inst: InstrumentRecord): Promise<void> {
+    if (!moexStale(inst)) return Promise.resolve();
+    const key = inst.ticker.toUpperCase();
+    const running = enrichInflight.get(key);
+    if (running) return running;
+    const task = (async () => {
+      const fields = await fetchIssCard(key);
+      if (fields === null) return;
+      await updateInstrument(inst.id, { ...fields, moex_updated_at: nowIso() });
+    })()
+      .catch(() => {})
+      .finally(() => enrichInflight.delete(key));
+    enrichInflight.set(key, task);
+    return task;
   }
 
   // --- operation CRUD --------------------------------------------------------
@@ -443,6 +497,7 @@ export const useDataStore = defineStore("data", () => {
     brokerAccounts,
     instrumentByTicker,
     ancestorIds,
+    moexSecIndex,
     // actions
     loadAll,
     upsertAccount,
@@ -450,6 +505,8 @@ export const useDataStore = defineStore("data", () => {
     deleteAccount,
     ensureInstrument,
     updateInstrument,
+    ensureMoexSecIndex,
+    enrichInstrument,
     createOperation,
     updateOperation,
     deleteOperation,

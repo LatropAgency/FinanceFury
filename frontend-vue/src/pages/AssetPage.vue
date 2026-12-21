@@ -11,6 +11,7 @@ import { Button, Navbar } from "konsta/vue";
 import AsOfBar from "@/components/AsOfBar.vue";
 import DatePicker from "@/components/DatePicker.vue";
 import OperationSheet from "@/components/OperationSheet.vue";
+import TickerAvatar from "@/components/TickerAvatar.vue";
 import type { OperationType } from "@core/db/records";
 import { usePortfolioStore } from "@/stores/portfolio";
 import { useDataStore } from "@/stores/data";
@@ -57,6 +58,16 @@ const instrument = computed(() => {
 const ticker = computed(() => instrument.value?.ticker.toUpperCase() ?? param.value);
 const assetName = computed(() =>
   instrument.value?.short_name ?? instrument.value?.name ?? ticker.value,
+);
+
+// Background-fill MOEX metadata (name/ISIN/type) when the record is stale —
+// makes /asset/:isin deep links work and gives lists real names.
+watch(
+  instrument,
+  (inst) => {
+    if (inst !== null) void data.enrichInstrument(inst);
+  },
+  { immediate: true },
 );
 
 /** Position row for this asset (hidden when fully sold and showSold is off). */
@@ -247,6 +258,7 @@ async function saveCountry(): Promise<void> {
       <!-- Header -->
       <section class="px-1">
         <div class="flex items-center gap-2">
+          <TickerAvatar :ticker="ticker" />
           <h1 class="text-lg font-semibold text-gray-900 dark:text-gray-100">{{ assetName }}</h1>
           <span
             v-if="position?.missing_price"

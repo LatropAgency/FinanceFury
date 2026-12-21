@@ -35,6 +35,7 @@ import { isoToDate as toLocalDate } from "@/utils/dates";
 import AsOfBar from "@/components/AsOfBar.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import SegmentedControl from "@/components/SegmentedControl.vue";
+import TickerAvatar from "@/components/TickerAvatar.vue";
 
 const { t } = useI18n();
 const router = useRouter();
@@ -1225,6 +1226,7 @@ function weightText(pos: PositionOut): string | null {
             >
               <div class="min-w-0">
                 <div class="flex items-center gap-2">
+                  <TickerAvatar :ticker="pos.ticker" />
                   <span class="text-sm font-medium text-gray-900 dark:text-gray-100">
                     {{ pos.ticker }}
                   </span>
