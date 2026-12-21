@@ -243,6 +243,12 @@ async function onSignIn(): Promise<void> {
   }
 }
 
+// Local-only mode: enter the app without Drive. The phase watch loads data and
+// refreshes quotes; backup triggers and the sync banner stay inactive signed out.
+function onSkipDrive(): void {
+  phase.value = { kind: "ready" };
+}
+
 async function onImportKey(): Promise<void> {
   try {
     await importKey(keyInput.value.trim());
@@ -301,6 +307,9 @@ async function onImportKey(): Promise<void> {
       {{ phase.note }}
     </div>
     <Button rounded class="w-full" @click="onSignIn">{{ t("boot.signInButton") }}</Button>
+    <Button outline rounded class="w-full" @click="onSkipDrive">
+      {{ t("boot.skipDriveButton") }}
+    </Button>
   </div>
 
   <div

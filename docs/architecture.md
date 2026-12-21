@@ -93,7 +93,7 @@ Stores: `accounts`, `instruments` (unique ticker), `operations`, `import_batches
 | `quotes` | `engine.ts` (routing), `moex.ts`, `okx.ts`, `cbr.ts`, `dividends.ts`, `sectors.ts`, `instruments.ts`, `proxy.ts` |
 | `i18n` | ru / en locale files — **every user-facing string** goes through `t()` |
 | `demo` | Dev-only demo dataset (`testData.ts`) — synthetic tickers, all ids `test-`-prefixed; id-scoped `loadTestData`/`clearTestData` over Dexie (Settings → Advanced), numbers pinned by `__tests__/testData.test.ts` |
-| `app/BootGate.vue` | Boot sequence: load all data → `autoRefreshOnBoot()` (quotes + CBR rates) |
+| `app/BootGate.vue` | Boot sequence: Drive sign-in card when signed out — «Войти через Google» or «Продолжить без Drive» (local-only, no backup); then load all data → `autoRefreshOnBoot()` (quotes + CBR rates) |
 
 Styling: Konsta components + Tailwind utility classes; accent blue-600; fixed bottom tabbar (~5rem + safe-area inset); bottom sheets for editors; `window.confirm` for destructive actions.
 

@@ -67,6 +67,7 @@ export default {
     signInHint:
       "Войдите через Google, чтобы подключить зашифрованный резерв в Drive. Данные шифруются в браузере до отправки с устройства.",
     signInButton: "Войти через Google",
+    skipDriveButton: "Продолжить без Drive",
     signInFailed: "Вход через Google не завершился. Попробуйте ещё раз.",
     sessionExpired: "Сессия Google истекла. Войдите снова, чтобы подключить Drive.",
     driveUnreachableEmpty:

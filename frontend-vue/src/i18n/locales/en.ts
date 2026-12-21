@@ -66,6 +66,7 @@ export default {
     signInHint:
       "Sign in with Google to connect your encrypted Drive backup. Your data is encrypted in the browser before it leaves this device.",
     signInButton: "Sign in with Google",
+    skipDriveButton: "Continue without Drive",
     signInFailed: "Google sign-in did not complete. Please try again.",
     sessionExpired: "Your Google session expired. Sign in again to reconnect Drive.",
     driveUnreachableEmpty:
