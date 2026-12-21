@@ -6,6 +6,12 @@ import { useI18n } from "vue-i18n";
 import { Button, Navbar } from "konsta/vue";
 import type { AccountRecord } from "@core/db/records";
 import { getMeta } from "@core/db/schema";
+import {
+  PROXY_META_KEY,
+  effectiveProxyUrl,
+  normalizeProxyUrl,
+  saveRuntimeProxyUrl,
+} from "@/quotes/proxy";
 import { BALANCES_TEMPLATE_CSV, balancesExportFilename, buildBalancesCsv, parseBalancesCsv } from "@core/domain/balancesCsv";
 import type { BalanceExportRow } from "@core/domain/balancesCsv";
 import {
@@ -243,6 +249,46 @@ const historyOpen = ref(false);
 /** Advanced tools (recovery key, legacy migration) stay collapsed by default. */
 const advancedOpen = ref(false);
 
+// --- runtime quote proxy URL (Advanced) ---------------------------------------
+const proxyUrlInput = ref("");
+const proxyUrlBusy = ref(false);
+const proxyUrlMsg = ref<string | null>(null);
+const proxyUrlError = ref<string | null>(null);
+
+/** Effective base for the status line: runtime override, else build-time env. */
+const effectiveProxyBase = computed(() => effectiveProxyUrl());
+
+async function loadProxyUrlSetting(): Promise<void> {
+  try {
+    proxyUrlInput.value = (await getMeta(PROXY_META_KEY)) ?? "";
+  } catch {
+    proxyUrlInput.value = "";
+  }
+}
+
+async function saveProxyUrl(): Promise<void> {
+  if (proxyUrlBusy.value) return;
+  const raw = proxyUrlInput.value.trim();
+  // Non-empty invalid input is surfaced — silently falling back to direct
+  // fetches would look like a saved proxy that still fails.
+  if (raw !== "" && normalizeProxyUrl(raw, PROXY_META_KEY) === "") {
+    proxyUrlError.value = t("settings.proxyUrlInvalid");
+    proxyUrlMsg.value = null;
+    return;
+  }
+  proxyUrlBusy.value = true;
+  proxyUrlError.value = null;
+  proxyUrlMsg.value = null;
+  try {
+    proxyUrlInput.value = await saveRuntimeProxyUrl(raw);
+    proxyUrlMsg.value = t("settings.proxyUrlSaved");
+  } catch (err) {
+    proxyUrlError.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    proxyUrlBusy.value = false;
+  }
+}
+
 /** Demo dataset (dev-only aid, import.meta.env.DEV): id-scoped load/clear, real rows untouched. The loader is a dynamic import so production builds never fetch it. */
 const IS_DEV = import.meta.env.DEV;
 const testDataBusy = ref(false);
@@ -285,6 +331,7 @@ async function toggleHistory(): Promise<void> {
 onMounted(async () => {
   autoBackup.value = await isAutoBackupEnabled();
   lastBackupAt.value = (await getMeta("lastBackupAt")) ?? null;
+  void loadProxyUrlSetting();
 });
 
 async function onAutoBackupTap(): Promise<void> {
@@ -790,6 +837,37 @@ function signOut(): void {
             </svg>
           </button>
           <div v-if="advancedOpen" class="divide-y divide-gray-100 border-t border-gray-100 dark:divide-gray-800 dark:border-gray-800">
+            <div class="px-4 py-3">
+              <div class="flex items-start gap-3">
+                <SettingIcon name="globe" tone="gray" />
+                <div class="min-w-0 flex-1 space-y-2">
+                  <div>
+                    <div class="settings-row-title">{{ t("settings.proxyUrlTitle") }}</div>
+                    <div class="settings-row-sub mt-0.5">{{ t("settings.proxyUrlHint") }}</div>
+                  </div>
+                  <div class="text-xs text-gray-400">
+                    {{ effectiveProxyBase !== ""
+                      ? t("settings.proxyUrlActive", { url: effectiveProxyBase })
+                      : t("settings.proxyUrlDirect") }}
+                  </div>
+                  <input
+                    v-model="proxyUrlInput"
+                    type="text"
+                    inputmode="url"
+                    autocapitalize="off"
+                    autocomplete="off"
+                    spellcheck="false"
+                    :placeholder="t('settings.proxyUrlPlaceholder')"
+                    :class="inputClass"
+                  />
+                  <Button small filled rounded :disabled="proxyUrlBusy" @click="saveProxyUrl">
+                    {{ t("common.save") }}
+                  </Button>
+                  <p v-if="proxyUrlMsg" class="text-xs text-emerald-600 dark:text-emerald-400">{{ proxyUrlMsg }}</p>
+                  <p v-if="proxyUrlError" class="text-xs text-red-600 dark:text-red-400">{{ proxyUrlError }}</p>
+                </div>
+              </div>
+            </div>
             <div class="px-4 py-3">
               <div class="flex items-start gap-3">
                 <SettingIcon name="lock" tone="amber" />

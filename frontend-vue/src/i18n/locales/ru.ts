@@ -10,6 +10,11 @@ export default {
     settings: "Настройки",
     menu: "Меню",
   },
+  banner: {
+    moexNoProxy:
+      "Котировки МосБиржи не обновляются без прокси — укажите URL прокси в настройках.",
+    stalePrices: "Котировки не обновлялись: последние цены от {date}",
+  },
   goals: {
     newGoal: "Новая цель",
     editGoal: "Редактировать цель",
@@ -316,6 +321,14 @@ export default {
     sectionAppearance: "Внешний вид",
     sectionAbout: "О приложении",
     sectionAdvanced: "Дополнительно",
+    proxyUrlTitle: "Прокси для котировок",
+    proxyUrlHint:
+      "URL прокси для MOEX/OKX/CBR. Пусто — запросы напрямую или сборочный VITE_PROXY_URL.",
+    proxyUrlPlaceholder: "https://proxy.example.com или /quotes",
+    proxyUrlActive: "Активен: {url}",
+    proxyUrlDirect: "Прокси не задан — запросы идут напрямую.",
+    proxyUrlInvalid: "Неверный URL — нужен http(s)://… или префикс вида /quotes.",
+    proxyUrlSaved: "Сохранено. Применяется к котировкам сразу.",
     addAccount: "Добавить счёт",
     editAccount: "Редактирование счёта",
     accountName: "Название",

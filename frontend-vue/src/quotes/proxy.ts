@@ -1,35 +1,45 @@
 /**
  * Quote proxy routing — mirrors the legacy live-serverless-frontend pattern.
  *
- * When `VITE_PROXY_URL` is set, requests are routed through the tiny
+ * When a proxy URL is set, requests are routed through the tiny
  * self-hosted passthrough proxy (see /quote-proxy) so MOEX works on devices
- * that don't trust its Russian Trusted Root CA. When it's unset, fetches go
+ * that don't trust its Russian Trusted Root CA. When unset, fetches go
  * direct (the historical behavior — fine on devices that trust the chain).
+ *
+ * Two sources, runtime first:
+ * - `VITE_PROXY_URL` (build-time env, `PROXY_URL` below);
+ * - a runtime URL persisted in Dexie meta (Settings → Advanced), which wins
+ *   when set — so a deployed PWA can point at any proxy without a rebuild.
  *
  * The proxy is a passthrough: it returns the raw upstream body, so the
  * moex/okx parsers here stay untouched — only the URL changes.
  */
 
-const RAW = import.meta.env.VITE_PROXY_URL;
+import { ref } from "vue";
+import { getMeta, setMeta } from "@core/db/schema";
+
+/** Dexie meta key holding the runtime proxy URL ("" = unset → build-time env). */
+export const PROXY_META_KEY = "quoteProxyUrl";
 
 /**
- * Validated base URL; `""` when unset or invalid — every consumer gates on this.
+ * Pure validation — `""` when unset or invalid, every consumer gates on this.
  * Two accepted forms:
  * - absolute `http(s)://host[:port][/prefix]` — the standalone quote-proxy;
  * - a leading-slash prefix (e.g. `/quotes`) — same-origin routing that only
  *   works where the serving origin proxies it (the vite dev config routes
  *   `/quotes/moex|okx|cbr` upstream). Deployments must use an absolute URL.
- * A bare host without a scheme (e.g. `proxy.example.com`) is still rejected:
- * it would resolve as a relative URL and 404 silently.
+ * A bare host without a scheme (e.g. `proxy.example.com`) is rejected: it
+ * would resolve as a relative URL and 404 silently. `label` only names the
+ * source in console warnings (env var vs runtime setting).
  */
-export const PROXY_URL: string = (() => {
-  const trimmed = typeof RAW === "string" ? RAW.trim() : "";
+export function normalizeProxyUrl(raw: string | undefined, label = "VITE_PROXY_URL"): string {
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
   if (trimmed === "") return "";
   if (trimmed.startsWith("/")) {
     // Protocol-relative ("//host") would silently target another origin —
     // reject it into the direct-fetch fallback instead.
     if (trimmed.startsWith("//")) {
-      console.warn(`[quotes] VITE_PROXY_URL "${trimmed}" is protocol-relative — using direct fetches`);
+      console.warn(`[quotes] ${label} "${trimmed}" is protocol-relative — using direct fetches`);
       return "";
     }
     // A prefix only works where the serving origin routes it (vite dev).
@@ -37,7 +47,7 @@ export const PROXY_URL: string = (() => {
     // typically doesn't exist and moex/okx/cbr fetches are proxy-exclusive.
     if (import.meta.env.PROD) {
       console.warn(
-        `[quotes] VITE_PROXY_URL "${trimmed}" is a same-origin prefix — only valid where the serving origin proxies it; deployments must use an absolute URL`,
+        `[quotes] ${label} "${trimmed}" is a same-origin prefix — only valid where the serving origin proxies it; deployments must use an absolute URL`,
       );
     }
     return trimmed.replace(/\/+$/, "");
@@ -49,21 +59,54 @@ export const PROXY_URL: string = (() => {
     // value (e.g. https://host/base?token=x) would 401/404 silently at runtime,
     // so warn instead of swallowing the difference.
     if (u.username || u.password || u.search || u.hash) {
-      console.warn(`[quotes] VITE_PROXY_URL "${trimmed}" — userinfo/query/fragment are dropped (use the plain origin+path)`);
+      console.warn(`[quotes] ${label} "${trimmed}" — userinfo/query/fragment are dropped (use the plain origin+path)`);
     }
     // Keep any path prefix; normalize away trailing slashes.
     return `${u.origin}${u.pathname}`.replace(/\/+$/, "");
   } catch {
-    console.warn(`[quotes] VITE_PROXY_URL "${trimmed}" is not a valid http(s) URL — using direct fetches`);
+    console.warn(`[quotes] ${label} "${trimmed}" is not a valid http(s) URL — using direct fetches`);
     return "";
   }
-})();
-
-export function hasQuoteProxy(): boolean {
-  return PROXY_URL !== "";
 }
 
-/** `${PROXY_URL}/${source}${path}` — passthrough routes on the proxy server. */
+/** Validated build-time base URL; `""` when unset or invalid. */
+export const PROXY_URL: string = normalizeProxyUrl(import.meta.env.VITE_PROXY_URL);
+
+/**
+ * Runtime override (Settings → Advanced). A reactive ref so `hasQuoteProxy()`
+ * flips immediately in the UI after the user saves a URL — banners and fetch
+ * gating both read through here.
+ */
+export const runtimeProxy = ref("");
+
+/** Boot-time load of the persisted runtime URL. Never throws (Dexie errors fall back to env). */
+export async function initRuntimeProxyUrl(): Promise<void> {
+  try {
+    runtimeProxy.value = normalizeProxyUrl(await getMeta(PROXY_META_KEY), PROXY_META_KEY);
+  } catch {
+    runtimeProxy.value = "";
+  }
+}
+
+/** Apply + persist a runtime URL; returns the normalized value ("" = invalid/unset). */
+export async function saveRuntimeProxyUrl(value: string): Promise<string> {
+  const normalized = normalizeProxyUrl(value, PROXY_META_KEY);
+  // Persist first: a failed meta write must leave the runtime state untouched.
+  await setMeta(PROXY_META_KEY, normalized);
+  runtimeProxy.value = normalized;
+  return normalized;
+}
+
+/** Effective base: runtime override wins, build-time env is the fallback. */
+export function effectiveProxyUrl(): string {
+  return runtimeProxy.value !== "" ? runtimeProxy.value : PROXY_URL;
+}
+
+export function hasQuoteProxy(): boolean {
+  return effectiveProxyUrl() !== "";
+}
+
+/** `${base}/${source}${path}` — passthrough routes on the proxy server. */
 export function proxyUrl(source: "moex" | "okx" | "cbr", path: string): string {
-  return `${PROXY_URL}/${source}${path.startsWith("/") ? path : `/${path}`}`;
+  return `${effectiveProxyUrl()}/${source}${path.startsWith("/") ? path : `/${path}`}`;
 }

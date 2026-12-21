@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted } from "vue";
+import { computed, onBeforeUnmount, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { App, Provider } from "konsta/vue";
 import { storeToRefs } from "pinia";
 import { useUiStore } from "@/stores/ui";
 import { usePricesStore } from "@/stores/prices";
+import { routeTickers } from "@/quotes/engine";
+import { hasQuoteProxy } from "@/quotes/proxy";
+import { formatDate, todayIso } from "@/utils/dates";
 import BootGate from "@/app/BootGate.vue";
 import TabIcon from "@/components/TabIcon.vue";
 
@@ -24,7 +27,34 @@ const syncErrors = computed(() => [
   ...(prices.cbrResult?.errors ?? []),
 ]);
 
-onMounted(() => ui.initTheme());
+/**
+ * Degraded state: MOEX targets exist but no proxy is configured — the Russian
+ * Trusted Root CA is not in browser trust stores, so those fetches can only
+ * fail. Say so instead of letting prices silently age; link to Settings where
+ * the proxy URL can be set. `runtimeProxy` is reactive (via hasQuoteProxy),
+ * so the banner disappears the moment the user saves a URL.
+ */
+const moexDegraded = computed(() => {
+  const moex = routeTickers(prices.quoteTargets.map((q) => q.ticker)).moex;
+  return moex.length > 0 && !hasQuoteProxy();
+});
+
+/** Stale prices: valued instruments exist but no quote row is dated today. */
+const stalePrices = computed(() => {
+  if (prices.quoteTargets.length === 0) return false;
+  const latest = prices.latestQuoteDate;
+  return latest !== "" && latest < todayIso();
+});
+
+function onOnline(): void {
+  prices.retryFailedSync();
+}
+
+onMounted(() => {
+  ui.initTheme();
+  window.addEventListener("online", onOnline);
+});
+onBeforeUnmount(() => window.removeEventListener("online", onOnline));
 
 const TABS = [
   { name: "capital", to: "/", labelKey: "tabs.capital" },
@@ -97,11 +127,37 @@ const showTabbar = computed(() => route.name !== "not-found");
             :class="{ 'full-width': ui.fullWidth }"
           >
             <div
-              v-if="syncErrors.length > 0 && route.name !== 'portfolio'"
-              class="mx-4 mt-3 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950/60 dark:text-amber-200"
-              role="status"
+              v-if="(syncErrors.length > 0 || moexDegraded || stalePrices) && route.name !== 'portfolio'"
+              class="mx-4 mt-3 space-y-2"
             >
-              {{ $t("portfolio.refreshErrors", { errors: syncErrors.join("; ") }) }}
+              <div
+                v-if="syncErrors.length > 0"
+                class="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950/60 dark:text-amber-200"
+                role="status"
+              >
+                {{ $t("portfolio.refreshErrors", { errors: syncErrors.join("; ") }) }}
+              </div>
+              <div
+                v-if="moexDegraded && route.name !== 'settings'"
+                class="flex items-start justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950/60 dark:text-amber-200"
+                role="status"
+              >
+                <span>{{ $t("banner.moexNoProxy") }}</span>
+                <button
+                  type="button"
+                  class="shrink-0 font-semibold underline"
+                  @click="router.push('/settings')"
+                >
+                  {{ $t("tabs.settings") }}
+                </button>
+              </div>
+              <div
+                v-if="stalePrices"
+                class="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950/60 dark:text-amber-200"
+                role="status"
+              >
+                {{ $t("banner.stalePrices", { date: formatDate(prices.latestQuoteDate, ui.localeTag) }) }}
+              </div>
             </div>
             <router-view v-slot="{ Component }">
               <Transition name="page" mode="out-in">

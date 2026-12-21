@@ -67,6 +67,17 @@ export const usePricesStore = defineStore("prices", () => {
     return quotesByTicker.value.get(ticker.toUpperCase());
   }
 
+  /**
+   * Newest price-row date (YYYY-MM-DD) across all instruments; "" when none.
+   * The freshness signal for the stale-quotes banner: when it is older than
+   * today, no refresh has written a usable quote lately.
+   */
+  const latestQuoteDate = computed<string>(() => {
+    let latest = "";
+    for (const p of data.prices) if (p.date > latest) latest = p.date;
+    return latest;
+  });
+
   /** FX: RUB → 1; else newer of latest manual vs cbr rate (domain semantics). */
   function rateFor(currency: string): PyDecimal | null {
     return getRate(data.fxRates, currency, ui.asOf);
@@ -315,9 +326,20 @@ export const usePricesStore = defineStore("prices", () => {
     }
   }
 
+  /**
+   * Re-run whichever refresh last errored (quotes / CBR) — wired to the
+   * `window` "online" event so a boot while offline self-heals on reconnect.
+   * Both functions guard their own in-flight state; never throws.
+   */
+  function retryFailedSync(): void {
+    if ((quoteResult.value?.errors.length ?? 0) > 0) void refreshQuotes();
+    if ((cbrResult.value?.errors.length ?? 0) > 0) void syncCbrRates();
+  }
+
   return {
     quotesByTicker,
     latestQuote,
+    latestQuoteDate,
     quoteChanges,
     rateFor,
     rateText,
@@ -336,5 +358,6 @@ export const usePricesStore = defineStore("prices", () => {
     cbrStatus,
     cbrResult,
     syncCbrRates,
+    retryFailedSync,
   };
 });
