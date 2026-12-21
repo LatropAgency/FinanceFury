@@ -28,7 +28,7 @@
  * Money stays decimal-STRINGS at module boundaries (pyStr); arithmetic uses
  * the Python-parity PyDecimal helpers from ./decimal.
  */
-import type { OperationRecord, PriceRecord } from "../db/records";
+import type { OperationRecord } from "../db/records";
 import {
   Decimal,
   type PyDecimal,
@@ -41,7 +41,7 @@ import {
   pyDiv,
   pyCmp,
 } from "./decimal";
-import { replay } from "./ledger";
+import { replay, replaySeries } from "./ledger";
 import { cx } from "./fx";
 import { type ReadData, opsForAccount, accountCurrency } from "./readData";
 import { makeTickerResolver } from "./portfolio";
@@ -85,21 +85,9 @@ interface AccountNativeSeries {
 }
 
 /**
- * Latest price ≤ date for a ticker, falling back to the earliest known row
- * (backfill: MOEX rows are stamped "today", so past dates would otherwise be
- * unpriced). null only when the instrument has no price rows at all.
+ * Price rows for traded instruments only, merged per ticker (instruments
+ * sharing a ticker are the same security on different boards).
  */
-function priceFor(rows: readonly PriceRecord[] | undefined, date: string): PyDecimal | null {
-  if (rows === undefined || rows.length === 0) return null;
-  let best: PyDecimal | null = null;
-  for (const p of rows) {
-    if (p.date > date) break; // rows sorted ascending
-    best = parseDec(p.price);
-  }
-  if (best !== null) return best;
-  return parseDec(rows[0]!.price);
-}
-
 function buildAccountSeries(
   data: ReadData,
   accountId: string,
@@ -118,10 +106,8 @@ function buildAccountSeries(
   }
   if (tradedTickers.size === 0) return null;
 
-  // Price rows for traded instruments only, merged per ticker (instruments
-  // sharing a ticker are the same security on different boards).
   const idToTicker = new Map(data.instruments.map((i) => [i.id, i.ticker]));
-  const rowsByTicker = new Map<string, PriceRecord[]>();
+  const rowsByTicker = new Map<string, Array<{ date: string; price: PyDecimal | null }>>();
   const priceDates = new Set<string>();
   for (const p of data.prices) {
     if (p.date > asOf) continue;
@@ -132,7 +118,7 @@ function buildAccountSeries(
       rows = [];
       rowsByTicker.set(t, rows);
     }
-    rows.push(p);
+    rows.push({ date: p.date, price: parseDec(p.price) });
     priceDates.add(p.date);
   }
   for (const rows of rowsByTicker.values()) {
@@ -141,13 +127,28 @@ function buildAccountSeries(
 
   const changeDates = [...new Set([...ops.map((op) => op.op_date), ...priceDates])].sort();
 
+  // Latest price ≤ date, falling back to the earliest known row (backfill:
+  // MOEX rows are stamped "today", so past dates would otherwise be unpriced).
+  // Ascending changeDates → one forward cursor per ticker.
+  const priceCursors = new Map<string, number>();
+  const priceForTicker = (ticker: string, date: string): PyDecimal | null => {
+    const rows = rowsByTicker.get(ticker);
+    if (rows === undefined || rows.length === 0) return null;
+    let i = priceCursors.get(ticker) ?? 0;
+    while (i < rows.length && rows[i]!.date <= date) i += 1;
+    priceCursors.set(ticker, i);
+    const best = i > 0 ? rows[i - 1]!.price : null;
+    return best !== null ? best : rows[0]!.price;
+  };
+
   const byDate = new Map<string, PyDecimal>();
+  const snapshots = replaySeries(ops, tickerOf, changeDates);
   for (const date of changeDates) {
-    const state = replay(ops, tickerOf, date);
+    const state = snapshots.get(date)!;
     let value = ZERO;
     for (const [ticker, lot] of state.positions) {
       if (!positive(lot.quantity)) continue; // zero/negative qty contributes nothing
-      const price = priceFor(rowsByTicker.get(ticker), date);
+      const price = priceForTicker(ticker, date);
       if (price === null) continue; // no price rows at all → skip position
       value = pyAdd(value, pyMul(lot.quantity, price));
     }

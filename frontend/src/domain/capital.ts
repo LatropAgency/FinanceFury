@@ -14,7 +14,7 @@
  * - `attach_component_amounts` is API-layer decoration and intentionally
  *   not ported here.
  */
-import type { AccountRecord } from "../db/records";
+import type { AccountRecord, InstrumentRecord } from "../db/records";
 import {
   type PyDecimal,
   pyDecimal,
@@ -23,12 +23,14 @@ import {
   pyMul,
   pyAbs,
   pyNeg,
+  pyCmp,
   pyTruthy,
   pyStr,
 } from "./decimal";
-import { buildSummary } from "./portfolio";
+import { buildSummary, makeTickerResolver } from "./portfolio";
 import { evaluateFormula, FormulaError, type FormulaDate } from "./formulas";
 import { convertAmount } from "./fx";
+import { replaySeries, type LedgerSnapshot } from "./ledger";
 import {
   type ReadData,
   listIncludedInCapital,
@@ -38,6 +40,7 @@ import {
   distinctOpDates,
   tickerMap,
   priceAsOf,
+  opsForAccount,
 } from "./readData";
 
 const ZERO: PyDecimal = pyDecimal("0");
@@ -324,6 +327,91 @@ function mergeByKind(
   return merged;
 }
 
+/**
+ * Prices indexed per instrument: ascending unique-date rows (first row wins on
+ * duplicate dates, matching priceAsOf's strict `>` comparison).
+ */
+function priceRowsById(
+  data: ReadData,
+): Map<string, Array<{ date: string; price: string }>> {
+  const raw = new Map<string, Map<string, string>>();
+  for (const p of data.prices) {
+    let byDate = raw.get(p.instrument_id);
+    if (!byDate) {
+      byDate = new Map();
+      raw.set(p.instrument_id, byDate);
+    }
+    if (!byDate.has(p.date)) {
+      byDate.set(p.date, p.price);
+    }
+  }
+  const out = new Map<string, Array<{ date: string; price: string }>>();
+  for (const [id, byDate] of raw) {
+    out.set(
+      id,
+      [...byDate.entries()]
+        .map(([date, price]) => ({ date, price }))
+        .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)),
+    );
+  }
+  return out;
+}
+
+/**
+ * Native broker equity (cash + market value) from a replay snapshot. Mirrors
+ * buildSummary's native equity: skips zero-quantity lots, uses priceAsOf, and
+ * sums positions in buildPositions' market_value-descending order.
+ */
+function equityFromSnapshot(
+  snapshot: LedgerSnapshot,
+  instruments: Map<string, InstrumentRecord>,
+  date: string,
+  priceAt: (instrumentId: string, date: string) => PyDecimal | null,
+): PyDecimal {
+  const entries: Array<{ mv: PyDecimal | null }> = [];
+  for (const [ticker, lot] of snapshot.positions) {
+    if (lot.quantity.v.isZero()) {
+      continue;
+    }
+    const inst = instruments.get(ticker);
+    const price = inst ? priceAt(inst.id, date) : null;
+    entries.push({ mv: price ? pyMul(price, lot.quantity) : null });
+  }
+  entries.sort((a, b) => pyCmp(b.mv ?? ZERO, a.mv ?? ZERO));
+  let marketValue = ZERO;
+  for (const entry of entries) {
+    marketValue = pyAdd(marketValue, entry.mv ?? ZERO);
+  }
+  return pyAdd(marketValue, snapshot.cash);
+}
+
+/** Forward-filled latest balance per date (mirrors latestBalance/balanceAsOf). */
+function balanceSeries(
+  data: ReadData,
+  accountId: string,
+  dates: readonly string[],
+): Map<string, PyDecimal> {
+  // balanceAsOf keeps the first row on duplicate dates (strict `>` comparison).
+  const byDate = new Map<string, string>();
+  for (const b of data.balances) {
+    if (b.account_id === accountId && !byDate.has(b.date)) {
+      byDate.set(b.date, b.amount);
+    }
+  }
+  const sorted = [...byDate.keys()].sort();
+  const values = new Map<string, PyDecimal>();
+  let i = 0;
+  let last = ZERO;
+  for (const d of dates) {
+    while (i < sorted.length && sorted[i]! <= d) {
+      last = pyDecimal(byDate.get(sorted[i]!)!);
+      i += 1;
+    }
+    values.set(d, last);
+  }
+  return values;
+}
+
 // ---------------------------------------------------------------------------
 // build_capital_history
 // ---------------------------------------------------------------------------
@@ -341,6 +429,7 @@ export function buildCapitalHistory(
   const childCounts = childCountsMap(data);
   const leafAccounts = accounts.filter((a) => (childCounts.get(a.id) ?? 0) === 0);
   const formulaAccounts = leafAccounts.filter((a) => a.formula);
+  const staticAccounts = leafAccounts.filter((a) => !a.formula);
 
   const eventDates = new Set(collectCapitalEventDates(data));
   // Non-formula capital is stepwise; only recompute on balance/broker event days.
@@ -350,11 +439,69 @@ export function buildCapitalHistory(
       changeDays.add(d);
     }
   }
+  const sortedChangeDays = [...changeDays].sort();
+
+  // Replay each broker ledger once across all change days; non-broker accounts
+  // forward-fill their latest balance.
+  const tickerOf = makeTickerResolver(data);
+  const instruments = tickerMap(data);
+  const priceRows = priceRowsById(data);
+  const nativeSeries = new Map<string, Map<string, PyDecimal>>();
+  for (const account of staticAccounts) {
+    if (account.kind === "broker") {
+      const snapshots = replaySeries(
+        opsForAccount(data, account.id),
+        tickerOf,
+        sortedChangeDays,
+      );
+      // Ascending change days → advance one cursor per instrument (priceAsOf semantics).
+      const cursors = new Map<string, { i: number; last: PyDecimal | null }>();
+      const priceAt = (instrumentId: string, date: string): PyDecimal | null => {
+        const rows = priceRows.get(instrumentId);
+        if (!rows) {
+          return null;
+        }
+        let cursor = cursors.get(instrumentId);
+        if (!cursor) {
+          cursor = { i: 0, last: null };
+          cursors.set(instrumentId, cursor);
+        }
+        while (cursor.i < rows.length && rows[cursor.i]!.date <= date) {
+          cursor.last = pyDecimal(rows[cursor.i]!.price);
+          cursor.i += 1;
+        }
+        return cursor.last;
+      };
+      const values = new Map<string, PyDecimal>();
+      for (const d of sortedChangeDays) {
+        values.set(d, equityFromSnapshot(snapshots.get(d)!, instruments, d, priceAt));
+      }
+      nativeSeries.set(account.id, values);
+    } else {
+      nativeSeries.set(account.id, balanceSeries(data, account.id, sortedChangeDays));
+    }
+  }
 
   const staticCached = new Map<string, { total: string; byKind: Record<string, string> }>();
-  for (const d of [...changeDays].sort()) {
-    const summary = buildCapitalSummary(data, d, reporting, { skipFormulas: true });
-    staticCached.set(d, { total: summary.total, byKind: summary.by_kind });
+  for (const d of sortedChangeDays) {
+    let total = ZERO;
+    const byKind = new Map<string, PyDecimal>();
+    for (const account of staticAccounts) {
+      const native = nativeSeries.get(account.id)!.get(d) ?? ZERO;
+      const reportingAmount = accountToReporting(
+        data,
+        account,
+        applyHaircut(account, native),
+        reporting,
+        d,
+      );
+      total = pyAdd(total, reportingAmount);
+      byKind.set(account.kind, pyAdd(byKind.get(account.kind) ?? ZERO, reportingAmount));
+    }
+    staticCached.set(d, {
+      total: pyStr(total),
+      byKind: Object.fromEntries([...byKind.entries()].map(([k, v]) => [k, pyStr(v)])),
+    });
   }
 
   const points: CapitalHistoryPointOut[] = [];

@@ -10,6 +10,7 @@ import { describe, it, expect } from "vitest";
 import type { OperationRecord } from "../../db/records";
 import {
   replay,
+  replaySeries,
   lotAverage,
   remainingCost,
   compareOperations,
@@ -305,6 +306,39 @@ describe("replay — corporate actions (split/spinoff/merge, frontend-only)", ()
     expect(pyStr(lot.quantity)).toBe("0"); // clamped, not -100
     expect(pyStr(lot.cost)).toBe("0"); // no orphaned cost inflating remaining_cost
     expect(pyStr(state.cash)).toBe("200.00"); // corp action leaves cash untouched
+  });
+});
+
+describe("replaySeries", () => {
+  it("matches replay() at every date and deep-copies snapshots", () => {
+    const ops = [
+      op({ id: "d1", op_date: "2024-01-01", type: "deposit", amount: "1000.00" }),
+      op({ id: "b1", op_date: "2024-01-10", type: "buy", instrument_id: "SBER", quantity: "10", amount: "500.00" }),
+      op({ id: "b2", op_date: "2024-02-10", type: "buy", instrument_id: "GAZP", quantity: "5", amount: "250.00" }),
+      op({ id: "s1", op_date: "2024-03-10", type: "sell", instrument_id: "SBER", quantity: "4", amount: "240.00" }),
+      op({ id: "dv1", op_date: "2024-04-10", type: "dividend", instrument_id: "GAZP", amount: "30.00" }),
+      op({ id: "w1", op_date: "2024-05-10", type: "withdrawal", amount: "100.00" }),
+    ];
+    const dates = ["2024-01-01", "2024-01-10", "2024-02-10", "2024-02-20", "2024-03-10", "2024-04-10", "2024-05-10"];
+    const series = replaySeries(ops, tickerOf, dates);
+    for (const date of dates) {
+      const expected = replay(ops, tickerOf, date);
+      const snap = series.get(date)!;
+      expect(pyStr(snap.cash)).toBe(pyStr(expected.cash));
+      expect([...snap.positions.keys()]).toEqual([...expected.positions.keys()]);
+      for (const [ticker, lot] of expected.positions) {
+        const got = snap.positions.get(ticker)!;
+        expect(pyStr(got.quantity)).toBe(pyStr(lot.quantity));
+        expect(pyStr(got.cost)).toBe(pyStr(lot.cost));
+      }
+    }
+    // Deep copy: later buys/sells must not mutate earlier snapshots.
+    expect(pyStr(series.get("2024-01-10")!.positions.get("SBER")!.quantity)).toBe("10");
+    expect(series.get("2024-01-10")!.positions.has("GAZP")).toBe(false);
+    expect(pyStr(series.get("2024-03-10")!.positions.get("SBER")!.quantity)).toBe("6");
+    // Unsorted / duplicate dates are normalized to ascending unique keys.
+    const reversed = replaySeries(ops, tickerOf, ["2024-03-10", "2024-01-10", "2024-03-10"]);
+    expect([...reversed.keys()]).toEqual(["2024-01-10", "2024-03-10"]);
   });
 });
 

@@ -137,6 +137,8 @@ Identity ≈ 0 when prices cover all open lots. Finam CSV carries **no balances*
 
 Per leaf with `include_in_capital`: broker → live ledger equity; `formula` set → evaluate; else → latest `balance_snapshots` ≤ as-of. Then `haircut_pct`, payables negative, crypto via OKX `COIN-USDT` + FX → reporting currency.
 
+**History replay:** `replaySeries` (`@core/domain/ledger.ts`) walks the sorted operation list once and snapshots `cash` + deep-copied position lots at each requested date (same transitions as `replay()`, no per-date re-sort). `buildCapitalHistory` consumes it for broker leaf accounts, forward-fills non-broker balances and steps only on balance/broker event days; `buildAccountSeries` (`analytics.ts`) uses the same helper for the value/TWR timeline. Both advance per-instrument price cursors over ascending price rows instead of rescanning all prices per date. Golden read-model fixtures stay byte-identical.
+
 ### FX precedence
 
 Latest `manual` ≤ D, else latest `cbr` ≤ D; lazy CBR fetch when missing.
