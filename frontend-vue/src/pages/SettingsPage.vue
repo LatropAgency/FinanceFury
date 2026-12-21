@@ -756,15 +756,19 @@ function signOut(): void {
                 @update:model-value="ui.setThemeMode($event)"
               />
             </div>
-            <div class="settings-row settings-row-wrap">
-              <SettingIcon name="info" tone="indigo" />
-              <span class="settings-row-title flex-1">{{ t("settings.contentWidth") }}</span>
-              <SegmentedControl
-                class="shrink-0"
-                :model-value="ui.fullWidth ? 'full' : 'fixed'"
-                :options="widthOptions"
-                @update:model-value="ui.fullWidth = $event === 'full'"
-              />
+            <!-- Desktop-only: the 46rem column cap only exists ≥768px, so the
+                 toggle is a no-op on mobile — hidden below the md breakpoint. -->
+            <div class="hidden md:block">
+              <div class="settings-row settings-row-wrap">
+                <SettingIcon name="info" tone="indigo" />
+                <span class="settings-row-title flex-1">{{ t("settings.contentWidth") }}</span>
+                <SegmentedControl
+                  class="shrink-0"
+                  :model-value="ui.fullWidth ? 'full' : 'fixed'"
+                  :options="widthOptions"
+                  @update:model-value="ui.fullWidth = $event === 'full'"
+                />
+              </div>
             </div>
             <div class="settings-row settings-row-wrap">
               <SettingIcon name="globe" tone="blue" />
