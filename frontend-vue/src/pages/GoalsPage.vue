@@ -1,7 +1,9 @@
 <script setup lang="ts">
 /** Tab — Savings goals: goal cards, scenario toggle, 3-scenario projection
- * chart with a dashed target line. Goals are local-only (no Drive sync).
- * The selected goal's type (capital vs. dividend income) is the chart metric. */
+ * chart with a dashed target line. Goals ride Drive snapshots from v2 on.
+ * The selected goal's type (capital vs. dividend income) is the chart metric;
+ * goal amounts are stored in the goal's own currency and converted to the
+ * display currency for every read-out. */
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { Fab, Navbar } from "konsta/vue";
@@ -9,10 +11,12 @@ import VChart from "vue-echarts";
 import "@/charts/echarts";
 import {
   GOAL_SCENARIOS,
+  convertGoalAmount,
   goalOnTrack,
   projectGoal,
   type GoalScenario,
 } from "@core/domain/goals";
+import type { GoalRecord } from "@core/db/records";
 import { buildCapitalSummary } from "@core/domain/capital";
 import { buildDividendForecast } from "@core/domain/analytics";
 import { useDataStore } from "@/stores/data";
@@ -64,6 +68,11 @@ const scenarioOptions = computed<Array<{ value: GoalScenario; label: string }>>(
 );
 
 // --- projection (today's capital + dividend forecast as baselines) -----------
+/** Goal amount in the display currency (goal currency → display, at `asOf`). */
+function goalAmountInDisplay(goal: GoalRecord): string {
+  return convertGoalAmount(goal.amount, goal.currency, data.fxRates, ui.displayCurrency, ui.asOf);
+}
+
 const projection = computed(() => {
   const goal = selectedGoal.value;
   if (!goal) return null;
@@ -77,7 +86,13 @@ const projection = computed(() => {
   return projectGoal({
     capital: summary.total,
     annualDividend: forecast.total,
-    monthlyTopup: goal.monthly_topup,
+    monthlyTopup: convertGoalAmount(
+      goal.monthly_topup,
+      goal.currency,
+      data.fxRates,
+      ui.displayCurrency,
+      ui.asOf,
+    ),
     targetDate: goal.target_date,
     asOf: ui.asOf,
   });
@@ -86,7 +101,7 @@ const projection = computed(() => {
 const onTrack = computed(() => {
   const goal = selectedGoal.value;
   if (!goal || !projection.value) return null;
-  return goalOnTrack(projection.value, scenario.value, goal.type, goal.amount);
+  return goalOnTrack(projection.value, scenario.value, goal.type, goalAmountInDisplay(goal));
 });
 
 function openCreate(): void {
@@ -133,7 +148,7 @@ const chartOption = computed(() => {
     name: t("goals.targetLine"),
     type: "line",
     showSymbol: false,
-    data: proj.points.map(() => Number(goal.amount)),
+    data: proj.points.map(() => Number(goalAmountInDisplay(goal))),
     lineStyle: { width: 1.5, color: "#ff9f0a", type: "dashed" },
   });
   return {
@@ -203,7 +218,7 @@ const chartOption = computed(() => {
               </span>
             </div>
             <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-              {{ formatMoney(goal.amount, ui.displayCurrency, ui.localeTag) }}
+              {{ formatMoney(goalAmountInDisplay(goal), ui.displayCurrency, ui.localeTag) }}
               · {{ formatDate(goal.target_date, ui.localeTag) }}
             </p>
           </div>

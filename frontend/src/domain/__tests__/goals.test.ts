@@ -4,8 +4,10 @@
  * index arithmetic (year×12+month), no Date objects.
  */
 import { describe, it, expect } from "vitest";
+import type { FxRateRecord } from "../../db/records";
 import {
   GOAL_SCENARIOS,
+  convertGoalAmount,
   goalOnTrack,
   projectGoal,
   type GoalProjectionInput,
@@ -106,5 +108,37 @@ describe("goalOnTrack", () => {
     const out = projectGoal(input({ capital: "100" }));
     out.points = [];
     expect(goalOnTrack(out, "flat", "capital", "0")).toBe(false);
+  });
+});
+
+describe("convertGoalAmount", () => {
+  const AS_OF = "2026-06-01";
+  const usdRate: FxRateRecord = {
+    id: "fx-usd",
+    currency: "USD",
+    date: "2026-05-01",
+    rub_per_unit: "90",
+    source: "cbr",
+    local_updated_at: "2026-05-01T00:00:00Z",
+  };
+
+  it("same currency is identity", () => {
+    expect(convertGoalAmount("1200", "RUB", [], "RUB", AS_OF)).toBe("1200");
+  });
+
+  it("converts RUB into the target currency at the rate", () => {
+    expect(convertGoalAmount("9000", "RUB", [usdRate], "USD", AS_OF)).toBe("100");
+  });
+
+  it("converts the target currency into RUB at the rate", () => {
+    expect(convertGoalAmount("100", "USD", [usdRate], "RUB", AS_OF)).toBe("9000");
+  });
+
+  it("legacy rows without a currency read as RUB", () => {
+    expect(convertGoalAmount("9000", undefined, [usdRate], "USD", AS_OF)).toBe("100");
+  });
+
+  it("a missing rate yields zero (convertAmount contract)", () => {
+    expect(convertGoalAmount("1200", "RUB", [], "USD", AS_OF)).toBe("0");
   });
 });

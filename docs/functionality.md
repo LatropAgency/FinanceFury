@@ -70,6 +70,7 @@ Section tabs (local state, no routing changes): **Обзор · Дивиденд
 ### Goals (`/goals`)
 
 - Goal types: capital / dividends; sorted by nearest target date, then creation
+- Per-goal currency (`GoalRecord.currency`; rows saved before the field existed read as RUB): the editor's picker defaults to the display currency for new goals, and switching currency converts the entered amount/top-up via CBR rates — a missing rate refuses the switch, never zeroes input; every read-out (card amount, projection top-up, dashed target line, on-track) converts goal → display currency at the as-of rate; stored amounts are never rewritten
 - 3-scenario projection: **topup** (green) / **flat** (grey) / **reinvest** (blue), amber dashed target line; on-track indicator. When the target date has arrived or passed (months-to-target = 0) the projection collapses to a single point, so the chart is replaced by a short note instead
 - Projection math: income scales with capital — `income(cap) = annualForecast × cap / C₀`, spread evenly (annual ÷ 12)
 - Goals are included in Drive snapshots from snapshot version 2 on (amounts stay decimal strings); restoring an older v1 copy leaves local goals untouched instead of wiping them

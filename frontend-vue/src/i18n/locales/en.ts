@@ -24,6 +24,8 @@ export default {
     typeCapital: "Capital",
     typeDividends: "Dividends",
     amount: "Amount ({currency})",
+    currency: "Goal currency",
+    rateMissing: "Rate for {currency} is unavailable — amount not converted; sync rates in Settings first",
     targetDate: "Target date",
     monthlyTopup: "Monthly top-up ({currency})",
     monthlyTopupHint: "0 = no top-ups",

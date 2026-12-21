@@ -25,6 +25,8 @@ export default {
     typeCapital: "Капитал",
     typeDividends: "Дивиденды",
     amount: "Сумма ({currency})",
+    currency: "Валюта цели",
+    rateMissing: "Курс {currency} недоступен — сумма не конвертирована, синхронизируйте курсы в настройках",
     targetDate: "Дата цели",
     monthlyTopup: "Ежемесячное пополнение ({currency})",
     monthlyTopupHint: "0 — без пополнений",

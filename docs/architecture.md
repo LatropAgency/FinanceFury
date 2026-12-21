@@ -77,6 +77,8 @@ erDiagram
 
 Stores: `accounts`, `instruments` (unique ticker), `operations`, `import_batches`, `prices`, `fx_rates`, `balance_snapshots`, `goals`, `meta`.
 
+**Goal amounts carry their own currency** (`GoalRecord.currency`, optional — rows created before the field existed read as RUB); `convertGoalAmount` (`@core/domain/goals`) converts at the as-of rate, decimal string in/out (a missing rate converts to zero — entry sites must check `getRate` first and never zero user input).
+
 **Money-as-string invariant:** every amount is a decimal **string** (`"533.00"`); arithmetic goes through `@core/domain/decimal` helpers only — never `Number` math on money. The UI trust boundary enforces it: every free-text money input (operation amounts, trade qty/price, manual price override, manual FX rate) is gated by `isValidDecimal` (`frontend-vue/src/utils/decimal.ts`, sharing the core `STRICT_DEC` grammar), so junk (`"1,5"`, `"abc"`) can never reach storage — it would throw during every replay/valuation read.
 
 **Account kinds:** `broker`, `bank`, `cash`, `crypto`, `steam`, `receivable`, `payable`, `other`. Nesting depth ≤ 1; groups are containers, only leaves value.
@@ -90,10 +92,10 @@ Stores: `accounts`, `instruments` (unique ticker), `operations`, `import_batches
 | `router` | `/` capital · `/portfolio` · `/asset/:isin` · `/calendar` · `/goals` · `/operations` · `/settings` |
 | `stores` | Pinia: `data` (CRUD over Dexie), `capital`, `portfolio`, `operations`, `calendar`, `prices`, `ui` |
 | `pages` | Capital, Portfolio (Обзор/Дивиденды/Отчёт tabs — local state), Asset, Calendar, Goals, Operations, Settings |
-| `quotes` | `engine.ts` (routing), `moex.ts`, `okx.ts`, `cbr.ts`, `backfill.ts` (historical price backfill), `dividends.ts`, `sectors.ts`, `instruments.ts`, `proxy.ts` |
+| `quotes` | `engine.ts` (routing), `moex.ts`, `okx.ts`, `cbr.ts`, `backfill.ts` (historical price backfill), `fxArchive.ts` (CBR FX history archive), `dividends.ts`, `sectors.ts`, `instruments.ts`, `proxy.ts` |
 | `i18n` | ru / en locale files — **every user-facing string** goes through `t()` |
 | `demo` | Dev-only demo dataset (`testData.ts`) — synthetic tickers, all ids `test-`-prefixed; id-scoped `loadTestData`/`clearTestData` over Dexie (Settings → Advanced), numbers pinned by `__tests__/testData.test.ts` |
-| `app/BootGate.vue` | Boot sequence: Drive sign-in card when signed out — «Войти через Google» or «Продолжить без Drive» (local-only, no backup); then load all data → `autoRefreshOnBoot()` (quotes + CBR rates + price history backfill) |
+| `app/BootGate.vue` | Boot sequence: Drive sign-in card when signed out — «Войти через Google» or «Продолжить без Drive» (local-only, no backup); then load all data → `autoRefreshOnBoot()` (quotes + CBR rates + price history backfill + CBR FX history archive) |
 
 Styling: Konsta components + Tailwind utility classes; accent blue-600; fixed bottom tabbar (~5rem + safe-area inset); bottom sheets for editors; `window.confirm` for destructive actions.
 
@@ -141,11 +143,11 @@ Identity ≈ 0 when prices cover all open lots. Finam CSV carries **no balances*
 
 Per leaf with `include_in_capital`: broker → live ledger equity; `formula` set → evaluate; else → latest `balance_snapshots` ≤ as-of. Then `haircut_pct`, payables negative, crypto via OKX `COIN-USDT` + FX → reporting currency.
 
-**History replay:** `replaySeries` (`@core/domain/ledger.ts`) walks the sorted operation list once and snapshots `cash` + deep-copied position lots at each requested date (same transitions as `replay()`, no per-date re-sort). `buildCapitalHistory` consumes it for broker leaf accounts, forward-fills non-broker balances and steps only on balance/broker event days; `buildAccountSeries` (`analytics.ts`) uses the same helper for the value/TWR timeline. Both advance per-instrument price cursors over ascending price rows instead of rescanning all prices per date. Golden read-model fixtures stay byte-identical. The window is only as old as the earliest price row — `quotes/backfill.ts` fills it on boot with daily closes (MOEX ISS history / OKX 1D candles) for every uncovered instrument, so history deltas and the hero range delta reflect real price movement instead of a cash-only base (see [sync-architecture.md](sync-architecture.md)).
+**History replay:** `replaySeries` (`@core/domain/ledger.ts`) walks the sorted operation list once and snapshots `cash` + deep-copied position lots at each requested date (same transitions as `replay()`, no per-date re-sort). `buildCapitalHistory` consumes it for broker leaf accounts, forward-fills non-broker balances and steps only on balance/broker event days (the Vue Capital chart opts into `everyDay` — recompute every spine day so price/FX movement shows on the chart line; the parity port keeps the stepwise default); `buildAccountSeries` (`analytics.ts`) uses the same helper for the value/TWR timeline. Both advance per-instrument price cursors over ascending price rows instead of rescanning all prices per date. Golden read-model fixtures stay byte-identical. The window is only as old as the earliest price row — `quotes/backfill.ts` fills it on boot with daily closes (MOEX ISS history / OKX 1D candles) for every uncovered instrument, so history deltas and the hero range delta reflect real price movement instead of a cash-only base; the CBR FX history archive (`quotes/fxArchive.ts`) fills past rate dates the same way — row-gated, proxy-only — so non-RUB legs convert on every chart day instead of collapsing to zero (see [sync-architecture.md](sync-architecture.md)).
 
 ### FX precedence
 
-Latest `manual` ≤ D, else latest `cbr` ≤ D; lazy CBR fetch when missing.
+Latest `manual` ≤ D, else latest `cbr` ≤ D; lazy CBR fetch when missing. Past CBR dates are filled by the FX history archive (`quotes/fxArchive.ts`) — block-dated `cbr` rows — so `getRate` resolves for every chart day in the cached window.
 
 ## Known limits
 

@@ -17,7 +17,8 @@
  * Money stays decimal-STRINGS at module boundaries (pyStr); arithmetic uses
  * the Python-parity PyDecimal helpers from ./decimal.
  */
-import type { GoalType } from "../db/records";
+import type { FxRateRecord, GoalType } from "../db/records";
+import { convertAmount } from "./fx";
 import {
   type PyDecimal,
   pyDecimal,
@@ -145,4 +146,21 @@ export function goalOnTrack(
   if (!last) return false;
   const value = metric === "capital" ? last.capital[scenario] : last.income[scenario];
   return pyCmp(pyDecimal(value), pyDecimal(targetAmount)) >= 0;
+}
+
+/**
+ * Convert a goal amount from the goal's own currency into `target` at the
+ * `asOf` rate — decimal string in/out (money invariant). Rows saved before
+ * `GoalRecord.currency` existed carry no currency and read as RUB. Missing
+ * rate → "0" (convertAmount contract): display sites accept it, entry sites
+ * (GoalSheet currency switch) must check `getRate` first and never zero input.
+ */
+export function convertGoalAmount(
+  amount: string,
+  currency: string | undefined,
+  rates: readonly FxRateRecord[],
+  target: string,
+  asOf: string,
+): string {
+  return pyStr(convertAmount(rates, pyDecimal(amount), currency ?? "RUB", target, asOf));
 }

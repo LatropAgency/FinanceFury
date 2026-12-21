@@ -151,8 +151,11 @@ export interface GoalRecord {
   name: string;
   /** "capital" = target net worth; "dividends" = target annual dividend income. */
   type: GoalType;
-  /** Target amount, decimal string (display currency of the app at entry time). */
+  /** Target amount, decimal string in `currency`. */
   amount: string;
+  /** Currency code of `amount`/`monthly_topup` (e.g. "RUB"). Rows created
+   * before the field existed carry no value — read them as RUB. */
+  currency?: string;
   target_date: string; // YYYY-MM-DD
   /** Monthly contribution feeding the "с пополнениями" scenario, decimal string ("0" = none). */
   monthly_topup: string;

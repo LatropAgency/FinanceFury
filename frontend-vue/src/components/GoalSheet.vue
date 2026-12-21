@@ -1,12 +1,14 @@
 <script setup lang="ts">
 /** Bottom-sheet goal entry — create (goal=null) or edit (goal set).
- * Amounts are entered in the app's display currency; goals are local-only
- * (not synced to Drive snapshots). */
+ * Amounts are entered in the goal's own currency (new goals default to the
+ * display currency; switching it converts the entered values via FX rates). */
 import { reactive, ref, watch, computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { Button } from "konsta/vue";
 import { Decimal } from "decimal.js";
 import type { GoalRecord, GoalType } from "@core/db/records";
+import { convertGoalAmount } from "@core/domain/goals";
+import { getRate } from "@core/domain/fx";
 import { useDataStore } from "@/stores/data";
 import { useUiStore } from "@/stores/ui";
 import BottomSheet from "@/components/BottomSheet.vue";
@@ -33,6 +35,7 @@ const form = reactive({
   name: "",
   type: "capital" as GoalType,
   amount: "",
+  currency: "RUB",
   target_date: "",
   monthly_topup: "",
   note: "",
@@ -42,16 +45,54 @@ const form = reactive({
 const saveError = ref<string | null>(null);
 /** In-flight guard: a double-tap while the write awaits would insert twice. */
 const saving = ref(false);
+/** Currency-switch refusal when a rate is missing (input never zeroed). */
+const rateError = ref<string | null>(null);
+
+/** Goal-currency options: every currency in use, plus the current pick. */
+const currencyOptions = computed<Array<{ value: string; label: string }>>(() => {
+  const set = new Set<string>(data.brokerAccounts.map((a) => a.currency));
+  set.add(ui.displayCurrency);
+  set.add(form.currency);
+  return [...set].sort().map((c) => ({ value: c, label: c }));
+});
+
+/**
+ * Switching the goal currency converts the entered amount/top-up so the goal
+ * keeps its real-world meaning. A missing OR non-positive rate (manual rows
+ * accept "0"/negatives) would silently zero them — refuse and surface why
+ * instead. Unparseable fields stay untouched (canSave already blocks them).
+ */
+function setGoalCurrency(to: string): void {
+  const from = form.currency;
+  if (to === from) return;
+  rateError.value = null;
+  const rf = getRate(data.fxRates, from, ui.asOf);
+  const rt = getRate(data.fxRates, to, ui.asOf);
+  if (rf === null || rf.v.lte(0) || rt === null || rt.v.lte(0)) {
+    rateError.value = t("goals.rateMissing", { currency: to });
+    return;
+  }
+  if (strictDecimal(form.amount) !== null) {
+    form.amount = convertGoalAmount(form.amount, from, data.fxRates, to, ui.asOf);
+  }
+  if (strictDecimal(form.monthly_topup) !== null) {
+    form.monthly_topup = convertGoalAmount(form.monthly_topup, from, data.fxRates, to, ui.asOf);
+  }
+  form.currency = to;
+}
 
 watch(
   () => props.opened,
   (opened) => {
     if (!opened) return;
     saveError.value = null;
+    rateError.value = null;
     const goal = props.goal;
     form.name = goal?.name ?? "";
     form.type = goal?.type ?? "capital";
     form.amount = goal?.amount ?? "";
+    // Legacy rows carry no currency — they read as RUB (convertGoalAmount rule).
+    form.currency = goal ? goal.currency ?? "RUB" : ui.displayCurrency;
     form.target_date = goal?.target_date ?? "";
     form.monthly_topup = goal?.monthly_topup ?? "";
     form.note = goal?.note ?? "";
@@ -90,6 +131,7 @@ async function save(): Promise<void> {
     name: form.name.trim(),
     type: form.type,
     amount: strictDecimal(form.amount)!.toString(),
+    currency: form.currency,
     target_date: form.target_date,
     monthly_topup: topup,
     note: form.note.trim() === "" ? null : form.note.trim(),
@@ -149,9 +191,21 @@ async function remove(): Promise<void> {
         <SegmentedControl v-model="form.type" :options="TYPES" />
       </div>
 
+      <div class="flex min-w-0 flex-col gap-1">
+        <span class="text-xs text-gray-500 dark:text-gray-400">{{ t("goals.currency") }}</span>
+        <SegmentedControl
+          :model-value="form.currency"
+          :options="currencyOptions"
+          @update:model-value="setGoalCurrency"
+        />
+        <p v-if="rateError" class="text-xs text-amber-600 dark:text-amber-400">
+          {{ rateError }}
+        </p>
+      </div>
+
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label class="flex min-w-0 flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
-          {{ t("goals.amount", { currency: ui.displayCurrency }) }}
+          {{ t("goals.amount", { currency: form.currency }) }}
           <input
             v-model="form.amount"
             type="text"
@@ -170,7 +224,7 @@ async function remove(): Promise<void> {
       </div>
 
       <label class="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
-        {{ t("goals.monthlyTopup", { currency: ui.displayCurrency }) }}
+        {{ t("goals.monthlyTopup", { currency: form.currency }) }}
         <input
           v-model="form.monthly_topup"
           type="text"

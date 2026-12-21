@@ -57,12 +57,14 @@ export interface OperationInput {
   comment?: string | null;
 }
 
-/** Savings goal (local-only table; not part of ReadData/SnapshotPayload). */
+/** Savings goal (not part of ReadData; rides Drive snapshots from v2 on). */
 export interface GoalInput {
   name: string;
   type: GoalType;
   /** Target amount, decimal string. */
   amount: string;
+  /** Currency code of amount/monthly_topup (e.g. "RUB"). */
+  currency: string;
   target_date: string;
   /** Monthly contribution, decimal string ("0" = none). */
   monthly_topup?: string;
@@ -437,7 +439,7 @@ export const useDataStore = defineStore("data", () => {
     await reloadImportBatches();
   }
 
-  // --- goal CRUD (local-only; excluded from ReadData and Drive snapshots) -----
+  // --- goal CRUD (not part of ReadData; rides Drive snapshots from v2 on) -----
   async function createGoal(input: GoalInput): Promise<GoalRecord> {
     const now = nowIso();
     const rec: GoalRecord = {
@@ -445,6 +447,7 @@ export const useDataStore = defineStore("data", () => {
       name: input.name.trim(),
       type: input.type,
       amount: input.amount,
+      currency: input.currency,
       target_date: input.target_date,
       monthly_topup: input.monthly_topup ?? "0",
       note: input.note ?? null,
