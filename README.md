@@ -33,7 +33,7 @@ Dev environment lives in `frontend-vue/.env.local` (gitignored):
 
 Dev/testing origin is **port 5174** (registered in the Google OAuth client).
 
-Production builds need an **absolute** `VITE_PROXY_URL` pointing at a deployed `quote-proxy` (see `render.yaml` + `.github/workflows/deploy*.yml`).
+Production builds need an **absolute** `VITE_PROXY_URL` pointing at a deployed `quote-proxy` (see `render.yaml` + the Deployed demo section below).
 
 ### Checks
 
@@ -42,6 +42,29 @@ cd frontend-vue
 npx vue-tsc --noEmit    # typecheck
 npx vitest run          # unit tests (pure parsers, routing, retry policy)
 ```
+
+## Deployed demo (GitHub Pages)
+
+Live build: **https://latropagency.github.io/FinanceFury/** — the same client-only app served under base path `/FinanceFury/`. Data lives in the visitor's browser (IndexedDB) and their own Drive; nothing is stored server-side, so it's a demo of the app, not a shared instance.
+
+Deploys are GitHub Actions workflows (`build_type: workflow` — Pages serves the uploaded build artifact, not a static branch checkout):
+
+| Workflow | Trigger | Google OAuth credentials |
+|---|---|---|
+| `.github/workflows/deploy-dev.yml` | push to `dev` touching `frontend-vue/**` (or manual `workflow_dispatch`) | `dev` environment vars/secrets (Settings → Environments → dev) |
+| `.github/workflows/deploy.yml` | push to `main` touching `frontend-vue/**` (or manual) | repo-level vars/secrets (client ID: variable, falling back to secret) |
+
+Both share the `pages` concurrency group — deploys never race, last push wins. Each run gates on `npm test -- --run`, builds, and uploads `frontend-vue/dist` as the Pages artifact. **Gotcha:** the paths filter is `frontend-vue/**` only — a `dev` push touching just the shared core (`frontend/src/**`) does *not* redeploy the demo; touch a `frontend-vue/` file or dispatch manually. Docs-only pushes never deploy.
+
+Build-time env (baked into the bundle):
+
+| Variable | Source | Notes |
+|---|---|---|
+| `VITE_BASE_PATH` | workflow | `/FinanceFury/` — routes and assets live under that prefix |
+| `VITE_GOOGLE_CLIENT_ID` / `VITE_GOOGLE_CLIENT_SECRET` | CI vars/secrets per channel | Drive sign-in only works on origins authorized in the OAuth client |
+| `VITE_PROXY_URL` | repo variable | Absolute URL of the deployed `quote-proxy` (Render `capital-quote-proxy`, see `render.yaml`). **Currently unset** → direct fetches: OKX/CBR work (they echo CORS), but MOEX fails where the browser doesn't trust the Russian Trusted Root CA. Set the variable and redeploy to enable MOEX on the demo |
+
+The app registers a service worker (`registerType: autoUpdate`), so the deployed site picks up new builds on the next visit. `.github/workflows/keep-warm.yml` pings the proxy every 10 minutes to absorb Render free-tier cold starts (~50s) — no-op while `VITE_PROXY_URL` is unset (its scheduled runs are skipped).
 
 ## What you can do
 
@@ -69,6 +92,7 @@ Details: [docs/sync-architecture.md](docs/sync-architecture.md).
 | `frontend-vue/` | **Current app** (Vue PWA) |
 | `frontend/src/` | Shared core (`@core`): db schema, domain math, drive/sync, snapshot crypto — plus the legacy React app |
 | `quote-proxy/` | MOEX/OKX/CBR passthrough proxy (TLS workaround + caching) |
+| `.github/workflows/` | CI: Pages deploy (dev/main channels) + proxy keep-warm ping |
 | `backend/` | Legacy FastAPI/Postgres API (not required by the PWA) |
 | `docs/` | Architecture, functionality, sync docs |
 
