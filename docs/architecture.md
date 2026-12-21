@@ -130,6 +130,8 @@ Both MOEX boards use the same marketdata columns (`SECID,LAST,LCLOSEPRICE,LASTCH
 
 `buildValueHistory` emits per day: `value` (Σ securities market value in the reporting currency, cash excluded) and `flow` (net buy/sell cash that day — buys +, sells −, FX-converted at the op date; only tickers with a price row ≤ as-of contribute, so a flow never appears without a matching value contribution). `twrIndex` chain-links daily returns `R_d = (V_d − F_d)/V_{d−1} − 1` into an index-100 series: a buy/sell no longer masquerades as investment return. A full liquidation keeps the realized gain (sell proceeds make `V − F` positive); days with an empty book hold flat and re-base at the next value. Deposits/withdrawals/dividends/fees never enter the securities-only series, so they don't affect TWR. The value chart, `buildRiskMetrics` and the IMOEX gap all consume this series.
 
+`buildProfitHistory` (profit-over-time chart) is a different series: it consumes the full `replaySeries` walk (every op type, including corporate actions) and reports per date `profit = (MV + cash) − netDeposits`, where deposits/withdrawals are converted at the op date (sumOpsConverted convention) and cash/MV at the output date — so the final point equals the «Прибыль» stat card at as-of by design (over-sold lots count with signed quantity, matching `buildPositions` mvTotal, unlike `buildValueHistory`). Dates = op dates ∪ price dates ∪ as-of; leading all-zero points are trimmed. Percent mode (display-level) divides by that day's net deposits; zero base → the UI shows a note instead of a chart.
+
 ### Broker identity
 
 ```

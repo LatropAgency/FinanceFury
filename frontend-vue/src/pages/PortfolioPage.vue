@@ -192,6 +192,66 @@ const hasValueChart = computed(
   () => portfolio.portfolioIndexed !== null && portfolio.rangeHistory.length > 1,
 );
 
+// --- profit-over-time chart (₽ / % of net deposits toggle) -----------------------
+const profitMode = ref<"sum" | "pct">("sum");
+const profitModeOptions = computed<ReadonlyArray<{ value: "sum" | "pct"; label: string }>>(() => [
+  { value: "sum", label: t("portfolio.profitModeSum") },
+  { value: "pct", label: t("portfolio.profitModePct") },
+]);
+
+const hasProfitChart = computed(() => portfolio.rangeProfit.length > 1);
+
+/** Percent mode needs a positive net-deposit base; without recorded
+ *  deposits/withdrawals the ratio is undefined — surface a note, not an
+ *  empty canvas. */
+const profitPctAvailable = computed(() =>
+  portfolio.rangeProfit.some((p) => Number(p.netDeposits) > 0),
+);
+
+const profitChartOption = computed(() => {
+  const points = portfolio.rangeProfit;
+  const isPct = profitMode.value === "pct";
+  const data = points.map((p) => {
+    if (!isPct) return Number(p.profit);
+    const base = Number(p.netDeposits);
+    return base > 0 ? (Number(p.profit) / base) * 100 : null;
+  });
+  const fmt = (v: number): string =>
+    isPct ? `${v.toFixed(1)}%` : formatCompactNumber(v, ui.localeTag);
+  return {
+    grid: { left: 4, right: 12, top: 8, bottom: 4, containLabel: true },
+    tooltip: { trigger: "axis", valueFormatter: (v: number) => fmt(v) },
+    xAxis: {
+      type: "category",
+      data: points.map((p) => p.date),
+      boundaryGap: false,
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: {
+        fontSize: 10,
+        color: axisColor.value,
+        hideOverlap: true,
+        showMinLabel: true,
+        showMaxLabel: true,
+        formatter: (v: string) => (v.length === 10 ? `${v.slice(8, 10)}.${v.slice(5, 7)}` : v),
+      },
+    },
+    yAxis: {
+      type: "value",
+      axisLabel: { fontSize: 10, color: axisColor.value, formatter: (v: number) => fmt(v) },
+      splitLine: { lineStyle: { color: gridColor.value } },
+    },
+    series: [
+      {
+        type: "line",
+        showSymbol: false,
+        data,
+        lineStyle: { width: 2.5, color: "#0a84ff" },
+      },
+    ],
+  };
+});
+
 // Fetch IMOEX closes whenever the chart's anchor date changes (Dexie-cached,
 // same-day TTL; the store dedupes concurrent loads and never throws).
 watch(
@@ -943,6 +1003,23 @@ function weightText(pos: PositionOut): string | null {
         >
           {{ portfolio.benchmarkError }}
         </p>
+      </section>
+
+      <!-- Profit over time: absolute sum or % of net deposits (toggle) -->
+      <section v-if="hasProfitChart" class="card p-3">
+        <div class="flex items-center justify-between gap-2 px-1 pb-1.5">
+          <span class="label">{{ t("portfolio.profitChart") }}</span>
+          <SegmentedControl v-model="profitMode" :options="profitModeOptions" />
+        </div>
+        <div
+          v-if="profitMode === 'pct' && !profitPctAvailable"
+          class="px-1 py-8 text-center text-xs text-gray-500 dark:text-gray-400"
+        >
+          {{ t("portfolio.profitPctUnavailable") }}
+        </div>
+        <div v-else class="h-44 w-full">
+          <VChart :option="profitChartOption" autoresize />
+        </div>
       </section>
 
       <!-- Risk / return metrics vs IMOEX (phase 5) -->

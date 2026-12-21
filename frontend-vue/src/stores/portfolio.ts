@@ -28,6 +28,7 @@ import {
   buildBenchmarkOverlay,
   buildDividendForecast,
   buildDividendHistory,
+  buildProfitHistory,
   buildRiskMetrics,
   buildValueHistory,
   splitMovers,
@@ -35,6 +36,7 @@ import {
   type BenchmarkPoint,
   type DividendForecastOut,
   type DividendReliabilityOut,
+  type ProfitHistoryPoint,
   type RiskMetricsOut,
   type ValueHistoryPoint,
 } from "@core/domain/analytics";
@@ -235,6 +237,19 @@ export const usePortfolioStore = defineStore("portfolio", () => {
   const rangeHistory = computed<ValueHistoryPoint[]>(() => {
     const { from, to } = range.value;
     return valueHistory.value.filter(
+      (p) => (from === undefined || p.date >= from) && (to === undefined || p.date <= to),
+    );
+  });
+
+  /** Profit timeline (value incl. cash − net deposits), full history. */
+  const profitHistory = computed<ProfitHistoryPoint[]>(() =>
+    buildProfitHistory(data.readData, scopeBrokerIds.value, ui.displayCurrency, ui.asOf),
+  );
+
+  /** Profit history filtered to the selected range (chart). */
+  const rangeProfit = computed<ProfitHistoryPoint[]>(() => {
+    const { from, to } = range.value;
+    return profitHistory.value.filter(
       (p) => (from === undefined || p.date >= from) && (to === undefined || p.date <= to),
     );
   });
@@ -486,6 +501,8 @@ export const usePortfolioStore = defineStore("portfolio", () => {
     range,
     valueHistory,
     rangeHistory,
+    profitHistory,
+    rangeProfit,
     portfolioIndexed,
     imoexCloses,
     benchmarkSeries,

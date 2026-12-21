@@ -148,4 +148,18 @@ describe("portfolio profit = value − net deposits", () => {
     expect(portfolio.totals.equity).toBe("7800");
     expect(portfolio.profit).toBe("-200");
   });
+
+  it("profit history timeline ends at the stat-card profit", async () => {
+    await seed("150");
+    const portfolio = usePortfolioStore();
+    const history = portfolio.profitHistory;
+    expect(history.length).toBeGreaterThan(1);
+    const last = history.at(-1)!;
+    // Final point = stat card at asOf (dates ascending, asOf last).
+    expect(last.profit).toBe(portfolio.profit);
+    expect(last.netDeposits).toBe("8000"); // deposits 10000 − withdrawals 2000
+    // The dividend day lifts profit; the withdrawal day does not (net deposits drop too).
+    expect(history.find((p) => p.date === "2024-06-01")?.profit).toBe("800");
+    expect(history.find((p) => p.date === "2024-07-01")?.profit).toBe("800");
+  });
 });

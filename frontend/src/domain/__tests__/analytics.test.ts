@@ -16,6 +16,7 @@ import type {
 import type { ReadData } from "../readData";
 import {
   buildValueHistory,
+  buildProfitHistory,
   buildDividendForecast,
   buildBenchmarkOverlay,
   buildRiskMetrics,
@@ -23,6 +24,8 @@ import {
   twrIndex,
   splitMovers,
 } from "../analytics";
+import { buildSummary } from "../portfolio";
+import { pyDecimal, pySub, pyStr } from "../decimal";
 
 let nextId = 0;
 
@@ -571,5 +574,84 @@ describe("buildDividendHistory", () => {
   it("no dividend ops → empty result", () => {
     const out = buildDividendHistory(divData([]), ["acc-1"], "RUB", AS_OF);
     expect(out).toEqual({ years: [], payYears: 0, rating: 0, trend: null });
+  });
+});
+
+describe("buildProfitHistory", () => {
+  const AS_OF = "2024-09-01";
+
+  function profitData(): ReadData {
+    return data({
+      accounts: [account({ id: "acc-1", currency: "RUB" })],
+      instruments: [instrument({ id: "SBER", ticker: "SBER" })],
+      operations: [
+        op({ op_date: "2024-01-01", type: "deposit", amount: "10000" }),
+        op({ op_date: "2024-01-02", type: "buy", instrument_id: "SBER", quantity: "10", price: "100", amount: "1000" }),
+        op({ op_date: "2024-06-01", type: "dividend", amount: "300" }),
+        op({ op_date: "2024-07-01", type: "withdrawal", amount: "2000" }),
+      ],
+      prices: [
+        price("SBER", "2024-02-01", "150"),
+        price("SBER", "2024-08-01", "120"),
+      ],
+    });
+  }
+
+  it("profit = (MV + cash) − net deposits; final point matches buildSummary", () => {
+    const d = profitData();
+    const pts = buildProfitHistory(d, ["acc-1"], "RUB", AS_OF);
+
+    // Dates: op dates 01-01, 01-02, 06-01, 07-01 ∪ price dates 02-01, 08-01 ∪ asOf.
+    // cash: 10000 → 9000 (buy) → 9300 (dividend) → 7300 (withdrawal).
+    // MV: backfill earliest price (150) from 01-02 → 1500; 1200 from 08-01.
+    expect(pts).toEqual([
+      { date: "2024-01-01", profit: "0", netDeposits: "10000" },
+      { date: "2024-01-02", profit: "500", netDeposits: "10000" },
+      { date: "2024-02-01", profit: "500", netDeposits: "10000" },
+      { date: "2024-06-01", profit: "800", netDeposits: "10000" },
+      { date: "2024-07-01", profit: "800", netDeposits: "8000" },
+      { date: "2024-08-01", profit: "500", netDeposits: "8000" },
+      { date: "2024-09-01", profit: "500", netDeposits: "8000" },
+    ]);
+
+    // Parity with the «Прибыль» stat card at asOf: equity − (deposits − withdrawals).
+    const s = buildSummary(d, "acc-1", AS_OF, "RUB");
+    expect(
+      pyStr(pySub(pyDecimal(s.equity), pySub(pyDecimal(s.deposits), pyDecimal(s.withdrawals)))),
+    ).toBe(pts.at(-1)!.profit);
+  });
+
+  it("trims leading points with no profit and no deposits", () => {
+    const d = data({
+      accounts: [account({ id: "acc-1", currency: "RUB" })],
+      instruments: [instrument({ id: "SBER", ticker: "SBER" })],
+      operations: [op({ op_date: "2024-03-01", type: "deposit", amount: "500" })],
+      // Price row before the first op → a zero-value date that must be trimmed.
+      prices: [price("SBER", "2024-01-01", "10")],
+    });
+    const pts = buildProfitHistory(d, ["acc-1"], "RUB", "2024-03-01");
+    // Pure deposit, nothing invested → value 500, net deposits 500 → profit 0.
+    expect(pts).toEqual([{ date: "2024-03-01", profit: "0", netDeposits: "500" }]);
+  });
+
+  it("over-sold lots contribute negative market value (card parity)", () => {
+    const d = data({
+      accounts: [account({ id: "acc-1", currency: "RUB" })],
+      instruments: [instrument({ id: "GAZP", ticker: "GAZP" })],
+      operations: [
+        op({ op_date: "2024-01-01", type: "deposit", amount: "100000" }),
+        op({ op_date: "2024-01-02", type: "buy", instrument_id: "GAZP", quantity: "100", price: "100", amount: "10000" }),
+        op({ op_date: "2024-01-03", type: "sell", instrument_id: "GAZP", quantity: "150", price: "100", amount: "15000" }),
+      ],
+      prices: [price("GAZP", "2024-01-03", "80")],
+    });
+    const pts = buildProfitHistory(d, ["acc-1"], "RUB", "2024-01-03");
+    // Lot qty −50 → MV −4000; cash 100000 − 10000 + 15000 = 105000.
+    // profit = 105000 − 4000 − 100000 = 1000 — same as the stat card.
+    expect(pts.at(-1)).toEqual({ date: "2024-01-03", profit: "1000", netDeposits: "100000" });
+    const s = buildSummary(d, "acc-1", "2024-01-03", "RUB");
+    expect(
+      pyStr(pySub(pyDecimal(s.equity), pySub(pyDecimal(s.deposits), pyDecimal(s.withdrawals)))),
+    ).toBe(pts.at(-1)!.profit);
   });
 });

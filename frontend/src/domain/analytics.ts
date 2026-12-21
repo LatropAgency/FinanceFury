@@ -9,6 +9,10 @@
  *   dates have no price rows — instruments fall back to their earliest known
  *   price row (backfill heuristic). Positions with zero quantity or no price
  *   rows at all are skipped.
+ * - buildProfitHistory: per-date profit timeline — (market value + cash) −
+ *   (deposits − withdrawals), the stat-card definition, so the final point
+ *   matches the «Прибыль» card at asOf; also exposes the net-deposit base for
+ *   the chart's percent mode.
  * - buildDividendForecast: avg per-share dividend income (unweighted mean
  *   across distinct dividend dates) × current quantity, per ticker, in the
  *   reporting currency. Quantity is replayed per distinct dividend date
@@ -240,6 +244,129 @@ export function buildValueHistory(
     return v !== null && pyCmp(v, ZERO) > 0;
   });
   return firstNonZero > 0 ? points.slice(firstNonZero) : points;
+}
+
+// ---------------------------------------------------------------------------
+// Profit history
+// ---------------------------------------------------------------------------
+
+export interface ProfitHistoryPoint {
+  /** ISO date, ascending. */
+  date: string;
+  /**
+   * Profit in the reporting currency: (market value + cash) − (deposits −
+   * withdrawals) — the «Прибыль» stat-card definition, so the final point
+   * equals the card's value at asOf.
+   */
+  profit: string;
+  /** Net deposit base (deposits − withdrawals) for the percent mode. */
+  netDeposits: string;
+}
+
+/**
+ * Profit timeline over op dates ∪ price dates ∪ asOf, across the given
+ * accounts. One ledger walk per account (replaySeries) supplies cash and
+ * positions; market value is revalued daily with the same latest-price /
+ * backfill heuristic as buildValueHistory. FX conventions mirror
+ * buildSummary: deposits/withdrawals convert at each op's date, cash and
+ * market value at the output date (identity for same-currency scopes).
+ * Leading all-zero points are trimmed (same rule as buildValueHistory).
+ */
+export function buildProfitHistory(
+  data: ReadData,
+  accountIds: readonly string[],
+  reporting: string,
+  asOf: string,
+): ProfitHistoryPoint[] {
+  const tickerOf = makeTickerResolver(data);
+
+  const accounts = accountIds.map((id) => ({
+    native: accountCurrency(data, id),
+    ops: opsForAccount(data, id).filter((op) => op.op_date <= asOf),
+  }));
+
+  // Output dates: op dates ∪ price dates (≤ asOf) ∪ asOf.
+  const dateSet = new Set<string>([asOf]);
+  for (const a of accounts) {
+    for (const op of a.ops) dateSet.add(op.op_date);
+  }
+  for (const p of data.prices) {
+    if (p.date <= asOf) dateSet.add(p.date);
+  }
+  const dates = [...dateSet].sort();
+
+  // Price rows per ticker, ascending (all instruments — positions may come
+  // from corp actions, not just trades).
+  const idToTicker = new Map(data.instruments.map((i) => [i.id, i.ticker]));
+  const rowsByTicker = new Map<string, Array<{ date: string; price: PyDecimal }>>();
+  for (const p of data.prices) {
+    if (p.date > asOf) continue;
+    const t = idToTicker.get(p.instrument_id);
+    if (t === undefined) continue;
+    const v = parseDec(p.price);
+    if (v === null) continue;
+    let rows = rowsByTicker.get(t);
+    if (!rows) {
+      rows = [];
+      rowsByTicker.set(t, rows);
+    }
+    rows.push({ date: p.date, price: v });
+  }
+  for (const rows of rowsByTicker.values()) {
+    rows.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  }
+  const priceCursors = new Map<string, number>();
+  const priceForTicker = (ticker: string, date: string): PyDecimal | null => {
+    const rows = rowsByTicker.get(ticker);
+    if (rows === undefined || rows.length === 0) return null;
+    let i = priceCursors.get(ticker) ?? 0;
+    while (i < rows.length && rows[i]!.date <= date) i += 1;
+    priceCursors.set(ticker, i);
+    const best = i > 0 ? rows[i - 1]!.price : null;
+    return best !== null ? best : rows[0]!.price;
+  };
+
+  // One ledger walk per account: cash + positions snapshots on every date.
+  const snaps = accounts.map((a) => replaySeries(a.ops, tickerOf, dates));
+
+  // Net deposit deltas per date in the reporting currency (converted at the
+  // op's date — sumOpsConverted convention).
+  const depositDelta = new Map<string, PyDecimal>();
+  for (let k = 0; k < accounts.length; k++) {
+    const a = accounts[k]!;
+    for (const op of a.ops) {
+      if (op.type !== "deposit" && op.type !== "withdrawal") continue;
+      const mag = cx(data.fxRates, parseAmount(op.amount), a.native, reporting, op.op_date);
+      const signed = op.type === "deposit" ? mag : pySub(ZERO, mag);
+      depositDelta.set(op.op_date, pyAdd(depositDelta.get(op.op_date) ?? ZERO, signed));
+    }
+  }
+
+  let netDeposits = ZERO;
+  const points: ProfitHistoryPoint[] = [];
+  for (const date of dates) {
+    netDeposits = pyAdd(netDeposits, depositDelta.get(date) ?? ZERO);
+    let value = ZERO;
+    for (let k = 0; k < accounts.length; k++) {
+      const snap = snaps[k]!.get(date)!;
+      let mv = ZERO;
+      for (const [ticker, lot] of snap.positions) {
+        // Card parity (buildPositions mvTotal): every lot counts with its
+        // signed quantity — an over-sold lot contributes negative market
+        // value. (buildValueHistory skips those; TWR is a different series.)
+        const price = priceForTicker(ticker, date);
+        if (price === null) continue; // no price rows at all → skip position
+        mv = pyAdd(mv, pyMul(lot.quantity, price));
+      }
+      value = pyAdd(value, cx(data.fxRates, pyAdd(mv, snap.cash), accounts[k]!.native, reporting, date));
+    }
+    points.push({ date, profit: pyStr(pySub(value, netDeposits)), netDeposits: pyStr(netDeposits) });
+  }
+
+  // Trim leading points with neither profit nor deposits yet.
+  const firstMeaningful = points.findIndex((p) => pyCmp(parseDec(p.profit) ?? ZERO, ZERO) !== 0
+    || pyCmp(parseDec(p.netDeposits) ?? ZERO, ZERO) !== 0);
+  return firstMeaningful > 0 ? points.slice(firstMeaningful) : points;
 }
 
 // ---------------------------------------------------------------------------
