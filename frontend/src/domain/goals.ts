@@ -17,6 +17,7 @@
  * Money stays decimal-STRINGS at module boundaries (pyStr); arithmetic uses
  * the Python-parity PyDecimal helpers from ./decimal.
  */
+import { Decimal } from "decimal.js";
 import type { FxRateRecord, GoalType } from "../db/records";
 import { convertAmount } from "./fx";
 import {
@@ -163,4 +164,19 @@ export function convertGoalAmount(
   asOf: string,
 ): string {
   return pyStr(convertAmount(rates, pyDecimal(amount), currency ?? "RUB", target, asOf));
+}
+
+/**
+ * Goal-entry money precision: stored or converted values can carry full-
+ * precision division results or exponent notation («0E+4» from 0 ÷ a 4-dp
+ * rate); entry fields normalize to 2 decimals. Unparseable text is returned
+ * unchanged — the form's own strict gate rejects junk.
+ */
+export function roundGoalMoney(amount: string): string {
+  try {
+    const d = new Decimal(amount);
+    return d.isFinite() && !d.isNaN() ? d.toDecimalPlaces(2).toString() : amount;
+  } catch {
+    return amount;
+  }
 }

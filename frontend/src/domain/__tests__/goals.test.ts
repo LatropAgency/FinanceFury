@@ -10,6 +10,7 @@ import {
   convertGoalAmount,
   goalOnTrack,
   projectGoal,
+  roundGoalMoney,
   type GoalProjectionInput,
 } from "../goals";
 
@@ -140,5 +141,27 @@ describe("convertGoalAmount", () => {
 
   it("a missing rate yields zero (convertAmount contract)", () => {
     expect(convertGoalAmount("1200", "RUB", [], "USD", AS_OF)).toBe("0");
+  });
+});
+
+describe("roundGoalMoney", () => {
+  it("trims full-precision conversion results to money precision", () => {
+    expect(roundGoalMoney("1442.110095491723489810290417")).toBe("1442.11");
+  });
+
+  it("rewrites exponent notation as plain decimals", () => {
+    expect(roundGoalMoney("0E+4")).toBe("0");
+    expect(roundGoalMoney("1.5E+3")).toBe("1500");
+  });
+
+  it("keeps already-clean values and empty strings", () => {
+    expect(roundGoalMoney("100")).toBe("100");
+    expect(roundGoalMoney("1442.11")).toBe("1442.11");
+    expect(roundGoalMoney("")).toBe("");
+  });
+
+  it("returns unparseable text unchanged (the form gate rejects it)", () => {
+    expect(roundGoalMoney("abc")).toBe("abc");
+    expect(roundGoalMoney("NaN")).toBe("NaN");
   });
 });

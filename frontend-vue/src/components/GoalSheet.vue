@@ -7,7 +7,7 @@ import { useI18n } from "vue-i18n";
 import { Button } from "konsta/vue";
 import { Decimal } from "decimal.js";
 import type { GoalRecord, GoalType } from "@core/db/records";
-import { convertGoalAmount } from "@core/domain/goals";
+import { convertGoalAmount, roundGoalMoney } from "@core/domain/goals";
 import { getRate } from "@core/domain/fx";
 import { useDataStore } from "@/stores/data";
 import { useUiStore } from "@/stores/ui";
@@ -73,10 +73,12 @@ function setGoalCurrency(to: string): void {
     return;
   }
   if (strictDecimal(form.amount) !== null) {
-    form.amount = convertGoalAmount(form.amount, from, data.fxRates, to, ui.asOf);
+    form.amount = roundGoalMoney(convertGoalAmount(form.amount, from, data.fxRates, to, ui.asOf));
   }
   if (strictDecimal(form.monthly_topup) !== null) {
-    form.monthly_topup = convertGoalAmount(form.monthly_topup, from, data.fxRates, to, ui.asOf);
+    form.monthly_topup = roundGoalMoney(
+      convertGoalAmount(form.monthly_topup, from, data.fxRates, to, ui.asOf),
+    );
   }
   form.currency = to;
 }
@@ -90,11 +92,11 @@ watch(
     const goal = props.goal;
     form.name = goal?.name ?? "";
     form.type = goal?.type ?? "capital";
-    form.amount = goal?.amount ?? "";
+    form.amount = goal ? roundGoalMoney(goal.amount) : "";
     // Legacy rows carry no currency — they read as RUB (convertGoalAmount rule).
     form.currency = goal ? goal.currency ?? "RUB" : ui.displayCurrency;
     form.target_date = goal?.target_date ?? "";
-    form.monthly_topup = goal?.monthly_topup ?? "";
+    form.monthly_topup = goal ? roundGoalMoney(goal.monthly_topup) : "";
     form.note = goal?.note ?? "";
   },
 );
