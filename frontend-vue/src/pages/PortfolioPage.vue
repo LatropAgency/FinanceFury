@@ -114,7 +114,7 @@ function exportReport(): void {
   }
 }
 
-/** Portfolio value vs IMOEX, both indexed to 100 at the range start. */
+/** Portfolio TWR vs IMOEX, both indexed to 100 at the range start. */
 const valueChartOption = computed(() => {
   const dates = portfolio.rangeHistory.map((p) => p.date);
   const indexed = portfolio.portfolioIndexed;
@@ -929,7 +929,6 @@ function weightText(pos: PositionOut): string | null {
         >
           {{
             t(portfolio.benchmarkGap.ahead ? "portfolio.vsBenchAhead" : "portfolio.vsBenchBehind", {
-              amount: formatMoney(portfolio.benchmarkGap.amount, ui.displayCurrency, ui.localeTag),
               pct: formatAmount(Number(portfolio.benchmarkGap.pct).toFixed(2), ui.localeTag),
             })
           }}

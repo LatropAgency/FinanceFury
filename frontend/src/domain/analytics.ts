@@ -1,7 +1,8 @@
 /**
  * Snowball-parity analytics — pure derivations over ReadData (no Vue/Dexie):
  * - buildValueHistory: securities-only market-value timeline in the reporting
- *   currency. The ledger is replayed only on change days (op dates + price-row
+ *   currency, plus each day's net cash flow (buys − sells) into the book. The
+ *   ledger is replayed only on change days (op dates + price-row
  *   dates); between them the last native amount is forward-filled, and each
  *   account's native value is FX-converted per date via cx (account-native →
  *   reporting). Prices are stamped "today" by the quote engine, so historical
@@ -12,11 +13,15 @@
  *   across distinct dividend dates) × current quantity, per ticker, in the
  *   reporting currency. Quantity is replayed per distinct dividend date
  *   (memoized) and per as-of date.
- * - buildBenchmarkOverlay / indexToHundred: rebase portfolio and benchmark
- *   series to 100 at the start so they are comparable on one axis.
+ * - buildBenchmarkOverlay: rebase the IMOEX benchmark series to 100 at the
+ *   start so it is comparable with the portfolio TWR line on one axis.
+ * - twrIndex: time-weighted index-100 series — chain-links daily returns net
+ *   of each day's cash flow, so the chart/risk line reflects market performance
+ *   only (buys/sells no longer create fake jumps).
  * - splitMovers: gainers/losers split for the movers cards.
  * - buildRiskMetrics: return/vol/Sharpe/drawdown/alpha over the index-100
- *   series (phase 5 diversification & risk analytics).
+ *   series (phase 5 diversification & risk analytics). The portfolio side must
+ *   be the TWR series (twrIndex); the benchmark side is the IMOEX overlay.
  * - buildDividendHistory: received dividends grouped by calendar year plus a
  *   simplified reliability rating (payment coverage + payout trend).
  *
@@ -62,6 +67,12 @@ export interface ValueHistoryPoint {
   date: string;
   /** Σ securities market value in the reporting currency (cash excluded). */
   value: string;
+  /**
+   * Net cash injected into the securities book that day (buys +, sells −),
+   * reporting currency. Feeds the time-weighted index (twrIndex) so buys/sells
+   * don't masquerade as investment return. "0" on non-trading days.
+   */
+  flow: string;
 }
 
 interface AccountNativeSeries {
@@ -168,6 +179,33 @@ export function buildValueHistory(
   }
   if (series.length === 0) return [];
 
+  // Net cash into the securities book per day (buys +, sells −), reporting
+  // currency. Only ops whose ticker actually contributes value (has a price row
+  // ≤ asOf) are counted, so a flow never appears without a matching value
+  // contribution — an unpriced buy would otherwise add flow with +0 value and
+  // distort the day's return.
+  const tickerOf = makeTickerResolver(data);
+  const idToTicker = new Map(data.instruments.map((i) => [i.id, i.ticker]));
+  const pricedTickers = new Set<string>();
+  for (const p of data.prices) {
+    if (p.date > asOf) continue;
+    const t = idToTicker.get(p.instrument_id);
+    if (t !== undefined) pricedTickers.add(t);
+  }
+  const flowByDate = new Map<string, PyDecimal>();
+  for (const accountId of accountIds) {
+    const native = accountCurrency(data, accountId);
+    for (const op of opsForAccount(data, accountId)) {
+      if (op.op_date > asOf) continue;
+      if (op.type !== "buy" && op.type !== "sell") continue;
+      const t = tickerOf(op);
+      if (t === null || !pricedTickers.has(t)) continue;
+      const mag = cx(data.fxRates, parseAmount(op.amount), native, reporting, op.op_date);
+      const signed = op.type === "buy" ? mag : pySub(ZERO, mag);
+      flowByDate.set(op.op_date, pyAdd(flowByDate.get(op.op_date) ?? ZERO, signed));
+    }
+  }
+
   const dates = new Set<string>();
   for (const s of series) {
     for (const d of s.changeDates) dates.add(d);
@@ -190,11 +228,11 @@ export function buildValueHistory(
       if (c.last === null) continue; // account not yet funded/held on this date
       total = pyAdd(total, cx(data.fxRates, c.last, s.native, reporting, date));
     }
-    points.push({ date, value: pyStr(total) });
+    points.push({ date, value: pyStr(total), flow: pyStr(flowByDate.get(date) ?? ZERO) });
   }
 
   // Trim leading zero points (change days before the first funded position):
-  // they carry no chart information and would zero out indexToHundred's base.
+  // they carry no chart information and would zero out twrIndex's base.
   // An all-zero series is kept unchanged.
   const firstNonZero = points.findIndex((p) => {
     const v = parseDec(p.value);
@@ -349,17 +387,51 @@ export function buildBenchmarkOverlay(
 }
 
 /**
- * Rebase a money series to 100 at its first point (chart comparability).
- * null when the series is empty or the base is not positive.
+ * Time-weighted index-100 series. Chain-links each day's return net of that
+ * day's cash flow — R_d = (V_d − F_d) / V_{d−1} — so a buy/sell no longer shows
+ * up as a fake jump: the line tracks market performance only. This is the
+ * series the chart and buildRiskMetrics consume (Snowball-style TWR).
+ *
+ * Standard daily approximation: the flow is netted at the day's close, so the
+ * intraday move on freshly traded shares is treated as return (negligible on
+ * daily data). A full liquidation is not a bail-out — the sell proceeds make
+ * V_d − F_d positive, so the realized gain/loss is kept as return. Days where
+ * the book is empty (V_d − F_d ≤ 0), or the prior day was empty (re-funding,
+ * no return measurable across the gap), hold the index flat and re-base at the
+ * next value. Returns null only when the series is empty, the base is not
+ * positive, or a value/flow is unparseable.
  */
-export function indexToHundred(values: readonly string[]): string[] | null {
-  if (values.length === 0) return null;
-  const base = parseDec(values[0] ?? "");
+export function twrIndex(points: readonly ValueHistoryPoint[]): string[] | null {
+  if (points.length === 0) return null;
+  const base = parseDec(points[0]!.value);
   if (!positive(base)) return null;
-  return values.map((v) => {
-    const d = parseDec(v);
-    return d === null ? "0" : pyStr(pyDiv(pyMul(HUNDRED, d), base));
-  });
+  const out: string[] = [pyStr(HUNDRED)];
+  let idx = HUNDRED;
+  let prev = base;
+  for (let i = 1; i < points.length; i++) {
+    const v = parseDec(points[i]!.value);
+    const f = parseDec(points[i]!.flow);
+    if (v === null || f === null) return null;
+    if (pyCmp(prev, ZERO) <= 0) {
+      // Prior day was an empty book: no return is measurable across the gap.
+      // Hold flat and re-base at the (re-funded) current value.
+      out.push(pyStr(idx));
+      prev = v;
+      continue;
+    }
+    const num = pySub(v, f);
+    if (pyCmp(num, ZERO) <= 0) {
+      // Book value did not exceed the day's cash flow (empty book or an
+      // anomalous collapse): no defined return — hold flat, re-base at v.
+      out.push(pyStr(idx));
+      prev = v;
+      continue;
+    }
+    idx = pyDiv(pyMul(idx, num), prev);
+    out.push(pyStr(idx));
+    prev = v;
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -480,7 +552,9 @@ function seriesStats(values: readonly string[]): SeriesStats | null {
  * Portfolio vs IMOEX risk/return metrics from the two index-100 series (values
  * as decimal strings). Everything is null unless the portfolio series has ≥ 2
  * usable points; benchmark-derived fields additionally need a usable overlay.
- * Vol/Sharpe need ≥ 3 points (≥ 2 returns).
+ * Vol/Sharpe need ≥ 3 points (≥ 2 returns). The portfolio side is a TWR price
+ * return on the securities book (dividends are cash, excluded); IMOEX is also a
+ * price index, so alpha stays comparable.
  */
 export function buildRiskMetrics(
   portfolioIdx: readonly string[] | null,

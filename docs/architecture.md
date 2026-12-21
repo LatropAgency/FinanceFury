@@ -120,6 +120,10 @@ Both MOEX boards use the same marketdata columns (`SECID,LAST,LCLOSEPRICE,LASTCH
 - **Buy:** `qty += q`, `cost += amount`, `cash -= amount`
 - **Sell:** `avg = cost/qty`, `realized += amount - avg*q`, reduce qty/cost, `cash += amount`
 
+### Time-weighted return (chart & risk)
+
+`buildValueHistory` emits per day: `value` (Σ securities market value in the reporting currency, cash excluded) and `flow` (net buy/sell cash that day — buys +, sells −, FX-converted at the op date; only tickers with a price row ≤ as-of contribute, so a flow never appears without a matching value contribution). `twrIndex` chain-links daily returns `R_d = (V_d − F_d)/V_{d−1} − 1` into an index-100 series: a buy/sell no longer masquerades as investment return. A full liquidation keeps the realized gain (sell proceeds make `V − F` positive); days with an empty book hold flat and re-base at the next value. Deposits/withdrawals/dividends/fees never enter the securities-only series, so they don't affect TWR. The value chart, `buildRiskMetrics` and the IMOEX gap all consume this series.
+
 ### Broker identity
 
 ```

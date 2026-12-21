@@ -30,15 +30,15 @@ import {
   buildDividendHistory,
   buildRiskMetrics,
   buildValueHistory,
-  indexToHundred,
   splitMovers,
+  twrIndex,
   type BenchmarkPoint,
   type DividendForecastOut,
   type DividendReliabilityOut,
   type RiskMetricsOut,
   type ValueHistoryPoint,
 } from "@core/domain/analytics";
-import { pyAbs, pyAdd, pyCmp, pyDecimal, pyDiv, pyMul, pySub, pyStr } from "@core/domain/decimal";
+import { pyAbs, pyCmp, pyDecimal, pyDiv, pyMul, pySub, pyStr } from "@core/domain/decimal";
 import { getMeta, setMeta } from "@core/db/schema";
 import { resolvePresetRange, type HistoryRangePreset } from "@core/utils/dateRange";
 import { errMessage, fetchImoexHistory, type ImoexPoint } from "@/quotes/moex";
@@ -227,10 +227,12 @@ export const usePortfolioStore = defineStore("portfolio", () => {
     );
   });
 
-  /** Chart series: portfolio value rebased to 100 (null when unusable). */
-  const portfolioIndexed = computed<string[] | null>(() =>
-    indexToHundred(rangeHistory.value.map((p) => p.value)),
-  );
+  /**
+   * Chart series: time-weighted index-100 (null when unusable). Buys/sells are
+   * netted out per day, so the line reflects market performance, not the size
+   * of the securities book — see twrIndex.
+   */
+  const portfolioIndexed = computed<string[] | null>(() => twrIndex(rangeHistory.value));
 
   /** IMOEX closes from the last fetch (cached in Dexie meta, same-day TTL). */
   const imoexCloses = ref<Array<{ date: string; close: string }>>([]);
@@ -378,28 +380,16 @@ export const usePortfolioStore = defineStore("portfolio", () => {
   );
 
   /**
-   * Range-relative gap vs the benchmark: money difference and pp difference
-   * (both absolute; `ahead` picks the wording). null when the range has < 2
-   * points or either start value is unusable (no division by ≤ 0).
+   * Range-relative gap vs the benchmark in percentage points (TWR basis):
+   * |portfolio TWR − benchmark TWR| = |alpha|; `ahead` picks the wording. null
+   * when either series is unusable. The old money amount is dropped — under TWR
+   * a RUB difference is meaningless (the rate is capital-size independent).
    */
-  const benchmarkGap = computed<{ amount: string; pct: string; ahead: boolean } | null>(() => {
-    const hist = rangeHistory.value;
-    const bench = benchmarkSeries.value;
-    if (hist.length < 2 || bench === null || bench.length < 2) return null;
-    const vStart = pyDecimal(hist[0]!.value);
-    const vEnd = pyDecimal(hist[hist.length - 1]!.value);
-    const bStart = pyDecimal(bench[0]!.value);
-    const bEnd = pyDecimal(bench[bench.length - 1]!.value);
-    if (pyCmp(vStart, pyDecimal("0")) <= 0 || pyCmp(bStart, pyDecimal("0")) <= 0) return null;
-    const portRet = pyDiv(pySub(vEnd, vStart), vStart);
-    const benchRet = pyDiv(pySub(bEnd, bStart), bStart);
-    // Gap = vEnd − vStart × (1 + benchRet) = vStart × (portRet − benchRet).
-    const gap = pySub(vEnd, pyAdd(vStart, pyMul(vStart, benchRet)));
-    return {
-      amount: pyStr(pyAbs(gap)),
-      pct: pyStr(pyMul(pyAbs(pySub(portRet, benchRet)), pyDecimal("100"))),
-      ahead: pyCmp(gap, pyDecimal("0")) > 0,
-    };
+  const benchmarkGap = computed<{ pct: string; ahead: boolean } | null>(() => {
+    const alpha = riskMetrics.value.alphaPct;
+    if (alpha === null) return null;
+    const a = pyDecimal(alpha);
+    return { pct: pyStr(pyAbs(a)), ahead: pyCmp(a, pyDecimal("0")) > 0 };
   });
 
   /** Dividend forecast in the reporting currency (items + total). */

@@ -35,9 +35,9 @@ Section tabs (local state, no routing changes): **Обзор · Дивиденд
 - Stat cards: market value, profit, passive income %, XIRR; summary rows (equity, free cash «Средства на счетах» — ledger-derived, unrealized/realized P&L, dividends)
 - Positions table sortable by market value / cost / unrealized / dividend yield / name; div yield 2 dp, weight 1 dp; «показывать проданные» toggle; currency segmented control
 - Allocation pies: ticker / account / type / sector / country / currency — a mode is offered only when it yields ≥ 2 slices (ticker always); «По вложениям» toggle switches the pie basis between market value and invested amount (position cost; accounts use remaining cost)
-- Value dynamics chart vs IMOEX (dashed benchmark, indexed to 100) + headline «Опережает/Отстаёт от IMOEX на X (Y%)» over the selected range: gap = value_end − value_start × (1 + benchmark return), shown in money and pp
+- Value dynamics chart vs IMOEX (dashed benchmark): both series are time-weighted index-100 (TWR) — daily returns chain-linked net of that day's buy/sell cash flow, so a trade no longer shows up as a fake jump; headline «Опережает/Отстаёт от IMOEX на Y п.п.» over the selected range: gap = |portfolio TWR − benchmark TWR| in percentage points (no money amount — under TWR a RUB difference is meaningless)
 - Daily movers: top-10 gainers/losers from the live quote fetch (% change)
-- Risk & diversification: return, alpha vs IMOEX, volatility (252 trading days, needs ≥ 3 points), Sharpe (risk-free = 0), max drawdown
+- Risk & diversification, on the TWR series (price return of the securities book; dividends are cash, excluded — IMOEX is also a price index, so alpha stays comparable): return, alpha vs IMOEX, volatility (252 trading days, needs ≥ 3 points), Sharpe (risk-free = 0), max drawdown
 - Quick-add: buy / sell / dividend / deposit / withdrawal; amber «нет цены» banner for instruments without a usable quote
 
 **Дивиденды**
@@ -134,6 +134,7 @@ Crypto → OKX price × coin amount; FX converts to the reporting currency (manu
 | Sector cache | ISS card, cached in `meta`, no TTL (null cached too) | `quotes/sectors.ts` |
 | Bond schedule cache | Same-day, in `meta` | `quotes/dividends.ts` |
 | Operations page size | 60 (infinite scroll) | `pages/OperationsPage.vue` |
+| Chart/risk series | Time-weighted index (TWR): `R_d = (V_d − F_d)/V_{d−1}`, flow netted at day close; empty-book days hold flat and re-base | `@core/domain/analytics.ts` |
 | Analytics annualization | 252 trading days; ≥ 3 points; risk-free = 0 | `@core/domain/analytics.ts` |
 | XIRR solver | Newton + bisection, guess 0.1, needs ≥ 2 flows | `@core/domain/xirr.ts` |
 | Dividend reliability | `round(5 × (0.6·coverage + 0.4·trend))` | `@core/domain/analytics.ts` |

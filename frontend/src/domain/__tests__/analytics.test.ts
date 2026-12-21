@@ -20,7 +20,7 @@ import {
   buildBenchmarkOverlay,
   buildRiskMetrics,
   buildDividendHistory,
-  indexToHundred,
+  twrIndex,
   splitMovers,
 } from "../analytics";
 
@@ -140,11 +140,12 @@ describe("buildValueHistory", () => {
 
     // Change days: 01-10 (op), 01-15, 02-10 (prices); plus asOf 03-01.
     // 01-10 has no price ≤ date → backfill earliest row (11) → 1100.
+    // Flow: the 01-10 buy (1000) is the only cash into the book.
     expect(pts).toEqual([
-      { date: "2024-01-10", value: "1100" },
-      { date: "2024-01-15", value: "1100" },
-      { date: "2024-02-10", value: "1200" },
-      { date: "2024-03-01", value: "1200" }, // forward-filled, FX identity (RUB)
+      { date: "2024-01-10", value: "1100", flow: "1000" },
+      { date: "2024-01-15", value: "1100", flow: "0" },
+      { date: "2024-02-10", value: "1200", flow: "0" },
+      { date: "2024-03-01", value: "1200", flow: "0" }, // forward-filled, FX identity (RUB)
     ]);
   });
 
@@ -161,10 +162,10 @@ describe("buildValueHistory", () => {
     const pts = buildValueHistory(d, ["acc-1"], "RUB", "2024-02-10");
 
     // 02-10: 10 × 120 USD = 1200 → ×90 = 108000 RUB.
-    expect(pts.at(-1)).toEqual({ date: "2024-02-10", value: "108000" });
+    expect(pts.at(-1)).toEqual({ date: "2024-02-10", value: "108000", flow: "0" });
     // 01-10: backfill 120 USD → 1200 × 90... but no rate ≤ 01-10 → ZERO →
-    // trimmed as a leading zero point.
-    expect(pts).toEqual([{ date: "2024-02-10", value: "108000" }]);
+    // trimmed as a leading zero point (its buy flow converts to ZERO too).
+    expect(pts).toEqual([{ date: "2024-02-10", value: "108000", flow: "0" }]);
   });
 
   it("aggregates accounts with different change days (forward-fill across union)", () => {
@@ -189,11 +190,11 @@ describe("buildValueHistory", () => {
     const pts = buildValueHistory(d, ["acc-1", "acc-2"], "RUB", "2024-02-01");
 
     // 01-10: only acc-1 active (backfill 100 → 1000); acc-2 not yet → 0.
-    expect(pts[0]).toEqual({ date: "2024-01-10", value: "1000" });
+    expect(pts[0]).toEqual({ date: "2024-01-10", value: "1000", flow: "1000" });
     // 01-20: acc-1 forward-fills 1000, acc-2 backfills 200 × 5 = 1000.
-    expect(pts[1]).toEqual({ date: "2024-01-20", value: "2000" });
+    expect(pts[1]).toEqual({ date: "2024-01-20", value: "2000", flow: "1000" });
     // 02-01: 10×100 + 5×200 = 2000.
-    expect(pts.at(-1)).toEqual({ date: "2024-02-01", value: "2000" });
+    expect(pts.at(-1)).toEqual({ date: "2024-02-01", value: "2000", flow: "0" });
   });
 
   it("skips zero-quantity positions and instruments without price rows", () => {
@@ -210,9 +211,10 @@ describe("buildValueHistory", () => {
       ],
       prices: [price("SBER", "2024-01-10", "10")],
     });
-    // NOFX has no price rows → skipped; SBER fully sold → 0 at asOf.
+    // NOFX has no price rows → skipped from value AND flow (a flow requires a
+    // matching value contribution). SBER fully sold → 0 at asOf.
     const pts = buildValueHistory(d, ["acc-1"], "RUB", "2024-01-12");
-    expect(pts.at(-1)).toEqual({ date: "2024-01-12", value: "0" });
+    expect(pts.at(-1)).toEqual({ date: "2024-01-12", value: "0", flow: "0" });
   });
 
   it("trims leading zero points before the first funded position", () => {
@@ -228,10 +230,10 @@ describe("buildValueHistory", () => {
       ],
     });
     const pts = buildValueHistory(d, ["acc-1"], "RUB", "2024-01-25");
-    // 01-10 trimmed; timeline starts at the first op.
+    // 01-10 trimmed; timeline starts at the first op (buy flow 1000 that day).
     expect(pts).toEqual([
-      { date: "2024-01-20", value: "100" },
-      { date: "2024-01-25", value: "100" },
+      { date: "2024-01-20", value: "100", flow: "1000" },
+      { date: "2024-01-25", value: "100", flow: "0" },
     ]);
   });
 
@@ -245,9 +247,10 @@ describe("buildValueHistory", () => {
       prices: [], // no price rows → position skipped → value 0 everywhere
     });
     const pts = buildValueHistory(d, ["acc-1"], "RUB", "2024-01-12");
+    // NOFX is unpriced → no value AND no flow (a flow requires a value contribution).
     expect(pts).toEqual([
-      { date: "2024-01-10", value: "0" },
-      { date: "2024-01-12", value: "0" },
+      { date: "2024-01-10", value: "0", flow: "0" },
+      { date: "2024-01-12", value: "0", flow: "0" },
     ]);
   });
 
@@ -391,14 +394,63 @@ describe("buildBenchmarkOverlay", () => {
   });
 });
 
-describe("indexToHundred", () => {
-  it("rebases the series to 100 at the first point", () => {
-    expect(indexToHundred(["1000", "2000", "500"])).toEqual(["100", "200", "50"]);
+describe("twrIndex", () => {
+  it("net of flows: a buy adds no fake return, a price move does", () => {
+    // p0: buy 1000 (book 1000). p1: +10% price (1100, no trade).
+    // p2: buy 1000 (book 2100) — the jump is cash, not return.
+    const pts = [
+      { date: "2024-01-01", value: "1000", flow: "1000" },
+      { date: "2024-01-02", value: "1100", flow: "0" },
+      { date: "2024-01-03", value: "2100", flow: "1000" },
+    ];
+    // R1 = 1100/1000 − 1 = +10% → 110. R2 = (2100−1000)/1100 − 1 = 0 → 110.
+    // (A raw market-value rebase would instead paint the day-3 buy as +110%.)
+    expect(twrIndex(pts)).toEqual(["100", "110", "110"]);
   });
 
-  it("returns null for empty series or non-positive base", () => {
-    expect(indexToHundred([])).toBeNull();
-    expect(indexToHundred(["0", "100"])).toBeNull();
+  it("a sell removes cash without a fake drop", () => {
+    const pts = [
+      { date: "2024-01-01", value: "1000", flow: "1000" },
+      { date: "2024-01-02", value: "1100", flow: "0" },
+      { date: "2024-01-03", value: "100", flow: "-1000" }, // sell 1000, 100 left
+    ];
+    // R2 = (100 − (−1000))/1100 − 1 = 1100/1100 − 1 = 0 → 110.
+    expect(twrIndex(pts)).toEqual(["100", "110", "110"]);
+  });
+
+  it("returns null for empty, non-positive base, or unparseable values", () => {
+    expect(twrIndex([])).toBeNull();
+    expect(twrIndex([{ date: "2024-01-01", value: "0", flow: "0" }])).toBeNull();
+    expect(
+      twrIndex([
+        { date: "2024-01-01", value: "1000", flow: "1000" },
+        { date: "2024-01-02", value: "abc", flow: "0" },
+      ]),
+    ).toBeNull();
+  });
+
+  it("a full liquidation keeps the realized gain instead of blanking the chart", () => {
+    // Buy 1000, then sell everything for 1100 → +10% realized. The sell
+    // proceeds make V − F positive, so the gain is kept (old rebase crashed to 0).
+    const pts = [
+      { date: "2024-01-01", value: "1000", flow: "1000" },
+      { date: "2024-01-02", value: "0", flow: "-1100" },
+    ];
+    // R1 = (0 − (−1100))/1000 − 1 = +10% → 110.
+    expect(twrIndex(pts)).toEqual(["100", "110"]);
+  });
+
+  it("an empty book holds flat; re-funding re-bases without a fake jump", () => {
+    // Day 2: book collapses to 0 with no flow (V − F ≤ 0) → hold flat.
+    // Day 3: re-fund 500 while prev is empty → no measurable return → flat, re-base.
+    // Day 4: +10% price move off the re-funded base → 110.
+    const pts = [
+      { date: "2024-01-01", value: "1000", flow: "1000" },
+      { date: "2024-01-02", value: "0", flow: "0" },
+      { date: "2024-01-03", value: "500", flow: "500" },
+      { date: "2024-01-04", value: "550", flow: "0" },
+    ];
+    expect(twrIndex(pts)).toEqual(["100", "100", "100", "110"]);
   });
 });
 
