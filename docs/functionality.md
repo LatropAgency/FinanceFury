@@ -9,7 +9,7 @@ Binding constraints (see also `AGENTS.md` §1); any change must either satisfy t
 | Requirement | Explanation |
 |---|---|
 | **No broker API integrations** | Broker data enters only via Finam CSV export (SHA-256 dedup) or manual entry. No live positions, no credentials, no broker-hosted state. |
-| **Zero-effort pricing** | The user must never have to type a price. Boot auto-refresh covers every instrument with an auto source (MOEX/OKX/CBR); the manual price card is an escape hatch shown only when no *usable* auto quote exists (missing, manual-only, or stale > 7 days). |
+| **Zero-effort pricing** | The user must never have to type a price. Boot auto-refresh covers every instrument with an auto source (MOEX/OKX) and CBR daily FX rates; the manual price card is an escape hatch shown only when no *usable* auto quote exists (missing, manual-only, or stale > 7 days). Last-refresh failures (quotes + CBR) surface in a global amber banner on every screen except Portfolio, which shows the same detail inline. |
 | **Dividends from own history** | The dividend calendar/forecast is derived from the user's own dividend operations. Announced-share-dividend feeds are out of scope by design. |
 | **Local-first** | All data lives in IndexedDB; no server database, no account on any server. Google Drive holds only end-to-end-encrypted snapshots — the key never leaves the device. |
 | **Money correctness** | Amounts are decimal strings; all arithmetic via `@core/domain/decimal`. Nothing derived is persisted — positions/P&L are replayed from the ledger on every read, so edits/deletes stay consistent. |
@@ -72,7 +72,7 @@ Section tabs (local state, no routing changes): **Обзор · Дивиденд
 ### Operations (`/operations`)
 
 - Segments: ledger / income / realized; page size 60 with infinite scroll (IntersectionObserver)
-- Search (ticker / name / account / comment) + filters (account / type / year); income grouped by month, fees under a separate «_fees» key
+- Search (ticker / name / account / comment) + chip filters: account, operation type («Все типы» + 10 types), and year («Все годы» + years present in the account scope); income grouped by month, fees under a separate «_fees» key
 - **Multiselect batch delete**: «Выбрать» → row checkboxes → «Выбрать все» (all filtered rows) → «Удалить» with count confirm; selection clears on filter/segment change
 - **Finam CSV import** (sheet lists broker accounts):
   - Click an account → file picker, **or drag & drop the CSV onto the account row** (row highlights on dragover; non-CSV files are rejected with an inline error)
@@ -83,8 +83,8 @@ Section tabs (local state, no routing changes): **Обзор · Дивиденд
 ### Settings (`/settings`)
 
 - **Data**: accounts CRUD sheet (8 kinds; currencies RUB/USD/EUR/PLN/BYN); broker accounts also store optional `commission_pct` («Комиссия брокера, %») and `tax_pct` («Налог на дивиденды, %») as decimal strings — informational for now, no calculations consume them yet; delete only root accounts, with confirm; balances CSV import per account (dedupe by date), export sorted by date, blank template download
-- **Prices & FX**: CBR sync button; manual rate inputs for currencies missing an auto rate; manual rate list with delete (manual rows are never overwritten by sync)
-- **Sync**: Drive sign-in/out; «Сделать копию»; auto-backup switch (default on — 30 min interval + best-effort backup on tab hide); encrypted local `.enc` export; snapshot history (collapsed by default): «Копии в Drive: N · total size» summary, copies grouped by creation day (per-day count + size header), tap a copy → detail sheet (created date, size, per-collection counts diff vs the current local DB), restore (confirm → reload) and delete
+- **Prices & FX**: CBR sync button (rates also auto-sync at boot under the 15 min throttle); manual rate inputs for currencies missing an auto rate; manual rate list with delete (manual rows are never overwritten by sync)
+- **Sync**: Drive sign-in/out; «Последняя копия» row (timestamp of the last successful backup from `meta.lastBackupAt`, «Ещё не создавалась» when none); «Сделать копию»; auto-backup switch (default on — 30 min interval + best-effort backup on tab hide); encrypted local `.enc` export; snapshot history (collapsed by default): «Копии в Drive: N · total size» summary, copies grouped by creation day (per-day count + size header), tap a copy → detail sheet (created date, size, per-collection counts diff vs the current local DB), restore (confirm → reload) and delete
 - **Advanced** (collapsed): recovery key export/import; legacy backend migration (URL + API key); **test data** — demo dataset with synthetic tickers (ids prefixed `test-`) exercising every screen with hand-computed numbers (partial sells, sold-out positions, split/spinoff/merge, net dividends, missing price, USD broker FX, crypto via USDT, payable haircut, formula account, goals); «Загрузить»/«Очистить» (clear confirms) — strictly id-scoped, real records untouched; **dev mode only** (`import.meta.env.DEV` — the row is hidden and the loader is a dynamic import, so production builds never fetch it)
 - **Appearance**: theme system/light/dark; locale ru/en; display currency; «Ширина контента» content width — fixed (centered 46rem column) or «На весь экран» (full width; desktop-only — the row is hidden on mobile viewports <768px, since the 46rem cap in style.css only applies ≥768px). In full-screen mode at ≥1024px screens reflow to use the width: portfolio stat cards 4-up, chart cards pair side-by-side (capital history+pie, portfolio dividends charts, portfolio summary+pie, asset price+position), portfolio positions become aligned columns (ticker / quantity / price / weight / market value with P/L, with a header row), calendar month cards and goal cards flow two-up; Settings always stays a centered 46rem column (rows are unreadable full-width). Between 768–1024px the column merely widens; phone layouts are unchanged; «Скрыть суммы» privacy switch (masks every amount app-wide with `•••••`, persisted in localStorage `ui.hideAmounts`; percentages/yields stay visible; chart axis and tooltip numbers are masked too)
 - **About**: app version
@@ -95,7 +95,7 @@ Section tabs (local state, no routing changes): **Обзор · Дивиденд
 |---|---|
 | Finam CSV / manual operations | MOEX quotes (TQBR stocks, CETS `_TOM`), auto-refreshed at boot |
 | Account definitions, balances CSV | OKX `COIN-USDT` quotes for crypto |
-| Manual price / FX overrides | CBR daily FX rates |
+| Manual price / FX overrides | CBR daily FX rates (auto-synced at boot + manual button) |
 | Goals, country tags | Dividend forecast derived from dividend ops; ISS bond schedules for bonds |
 
 Nothing is fetched from brokers; no server database. See [sync-architecture.md](sync-architecture.md).
@@ -125,7 +125,7 @@ Crypto → OKX price × coin amount; FX converts to the reporting currency (manu
 
 | Parameter | Value | Where |
 |---|---|---|
-| Boot quote throttle | 15 min, stamped only on success | `stores/prices.ts` |
+| Boot quote throttle | 15 min, stamped only on success; quotes (`lastQuoteAutoRefreshAt`) and CBR (`lastCbrAutoSyncAt`) throttled independently | `stores/prices.ts` |
 | MOEX chunk size | 50 tickers per request | `quotes/moex.ts` |
 | Quote retries | 3 attempts, 750 ms backoff, 10 s timeout, no retry on 4xx | `quotes/moex.ts` |
 | OKX / CBR timeouts | 10 s each | `quotes/okx.ts`, `quotes/cbr.ts` |

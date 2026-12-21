@@ -64,13 +64,19 @@ export const useOperationsStore = defineStore("operations", () => {
     return [...set].sort((a, b) => b - a);
   });
 
+  /** Effective year scope — ignores a selected year absent from the current scope. */
+  const effectiveYearFilter = computed(() =>
+    yearFilter.value !== null && years.value.includes(yearFilter.value) ? yearFilter.value : null,
+  );
+
   /** Filtered + ledger-ordered (newest first). */
   const rows = computed<OperationRow[]>(() => {
     const visible = data.operations.filter(
       (op) =>
         (!effectiveAccountFilter.value || op.account_id === effectiveAccountFilter.value) &&
         (!typeFilter.value || op.type === typeFilter.value) &&
-        (yearFilter.value === null || op.op_date.startsWith(`${yearFilter.value}-`)) &&
+        (effectiveYearFilter.value === null ||
+          op.op_date.startsWith(`${effectiveYearFilter.value}-`)) &&
         op.op_date <= ui.asOf,
     );
     return visible
@@ -106,6 +112,7 @@ export const useOperationsStore = defineStore("operations", () => {
     effectiveAccountFilter,
     typeFilter,
     yearFilter,
+    effectiveYearFilter,
     years,
     rows,
     setAccount,

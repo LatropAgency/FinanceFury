@@ -40,6 +40,8 @@ const form = reactive({
 
 /** Surfaced save failures (Dexie write errors) instead of unhandled rejections. */
 const saveError = ref<string | null>(null);
+/** In-flight guard: a double-tap while the write awaits would insert twice. */
+const saving = ref(false);
 
 watch(
   () => props.opened,
@@ -80,7 +82,9 @@ const canSave = computed(() => {
 });
 
 async function save(): Promise<void> {
-  if (!canSave.value) return;
+  if (!canSave.value || saving.value) return;
+  saving.value = true;
+  saveError.value = null;
   const topup = form.monthly_topup.trim() === "" ? "0" : strictDecimal(form.monthly_topup)!.toString();
   const payload = {
     name: form.name.trim(),
@@ -101,6 +105,8 @@ async function save(): Promise<void> {
     saveError.value = t("goals.saveFailed", {
       message: err instanceof Error ? err.message : String(err),
     });
+  } finally {
+    saving.value = false;
   }
 }
 
@@ -190,7 +196,7 @@ async function remove(): Promise<void> {
           </Button>
         </div>
         <div class="flex-1">
-          <Button filled rounded strong :disabled="!canSave" @click="save">
+          <Button filled rounded strong :disabled="!canSave || saving" @click="save">
             {{ t("common.save") }}
           </Button>
         </div>

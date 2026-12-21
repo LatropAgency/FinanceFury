@@ -4,13 +4,25 @@ import { useRoute, useRouter } from "vue-router";
 import { App, Provider } from "konsta/vue";
 import { storeToRefs } from "pinia";
 import { useUiStore } from "@/stores/ui";
+import { usePricesStore } from "@/stores/prices";
 import BootGate from "@/app/BootGate.vue";
 import TabIcon from "@/components/TabIcon.vue";
 
 const ui = useUiStore();
+const prices = usePricesStore();
 const { dark } = storeToRefs(ui);
 const route = useRoute();
 const router = useRouter();
+
+/**
+ * Last refresh failures (quotes + CBR), surfaced app-wide — a silent failure
+ * means stale prices with no indication. Portfolio renders the same detail
+ * inline, so the global banner is suppressed there.
+ */
+const syncErrors = computed(() => [
+  ...(prices.quoteResult?.errors ?? []),
+  ...(prices.cbrResult?.errors ?? []),
+]);
 
 onMounted(() => ui.initTheme());
 
@@ -84,6 +96,13 @@ const showTabbar = computed(() => route.name !== "not-found");
             class="min-w-0 flex-1 pb-[calc(4.25rem_+_var(--k-safe-area-bottom))] md:pb-0"
             :class="{ 'full-width': ui.fullWidth }"
           >
+            <div
+              v-if="syncErrors.length > 0 && route.name !== 'portfolio'"
+              class="mx-4 mt-3 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950/60 dark:text-amber-200"
+              role="status"
+            >
+              {{ $t("portfolio.refreshErrors", { errors: syncErrors.join("; ") }) }}
+            </div>
             <router-view v-slot="{ Component }">
               <Transition name="page" mode="out-in">
                 <component :is="Component" />

@@ -5,6 +5,7 @@ import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { Button, Navbar } from "konsta/vue";
 import type { AccountRecord } from "@core/db/records";
+import { getMeta } from "@core/db/schema";
 import { BALANCES_TEMPLATE_CSV, balancesExportFilename, buildBalancesCsv, parseBalancesCsv } from "@core/domain/balancesCsv";
 import type { BalanceExportRow } from "@core/domain/balancesCsv";
 import {
@@ -64,17 +65,22 @@ const accountForm = ref({ name: "", kind: "broker", currency: "RUB", note: "", c
 const accountFileInput = ref<HTMLInputElement | null>(null);
 const accountFileAccountId = ref<string | null>(null);
 const balancesMsg = ref<string | null>(null);
+/** Account sheet write state: in-flight guard + surfaced Dexie failures. */
+const accountBusy = ref(false);
+const accountError = ref<string | null>(null);
 
 const ACCOUNT_KINDS = ["broker", "bank", "cash", "crypto", "steam", "receivable", "payable", "other"] as const;
 
 function openAccountCreate(): void {
   accountEdit.value = null;
+  accountError.value = null;
   accountForm.value = { name: "", kind: "broker", currency: "RUB", note: "", commission_pct: "", tax_pct: "" };
   accountSheetOpen.value = true;
 }
 
 function openAccountEdit(acc: AccountRecord): void {
   accountEdit.value = acc;
+  accountError.value = null;
   accountForm.value = {
     name: acc.name,
     kind: acc.kind,
@@ -87,38 +93,59 @@ function openAccountEdit(acc: AccountRecord): void {
 }
 
 async function saveAccount(): Promise<void> {
+  if (accountBusy.value) return;
   const name = accountForm.value.name.trim();
   if (!name) return;
-  const now = nowIso();
-  if (accountEdit.value) {
-    await data.upsertAccount({
-      ...accountEdit.value,
-      name,
-      kind: accountForm.value.kind as AccountRecord["kind"],
-      currency: accountForm.value.currency.trim().toUpperCase() || "RUB",
-      note: accountForm.value.note.trim() || null,
-      commission_pct: accountForm.value.commission_pct.trim() || null,
-      tax_pct: accountForm.value.tax_pct.trim() || null,
-      local_updated_at: now,
+  accountBusy.value = true;
+  accountError.value = null;
+  try {
+    const now = nowIso();
+    if (accountEdit.value) {
+      await data.upsertAccount({
+        ...accountEdit.value,
+        name,
+        kind: accountForm.value.kind as AccountRecord["kind"],
+        currency: accountForm.value.currency.trim().toUpperCase() || "RUB",
+        note: accountForm.value.note.trim() || null,
+        commission_pct: accountForm.value.commission_pct.trim() || null,
+        tax_pct: accountForm.value.tax_pct.trim() || null,
+        local_updated_at: now,
+      });
+    } else {
+      await data.createAccount({
+        name,
+        kind: accountForm.value.kind as AccountRecord["kind"],
+        currency: accountForm.value.currency.trim().toUpperCase() || "RUB",
+        note: accountForm.value.note.trim() || null,
+        commission_pct: accountForm.value.commission_pct.trim() || null,
+        tax_pct: accountForm.value.tax_pct.trim() || null,
+      });
+    }
+    accountSheetOpen.value = false;
+  } catch (err) {
+    accountError.value = t("ops.saveFailed", {
+      message: err instanceof Error ? err.message : String(err),
     });
-  } else {
-    await data.createAccount({
-      name,
-      kind: accountForm.value.kind as AccountRecord["kind"],
-      currency: accountForm.value.currency.trim().toUpperCase() || "RUB",
-      note: accountForm.value.note.trim() || null,
-      commission_pct: accountForm.value.commission_pct.trim() || null,
-      tax_pct: accountForm.value.tax_pct.trim() || null,
-    });
+  } finally {
+    accountBusy.value = false;
   }
-  accountSheetOpen.value = false;
 }
 
 async function deleteAccount(): Promise<void> {
-  if (!accountEdit.value) return;
+  if (!accountEdit.value || accountBusy.value) return;
   if (!window.confirm(t("settings.deleteAccountConfirm"))) return;
-  await data.deleteAccount(accountEdit.value.id);
-  accountSheetOpen.value = false;
+  accountBusy.value = true;
+  accountError.value = null;
+  try {
+    await data.deleteAccount(accountEdit.value.id);
+    accountSheetOpen.value = false;
+  } catch (err) {
+    accountError.value = t("ops.saveFailed", {
+      message: err instanceof Error ? err.message : String(err),
+    });
+  } finally {
+    accountBusy.value = false;
+  }
 }
 
 function importBalancesFor(accountId: string): void {
@@ -208,6 +235,7 @@ const busy = ref(false);
 const syncMsg = ref<string | null>(null);
 const syncError = ref<string | null>(null);
 const autoBackup = ref(false);
+const lastBackupAt = ref<string | null>(null);
 const snapshots = ref<SnapshotMeta[] | null>(null);
 const signedIn = ref(isSignedIn());
 /** Drive snapshot history stays collapsed until the user asks for it. */
@@ -256,6 +284,7 @@ async function toggleHistory(): Promise<void> {
 
 onMounted(async () => {
   autoBackup.value = await isAutoBackupEnabled();
+  lastBackupAt.value = (await getMeta("lastBackupAt")) ?? null;
 });
 
 async function onAutoBackupTap(): Promise<void> {
@@ -270,6 +299,7 @@ async function backupNow(): Promise<void> {
   try {
     const result = await runBackup();
     syncMsg.value = t("settings.backupDone", { name: result.meta.name });
+    lastBackupAt.value = (await getMeta("lastBackupAt")) ?? null;
   } catch (err) {
     syncError.value = err instanceof Error ? err.message : String(err);
   } finally {
@@ -648,6 +678,15 @@ function signOut(): void {
                 </svg>
               </button>
             </div>
+            <div class="settings-row">
+              <SettingIcon name="clock" tone="gray" />
+              <div class="min-w-0 flex-1">
+                <div class="settings-row-title">{{ t("settings.lastBackup") }}</div>
+                <div class="settings-row-sub">
+                  {{ lastBackupAt ? formatDateTime(lastBackupAt) : t("settings.lastBackupNever") }}
+                </div>
+              </div>
+            </div>
             <button type="button" class="settings-row settings-row-action" :disabled="busy" @click="backupNow">
               <SettingIcon name="cloudDown" tone="teal" />
               <span class="settings-row-title">{{ t("settings.createBackup") }}</span>
@@ -941,18 +980,21 @@ function signOut(): void {
             </label>
           </template>
           <template v-if="accountEdit">
-            <Button small outline rounded class="w-full" @click="importBalancesFor(accountEdit.id)">
+            <Button small outline rounded class="w-full" :disabled="accountBusy" @click="importBalancesFor(accountEdit.id)">
               {{ t("settings.importBalances") }}
             </Button>
-            <Button v-if="!accountEdit.parent_id" color="red" filled rounded class="w-full" @click="deleteAccount">
+            <Button v-if="!accountEdit.parent_id" color="red" filled rounded class="w-full" :disabled="accountBusy" @click="deleteAccount">
               {{ t("common.delete") }}
             </Button>
           </template>
+          <p v-if="accountError" class="text-sm text-red-600 dark:text-red-400">
+            {{ accountError }}
+          </p>
           <div class="flex gap-2">
             <Button outline rounded class="flex-1" @click="accountSheetOpen = false">
               {{ t("common.cancel") }}
             </Button>
-            <Button filled rounded class="flex-1" :disabled="!accountForm.name.trim()" @click="saveAccount">
+            <Button filled rounded class="flex-1" :disabled="accountBusy || !accountForm.name.trim()" @click="saveAccount">
               {{ t("common.save") }}
             </Button>
           </div>

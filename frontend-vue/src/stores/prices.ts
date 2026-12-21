@@ -212,6 +212,8 @@ export const usePricesStore = defineStore("prices", () => {
   // --- boot auto-refresh -------------------------------------------------------
   /** Meta key: ISO timestamp of the last *successful* boot auto-refresh. */
   const AUTO_REFRESH_META_KEY = "lastQuoteAutoRefreshAt";
+  /** Meta key: ISO timestamp of the last *successful* boot CBR sync. */
+  const CBR_AUTO_SYNC_META_KEY = "lastCbrAutoSyncAt";
   /**
    * Skip a boot refresh when a successful one landed within this window —
    * rapid reloads must not hammer the quote endpoints, but a stale-price
@@ -219,37 +221,57 @@ export const usePricesStore = defineStore("prices", () => {
    */
   const AUTO_REFRESH_MIN_INTERVAL_MS = 15 * 60_000;
 
-  /**
-   * Boot-time quote refresh. The app must never depend on the user pressing
-   * «Обновить цены»: prices refresh silently once the store is loaded.
-   * Never throws — failures land in quoteResult.errors and cached rows stay
-   * untouched, so pages keep showing the last known prices.
-   */
-  async function autoRefreshOnBoot(): Promise<void> {
-    if (quoteStatus.value === "running") return;
+  /** True when a successful run of `key` landed inside the throttle window. */
+  async function syncedWithinWindow(key: string): Promise<boolean> {
     try {
-      const last = await getMeta(AUTO_REFRESH_META_KEY);
-      if (last !== undefined) {
-        // Only skip on a plausible non-negative age inside the window: a
-        // clock-skewed future timestamp (or an unparseable value — NaN age)
-        // must not suppress the refresh forever.
-        const age = Date.now() - Date.parse(last);
-        if (Number.isFinite(age) && age >= 0 && age < AUTO_REFRESH_MIN_INTERVAL_MS) return;
-      }
+      const last = await getMeta(key);
+      if (last === undefined) return false;
+      // Only skip on a plausible non-negative age inside the window: a
+      // clock-skewed future timestamp (or an unparseable value — NaN age)
+      // must not suppress the refresh forever.
+      const age = Date.now() - Date.parse(last);
+      return Number.isFinite(age) && age >= 0 && age < AUTO_REFRESH_MIN_INTERVAL_MS;
     } catch {
       // Throttle unreadable — refresh anyway; a duplicate fetch is idempotent
       // (deterministic row ids, same-day overwrite).
+      return false;
     }
-    await refreshQuotes();
-    // Stamp only on a refresh that actually wrote quotes: an offline/stalled
-    // boot must not burn the window — the next launch retries for free. With
-    // an empty target set there is nothing to fetch, and refreshQuotes([]) is
-    // a network no-op on every boot.
-    if ((quoteResult.value?.fetched ?? 0) > 0) {
-      try {
-        await setMeta(AUTO_REFRESH_META_KEY, nowIso());
-      } catch {
-        // Bookkeeping failed → next boot re-fetches. Harmless.
+  }
+
+  /**
+   * Boot-time quote + CBR refresh. The app must never depend on the user
+   * pressing «Обновить цены» or «Курсы ЦБ»: both refresh silently once the
+   * store is loaded. Never throws — failures land in quoteResult/cbrResult
+   * errors and cached rows stay untouched, so pages keep showing the last
+   * known values.
+   */
+  async function autoRefreshOnBoot(): Promise<void> {
+    // refreshQuotes() guards its own in-flight state; CBR must still run when
+    // a quote refresh is already underway (independent phases).
+    if (!(await syncedWithinWindow(AUTO_REFRESH_META_KEY))) {
+      await refreshQuotes();
+      // Stamp only on a refresh that actually wrote quotes: an offline/stalled
+      // boot must not burn the window — the next launch retries for free. With
+      // an empty target set there is nothing to fetch, and refreshQuotes([]) is
+      // a network no-op on every boot.
+      if ((quoteResult.value?.fetched ?? 0) > 0) {
+        try {
+          await setMeta(AUTO_REFRESH_META_KEY, nowIso());
+        } catch {
+          // Bookkeeping failed → next boot re-fetches. Harmless.
+        }
+      }
+    }
+    // Separate key: a CBR success must not suppress a retry of failed quotes
+    // (and vice versa) — without a proxy MOEX errors while CBR still works.
+    if (!(await syncedWithinWindow(CBR_AUTO_SYNC_META_KEY))) {
+      await syncCbrRates();
+      if ((cbrResult.value?.synced ?? 0) > 0) {
+        try {
+          await setMeta(CBR_AUTO_SYNC_META_KEY, nowIso());
+        } catch {
+          // Bookkeeping failed → next boot re-fetches. Harmless.
+        }
       }
     }
   }

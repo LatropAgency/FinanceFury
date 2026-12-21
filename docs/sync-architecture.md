@@ -13,8 +13,9 @@ Nothing is pushed to brokers or any database server. See [architecture.md](archi
 
 ```mermaid
 flowchart LR
-  Boot["BootGate: data.loadAll()"] --> Throttle{"autoRefreshOnBoot:<br/>last success > 15 min?"}
+  Boot["BootGate: data.loadAll()"] --> Throttle{"autoRefreshOnBoot:<br/>quotes & CBR each<br/>last success > 15 min?"}
   Throttle -->|yes| Engine["quotes engine"]
+  Throttle -->|CBR due| Cbr["CBR daily FX sync"]
   Manual["Manual refresh / stale check"] --> Engine
   Engine --> Route{"routeTickers"}
   Route -->|has "-"| Okx["OKX v5"]
@@ -22,6 +23,7 @@ flowchart LR
   Route -->|else| Tqbr["MOEX stock · TQBR"]
   Okx & Cets & Tqbr --> Proxy["/quotes/* proxy (dev)<br/>VITE_PROXY_URL (prod)"]
   Engine --> Prices["prices / fx_rates (Dexie)"]
+  Cbr --> Prices
 ```
 
 ### Routing
@@ -37,10 +39,11 @@ Both MOEX boards request `SECID,LAST,LCLOSEPRICE,LASTCHANGEPRCNT`; CETS omits `L
 ### Boot auto-refresh
 
 - `autoRefreshOnBoot()` runs after `data.loadAll()` in `BootGate.vue`
-- Throttled to once per **15 minutes** via the `meta` row `lastQuoteAutoRefreshAt`
-- The timestamp is stamped **only on success** — an offline/stalled boot doesn't burn the window; next launch retries for free
+- Refreshes **both** quotes (`refreshQuotes`) and CBR daily FX rates (`syncCbrRates`), each throttled to once per **15 minutes** via its own `meta` row — `lastQuoteAutoRefreshAt` and `lastCbrAutoSyncAt` — so a CBR success never suppresses a retry of failed quotes (MOEX fails without the proxy while CBR still works)
+- Each timestamp is stamped **only on success** — an offline/stalled boot doesn't burn the window; next launch retries for free
 - Age check is clock-skew safe (future stamps don't suppress refreshes forever)
 - The app never requires manual price entry: every instrument with an auto source is covered on boot
+- Failures never throw: they land in `quoteResult.errors` / `cbrResult.errors` and are shown in the global amber banner (`App.vue`, hidden on Portfolio which renders the same detail inline); cached rows stay untouched
 
 ### Resilience (`frontend-vue/src/quotes/moex.ts`)
 
@@ -53,7 +56,7 @@ Browsers can't validate the MOEX certificate chain (Russian Trusted Root CA), so
 
 ### FX
 
-CBR daily rates into `fx_rates` (`source=cbr`). Read precedence: latest `manual` ≤ D, else latest `cbr` ≤ D. Manual rows are never overwritten.
+CBR daily rates into `fx_rates` (`source=cbr`), synced at boot (throttled 15 min) and via the Settings button. Read precedence: latest `manual` ≤ D, else latest `cbr` ≤ D. Manual rows are never overwritten.
 
 ### Dividends & sector metadata
 

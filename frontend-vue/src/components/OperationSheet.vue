@@ -53,6 +53,8 @@ const form = reactive({
 
 /** Surfaced save failures (Dexie write errors) instead of unhandled rejections. */
 const saveError = ref<string | null>(null);
+/** In-flight guard: a double-tap while the write awaits would insert twice. */
+const saving = ref(false);
 
 /** Set by the open watcher when it reassigns account_id, so the account watcher
  * below skips its currency sync for that programmatic change. */
@@ -158,7 +160,9 @@ const canSave = computed(() => {
 });
 
 async function save(): Promise<void> {
-  if (!canSave.value) return;
+  if (!canSave.value || saving.value) return;
+  saving.value = true;
+  saveError.value = null;
   const ticker = form.ticker.trim().toUpperCase();
   const shared = {
     account_id: form.account_id,
@@ -195,6 +199,8 @@ async function save(): Promise<void> {
     saveError.value = t("ops.saveFailed", {
       message: err instanceof Error ? err.message : String(err),
     });
+  } finally {
+    saving.value = false;
   }
 }
 
@@ -324,7 +330,7 @@ async function remove(): Promise<void> {
             </Button>
           </div>
           <div class="flex-1">
-            <Button filled rounded strong :disabled="!canSave" @click="save">
+            <Button filled rounded strong :disabled="!canSave || saving" @click="save">
               {{ t("common.save") }}
             </Button>
           </div>

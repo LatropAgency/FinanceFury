@@ -7,7 +7,7 @@ import FilterChip from "@/components/FilterChip.vue";
 import type { FinamParseResult } from "@core/domain/finam";
 import type { OperationRecord } from "@core/db/records";
 import { parseFinamCsv } from "@core/domain/finam";
-import { useOperationsStore } from "@/stores/operations";
+import { OPERATION_TYPES, useOperationsStore } from "@/stores/operations";
 import { usePortfolioStore } from "@/stores/portfolio";
 import { useDataStore } from "@/stores/data";
 import { useUiStore } from "@/stores/ui";
@@ -361,6 +361,34 @@ function incomeLabel(key: string): string {
               {{ t("ops.importFinam") }}
             </Button>
           </div>
+        </div>
+
+        <!-- Type + year filters (store already scopes rows by both). -->
+        <div class="flex gap-2 overflow-x-auto px-1 py-1">
+          <FilterChip :active="ops.typeFilter === null" @click="ops.setType(null)">
+            {{ t("ops.allTypes") }}
+          </FilterChip>
+          <FilterChip
+            v-for="type in OPERATION_TYPES"
+            :key="type"
+            :active="ops.typeFilter === type"
+            @click="ops.setType(type)"
+          >
+            {{ t(`types.${type}`) }}
+          </FilterChip>
+        </div>
+        <div v-if="ops.years.length > 0" class="flex gap-2 overflow-x-auto px-1 py-1">
+          <FilterChip :active="ops.effectiveYearFilter === null" @click="ops.setYear(null)">
+            {{ t("ops.allYears") }}
+          </FilterChip>
+          <FilterChip
+            v-for="y in ops.years"
+            :key="y"
+            :active="ops.effectiveYearFilter === y"
+            @click="ops.setYear(y)"
+          >
+            {{ y }}
+          </FilterChip>
         </div>
 
         <Searchbar
