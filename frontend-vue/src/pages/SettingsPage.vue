@@ -20,12 +20,14 @@ import { clearSession, isSignedIn, startSignIn } from "@core/drive/auth";
 import { deleteFile, listSnapshots, snapshotFileName } from "@core/drive/api";
 import type { SnapshotMeta } from "@core/drive/api";
 import { migrateFromBackend } from "@core/migration/seed";
+import { loadTestData, clearTestData } from "@/demo/testData";
 import { useDataStore } from "@/stores/data";
 import { usePricesStore } from "@/stores/prices";
 import { useUiStore, type ThemeMode } from "@/stores/ui";
 import type { Locale } from "@/i18n";
 import { newId, nowIso } from "@/utils/time";
 import { todayIso } from "@/utils/dates";
+import { isValidDecimal } from "@/utils/decimal";
 import { downloadFile } from "@/utils/download";
 import { inputClass, selectClass } from "@/utils/inputStyles";
 import BottomSheet from "@/components/BottomSheet.vue";
@@ -187,12 +189,19 @@ function downloadBalanceTemplate(): void {
 
 // --- prices & fx ----------------------------------------------------------------
 const fxInputs = ref<Record<string, { date: string; rate: string }>>({});
+const fxError = ref<string | null>(null);
 
 async function saveManualRate(currency: string): Promise<void> {
   const entry = fxInputs.value[currency];
-  if (!entry?.rate?.trim()) return;
-  await prices.setManualFxRate(currency, entry.date || todayIso(), entry.rate.trim());
-  entry.rate = "";
+  // Junk rates would throw during every capital read (fx.ts parses strictly).
+  if (!entry?.rate?.trim() || !isValidDecimal(entry.rate)) return;
+  fxError.value = null;
+  try {
+    await prices.setManualFxRate(currency, entry.date || todayIso(), entry.rate.trim());
+    entry.rate = "";
+  } catch (err) {
+    fxError.value = err instanceof Error ? err.message : String(err);
+  }
 }
 
 // --- sync & backup ---------------------------------------------------------------
@@ -206,6 +215,35 @@ const signedIn = ref(isSignedIn());
 const historyOpen = ref(false);
 /** Advanced tools (recovery key, legacy migration) stay collapsed by default. */
 const advancedOpen = ref(false);
+
+/** Demo dataset (dev aid): id-scoped load/clear, real rows untouched. */
+const testDataBusy = ref(false);
+const testDataMsg = ref<string | null>(null);
+const testDataError = ref<string | null>(null);
+
+async function runTestDataAction(action: () => Promise<void>, doneMsg: string): Promise<void> {
+  testDataBusy.value = true;
+  testDataMsg.value = null;
+  testDataError.value = null;
+  try {
+    await action();
+    await data.loadAll();
+    testDataMsg.value = doneMsg;
+  } catch (err) {
+    testDataError.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    testDataBusy.value = false;
+  }
+}
+
+function loadTestDataAction(): Promise<void> {
+  return runTestDataAction(loadTestData, t("settings.testDataLoaded"));
+}
+
+function clearTestDataAction(): Promise<void> {
+  if (!window.confirm(t("settings.clearTestDataConfirm"))) return Promise.resolve();
+  return runTestDataAction(clearTestData, t("settings.testDataCleared"));
+}
 
 async function toggleHistory(): Promise<void> {
   historyOpen.value = !historyOpen.value;
@@ -534,10 +572,21 @@ function signOut(): void {
                     ($event.target as HTMLInputElement).value
                 "
               />
-              <Button small filled rounded inline shrink-0 @click="saveManualRate(currency)">
+              <Button
+                small
+                filled
+                rounded
+                inline
+                shrink-0
+                :disabled="!isValidDecimal(fxInputs[currency]?.rate ?? '')"
+                @click="saveManualRate(currency)"
+              >
                 {{ t("common.save") }}
               </Button>
             </div>
+            <p v-if="fxError" class="px-4 pb-3 text-xs text-red-600 dark:text-red-400">
+              {{ t("ops.saveFailed", { message: fxError }) }}
+            </p>
           </div>
         </div>
 
@@ -733,6 +782,27 @@ function signOut(): void {
                   </Button>
                   <p v-if="migrationMsg" class="text-xs text-emerald-600 dark:text-emerald-400">{{ migrationMsg }}</p>
                   <p v-if="migrationError" class="text-xs text-red-600 dark:text-red-400">{{ migrationError }}</p>
+                </div>
+              </div>
+            </div>
+            <div class="px-4 py-3">
+              <div class="flex items-start gap-3">
+                <SettingIcon name="warning" tone="orange" />
+                <div class="min-w-0 flex-1 space-y-2">
+                  <div>
+                    <div class="settings-row-title">{{ t("settings.testDataTitle") }}</div>
+                    <div class="settings-row-sub mt-0.5">{{ t("settings.testDataHint") }}</div>
+                  </div>
+                  <div class="flex gap-2">
+                    <Button small outline rounded class="flex-1" :disabled="testDataBusy" @click="loadTestDataAction">
+                      {{ t("settings.loadTestData") }}
+                    </Button>
+                    <Button small outline rounded class="flex-1" :disabled="testDataBusy" @click="clearTestDataAction">
+                      {{ t("settings.clearTestData") }}
+                    </Button>
+                  </div>
+                  <p v-if="testDataMsg" class="text-xs text-emerald-600 dark:text-emerald-400">{{ testDataMsg }}</p>
+                  <p v-if="testDataError" class="text-xs text-red-600 dark:text-red-400">{{ testDataError }}</p>
                 </div>
               </div>
             </div>

@@ -40,7 +40,7 @@ export interface PyDecimal {
  * one dot, optional E-notation exponent. (Python also accepts "_" thousand
  * separators — rejected here, Finam never produces them.)
  */
-const STRICT_DEC = /^[-+]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
+export const STRICT_DEC = /^[-+]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
 
 /**
  * Parse a Python-style decimal string preserving scale, accepting the Finam

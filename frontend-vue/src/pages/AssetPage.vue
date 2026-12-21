@@ -21,6 +21,7 @@ import { useUiStore } from "@/stores/ui";
 import { formatAmount, formatMoney, moneyDecimal } from "@/format/money";
 import { errMessage } from "@/quotes/moex";
 import { formatDate } from "@/utils/dates";
+import { isValidDecimal } from "@/utils/decimal";
 
 const { t } = useI18n();
 const route = useRoute();
@@ -100,6 +101,7 @@ function yieldText(value: string | null): string | null {
 const overrideDate = ref<string | null>(ui.asOf);
 const overridePrice = ref("");
 const overrideSaving = ref(false);
+const overrideError = ref<string | null>(null);
 
 watch(() => ui.asOf, (value) => {
   overrideDate.value = value;
@@ -109,16 +111,22 @@ async function saveOverride(): Promise<void> {
   const inst = instrument.value;
   if (inst === null || overridePrice.value === "" || overrideDate.value === null) return;
   overrideSaving.value = true;
+  overrideError.value = null;
   try {
     await prices.setManualPrice(inst.id, overrideDate.value, overridePrice.value.trim());
     overridePrice.value = "";
+  } catch (err) {
+    overrideError.value = errMessage(err);
   } finally {
     overrideSaving.value = false;
   }
 }
 
 const canSaveOverride = computed(
-  () => instrument.value !== null && overridePrice.value !== "" && overrideDate.value !== null,
+  () =>
+    instrument.value !== null &&
+    overrideDate.value !== null &&
+    isValidDecimal(overridePrice.value),
 );
 
 // --- per-asset streams -----------------------------------------------------------
@@ -311,6 +319,9 @@ async function saveCountry(): Promise<void> {
               {{ t("common.save") }}
             </Button>
           </div>
+          <p v-if="overrideError !== null" class="text-xs text-red-600 dark:text-red-400">
+            {{ t("ops.saveFailed", { message: overrideError }) }}
+          </p>
         </div>
       </section>
 

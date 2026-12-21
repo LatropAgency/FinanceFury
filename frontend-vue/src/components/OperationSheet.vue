@@ -106,9 +106,11 @@ function computedAmount(): string {
   if (isCorpAction.value) {
     return "0";
   }
-  if (isTrade.value && form.quantity !== "" && form.price !== "") {
+  const qty = form.quantity.trim();
+  const price = form.price.trim();
+  if (isTrade.value && qty !== "" && price !== "") {
     try {
-      return new Decimal(form.quantity).mul(form.price).toString();
+      return new Decimal(qty).mul(price).toString();
     } catch {
       // Malformed free-text numbers ("1,5", "abc") — treat as empty so the
       // Save button stays disabled instead of throwing during render.
@@ -140,7 +142,19 @@ const canSave = computed(() => {
     if (form.type === "split" || form.type === "spinoff") return qty.isPositive();
     return true; // merge: negative (cancellation) is valid
   }
-  return computedAmount() !== "";
+  // Plain amounts (deposit/withdrawal/dividend/fee/tax) are stored verbatim —
+  // validate here or junk ("1,5", "abc") would throw during replay reads.
+  if (!isTrade.value) return strictDecimal(form.amount) !== null;
+  // Trades: each non-empty quantity/price must be a strict decimal.
+  if (form.quantity.trim() !== "" && strictDecimal(form.quantity) === null) return false;
+  if (form.price.trim() !== "" && strictDecimal(form.price) === null) return false;
+  // With qty or price empty, computedAmount falls back to the prefilled amount
+  // verbatim (legacy shape) — the fallback must be strict too, or junk amount
+  // gets stored (e.g. typed as deposit, then switched to buy).
+  if (form.quantity.trim() === "" || form.price.trim() === "") {
+    return strictDecimal(form.amount) !== null;
+  }
+  return true; // both present: amount = qty × price, both strict decimals
 });
 
 async function save(): Promise<void> {
@@ -151,10 +165,14 @@ async function save(): Promise<void> {
     op_date: form.op_date,
     op_time: props.op?.op_time ?? null,
     type: form.type,
+    // Store trimmed values: the gate trims, so " 42 " would pass yet poison
+    // replay reads (core STRICT_DEC rejects whitespace).
     quantity:
-      (isTrade.value || isCorpAction.value) && form.quantity !== "" ? form.quantity : null,
-    price: isTrade.value && form.price !== "" ? form.price : null,
-    amount: computedAmount(),
+      (isTrade.value || isCorpAction.value) && form.quantity.trim() !== ""
+        ? form.quantity.trim()
+        : null,
+    price: isTrade.value && form.price.trim() !== "" ? form.price.trim() : null,
+    amount: computedAmount().trim(),
     currency: form.currency,
     dividend_gross: props.op?.dividend_gross ?? null,
     tax: props.op?.tax ?? null,

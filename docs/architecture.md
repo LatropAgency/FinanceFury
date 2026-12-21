@@ -77,11 +77,11 @@ erDiagram
 
 Stores: `accounts`, `instruments` (unique ticker), `operations`, `import_batches`, `prices`, `fx_rates`, `balance_snapshots`, `goals`, `meta`.
 
-**Money-as-string invariant:** every amount is a decimal **string** (`"533.00"`); arithmetic goes through `@core/domain/decimal` helpers only — never `Number` math on money.
+**Money-as-string invariant:** every amount is a decimal **string** (`"533.00"`); arithmetic goes through `@core/domain/decimal` helpers only — never `Number` math on money. The UI trust boundary enforces it: every free-text money input (operation amounts, trade qty/price, manual price override, manual FX rate) is gated by `isValidDecimal` (`frontend-vue/src/utils/decimal.ts`, sharing the core `STRICT_DEC` grammar), so junk (`"1,5"`, `"abc"`) can never reach storage — it would throw during every replay/valuation read.
 
 **Account kinds:** `broker`, `bank`, `cash`, `crypto`, `steam`, `receivable`, `payable`, `other`. Nesting depth ≤ 1; groups are containers, only leaves value.
 
-**Operation types:** `buy`, `sell`, `deposit`, `withdrawal`, `dividend`, `fee`, `tax`. Amounts are positive gross; sign comes from the type. Replay is request-time (sorted by date/time/seq) — nothing derived is persisted.
+**Operation types:** `buy`, `sell`, `deposit`, `withdrawal`, `dividend`, `fee`, `tax`, plus front-end-only corp actions `split` / `spinoff` / `merge` (quantity credited/debited at zero cost, cash untouched; split/spinoff must be positive, merge cancels and may be negative). Amounts are positive gross; sign comes from the type. Replay is request-time (sorted by date/time/seq) — nothing derived is persisted.
 
 ## Frontend layout (`frontend-vue/src`)
 
@@ -92,6 +92,7 @@ Stores: `accounts`, `instruments` (unique ticker), `operations`, `import_batches
 | `pages` | Capital, Portfolio (Обзор/Дивиденды/Отчёт tabs — local state), Asset, Calendar, Goals, Operations, Settings |
 | `quotes` | `engine.ts` (routing), `moex.ts`, `okx.ts`, `cbr.ts`, `dividends.ts`, `sectors.ts`, `proxy.ts` |
 | `i18n` | ru / en locale files — **every user-facing string** goes through `t()` |
+| `demo` | Dev-only demo dataset (`testData.ts`) — synthetic tickers, all ids `test-`-prefixed; id-scoped `loadTestData`/`clearTestData` over Dexie (Settings → Advanced), numbers pinned by `__tests__/testData.test.ts` |
 | `app/BootGate.vue` | Boot sequence: load all data → `autoRefreshOnBoot()` quotes |
 
 Styling: Konsta components + Tailwind utility classes; accent blue-600; fixed bottom tabbar (~5rem + safe-area inset); bottom sheets for editors; `window.confirm` for destructive actions.
