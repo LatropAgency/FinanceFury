@@ -6,6 +6,7 @@ import "fake-indexeddb/auto";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type {
   AccountRecord,
+  GoalRecord,
   OperationRecord,
   SnapshotPayload,
 } from "../../db/records";
@@ -93,6 +94,7 @@ function makeOperation(id: string, accountId: string): OperationRecord {
   };
 }
 
+/** Legacy v1 envelope — no `goals` key at all (that is the version-gate case). */
 function makePayload(accounts: AccountRecord[], operations: OperationRecord[]): SnapshotPayload {
   return {
     version: 1,
@@ -105,6 +107,26 @@ function makePayload(accounts: AccountRecord[], operations: OperationRecord[]): 
     fx_rates: [],
     balance_snapshots: [],
   };
+}
+
+function makeGoal(id: string): GoalRecord {
+  const now = new Date().toISOString();
+  return {
+    id,
+    name: `Goal ${id}`,
+    type: "capital",
+    amount: "1000.00",
+    target_date: "2027-01-01",
+    monthly_topup: "0",
+    note: null,
+    created_at: now,
+    local_updated_at: now,
+  };
+}
+
+/** Current v2 envelope: goals array present. */
+function makeV2Payload(base: SnapshotPayload, goals: GoalRecord[]): SnapshotPayload {
+  return { ...base, version: 2, goals };
 }
 
 async function sha256Hex(text: string): Promise<string> {
@@ -152,6 +174,7 @@ async function clearDb(): Promise<void> {
     db.prices.clear(),
     db.fx_rates.clear(),
     db.balance_snapshots.clear(),
+    db.goals.clear(),
     db.meta.clear(),
   ]);
 }
@@ -252,6 +275,61 @@ describe("restoreLatest", () => {
 
   it("returns null when there are no snapshots", async () => {
     expect(await restoreLatest()).toBeNull();
+  });
+});
+
+describe("goals version gate", () => {
+  it("replaces local goals when the snapshot is v2", async () => {
+    await db.goals.bulkPut([makeGoal("old-goal")]);
+
+    const meta = await registerSnapshot(
+      "s-v2",
+      "capital-20261215T000000Z.enc",
+      makeV2Payload(makePayload([makeAccount("a1")], []), [makeGoal("new-goal")]),
+    );
+    drive.metas.push(meta);
+
+    const result = await restoreLatest();
+    expect(result).not.toBeNull();
+    expect(result!.counts.goals).toBe(1);
+    expect(await db.goals.count()).toBe(1);
+    expect(await db.goals.get("old-goal")).toBeUndefined();
+    expect(await db.goals.get("new-goal")).toBeTruthy();
+  });
+
+  it("leaves local goals untouched when the snapshot is legacy v1", async () => {
+    await db.goals.bulkPut([makeGoal("keep-me")]);
+
+    const meta = await registerSnapshot(
+      "s-v1",
+      "capital-20261201T000000Z.enc",
+      makePayload([makeAccount("a1")], []),
+    );
+    drive.metas.push(meta);
+
+    const result = await restoreLatest();
+    expect(result).not.toBeNull();
+    expect(result!.counts.goals).toBeUndefined();
+    expect(await db.goals.get("keep-me")).toBeTruthy();
+  });
+
+  it("falls back past a v2 snapshot whose goals collection is malformed", async () => {
+    const good = await registerSnapshot(
+      "s-old",
+      "capital-20261201T000000Z.enc",
+      makePayload([makeAccount("old-good")], []),
+    );
+    const bad = await registerSnapshot(
+      "s-bad",
+      "capital-20261215T000000Z.enc",
+      { ...makePayload([makeAccount("bad")], []), version: 2, goals: "nope" as unknown as GoalRecord[] },
+    );
+    drive.metas.push(bad, good);
+
+    const result = await restoreLatest();
+    expect(result).not.toBeNull();
+    expect(result!.meta.fileId).toBe("s-old");
+    expect(await db.accounts.get("old-good")).toBeTruthy();
   });
 });
 

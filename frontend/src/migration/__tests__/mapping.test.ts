@@ -51,6 +51,7 @@ describe("backendExportToSnapshotPayload", () => {
       prices: 1,
       fx_rates: 1,
       balance_snapshots: 1,
+      goals: 0,
     });
   });
 
@@ -105,6 +106,8 @@ describe("backendExportToSnapshotPayload", () => {
   it("normalizes envelope updated_at with duplicated suffix", () => {
     expect(mapped().updated_at).toBe("2026-12-10T09:22:05.239Z");
     expect(mapped().version).toBe(1);
+    // Backend has no goals table — migration always yields an empty set.
+    expect(mapped().goals).toEqual([]);
   });
 
   it("passes through reverted_at and source_hash", () => {

@@ -1041,6 +1041,10 @@ button.settings-row-action:disabled {
 .status-dot-off {
   background: rgb(148 163 184 / 0.45);
 }
+.status-dot-warn {
+  background: #f59e0b;
+  box-shadow: 0 0 6px rgb(245 158 11 / 0.65);
+}
 
 /* Trailing icon action buttons: round tinted 36px tap targets (aria-label
     carries the meaning; SVG glyphs inline in the page templates). */

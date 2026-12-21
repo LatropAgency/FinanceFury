@@ -13,6 +13,7 @@ export default {
   banner: {
     moexNoProxy: "MOEX quotes cannot refresh without a proxy — set a proxy URL in settings.",
     stalePrices: "Quotes are stale — latest prices are from {date}",
+    backupFailed: "Backup failed: {message}",
   },
   goals: {
     newGoal: "New goal",
@@ -373,6 +374,9 @@ export default {
     snapColOperations: "Operations",
     snapColImportBatches: "Import batches",
     snapColBalanceSnapshots: "Account balances",
+    snapColGoals: "Goals",
+    backupHealthy: "Backups up to date",
+    backupWarn: "Backups are stale or failing",
     unitBytes: "B",
     unitKb: "KB",
     unitMb: "MB",

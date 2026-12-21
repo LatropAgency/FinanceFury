@@ -86,12 +86,13 @@ sequenceDiagram
   participant Backup as sync/backup.ts
   participant Crypto as snapshotCrypto
   participant Drive as Drive appDataFolder
-  Settings->>Backup: runBackup() / auto (30 min) / visibility
-  Backup->>Backup: buildSnapshotPayload (all stores)
+  Settings->>Backup: runBackup() / auto (30 min) / visibility (throttled)
+  Backup->>Backup: buildSnapshotPayload (all stores incl. goals)
+  Backup->>Drive: list existing (filename uniqueness + prune base)
   Backup->>Crypto: encryptSnapshot (AES-GCM, key never leaves device)
-  Backup->>Drive: resumable upload capital-<ISO>.enc
+  Backup->>Drive: resumable upload capital-<ISO>[-N].enc
   Drive-->>Backup: file id (appProperties: counts, checksum, keyFingerprint)
-  Backup->>Drive: prune to MAX_SNAPSHOTS=5 (only after verified upload)
+  Backup->>Drive: prune to MAX_SNAPSHOTS=5 incl. fresh copy (after verified upload)
 ```
 
 | Piece | Behavior |
@@ -99,15 +100,17 @@ sequenceDiagram
 | Auth | Authorization-code flow (`access_type=offline`, refresh-token rotation handled), scope `drive.appfolder` only; client secret sent from `VITE_GOOGLE_CLIENT_SECRET` |
 | Storage | Files live in the app's private `appDataFolder` — invisible elsewhere in Drive |
 | Encryption | AES-GCM; key generated on-device, exportable as recovery key; `keyFingerprint` in plaintext appProperties for mismatch detection |
-| Metadata | Plaintext appProperties: snapshotAt, schemaVersion, checksum (sha-256 of plaintext JSON), counts per store, appVersion, **size** (shown in Settings history) |
-| Upload | Resumable upload; init **must** go to the upload host (`upload/drive/v3`); upload URL read from `Location` header |
-| Prune | Keep last `MAX_SNAPSHOTS = 5`, pruned only after a verified successful upload |
-| Auto-backup | Toggle in Settings; interval 30 min; also fires on tab visibility |
-| Restore | Pick snapshot → download → decrypt → verify checksum → replace all stores → refresh data store |
-| History UI | «Копии в Drive: N · total» + per-copy size · date · op-count; restore / delete per copy |
+| Metadata | Plaintext appProperties: snapshotAt, schemaVersion, checksum (sha-256 of plaintext JSON), counts per store (incl. **goals** from v2), appVersion, **size** (shown in Settings history) |
+| Upload | Resumable upload; init **must** go to the upload host (`upload/drive/v3`); upload URL read from `Location` header. Drive allows duplicate filenames, so the existing list is fetched first and a taken name gets a `-2`/`-3` suffix (`uniqueSnapshotName`) — the name is bound into the AAD, so upload and prune must agree on it |
+| Prune | Keep last `MAX_SNAPSHOTS = 5` **including the fresh copy** (`[newMeta, ...oldList]`), pruned only after a verified successful upload |
+| Auto-backup | Toggle in Settings; interval 30 min; also fires on tab visibility, but **throttled**: skipped when a backup succeeded within `BACKUP_THROTTLE_MS = 5 min` (rapid hide/show cycles; iOS suspends timers, so throttle-by-timestamp rather than a debounce timer). Both background triggers **skip entirely while signed out** (no Drive session → no error-meta spam) |
+| Outcome meta | `runBackup` records the outcome in Dexie `meta`: success → `lastBackupAt` (and clears `lastBackupErrorAt`/`lastBackupError`, in one transaction); failure → both error keys, then rethrow. A failed *meta* write after a verified upload is not treated as a backup failure. The App banner (every route, hidden while signed out) and Settings health dot read these via the sync store (re-read on `visibilitychange → visible`, since a background backup may have failed while the app was suspended); signing out clears stale error meta so it cannot resurface on the next sign-in |
+| Restore | Pick snapshot → download → decrypt → verify checksum → replace all stores → refresh data store. **Goals are version-gated**: `SNAPSHOT_VERSION = 2` adds the `goals` collection; v1 payloads carry no `goals` key and restore leaves local goals untouched (never wipes them); a v2 payload whose `goals` is not an array is malformed and `restoreLatest` falls back to the next snapshot |
+| History UI | «Копии в Drive: N · total» + per-copy size · date · op-count; restore / delete per copy; per-copy diff vs current state includes a Goals row (omitted for v1 copies, which carry no goals count) |
+| Health dot | Settings «Last backup» row: green when a copy is ≤ 24 h old and nothing failed, amber when stale/failed/never, gray when Drive is signed out |
 | Disable | `VITE_SKIP_DRIVE=1` (env) removes Drive entirely |
 
-Known gaps: goals are not in snapshots; snapshots created in the same second can share a filename.
+Compatibility: old v1 snapshots in Drive still restore (minus goals); after the first v2 backup the history mix is normal. Migration mapper emits `goals: []` (the legacy backend has no goals table).
 
 ---
 

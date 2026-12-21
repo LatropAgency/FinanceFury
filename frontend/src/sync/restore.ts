@@ -55,8 +55,12 @@ export async function fetchAndDecryptSnapshot(meta: SnapshotMeta): Promise<Snaps
   return JSON.parse(plaintext) as SnapshotPayload;
 }
 
-/** Commit payload into Dexie in one transaction. Only user-data collections. */
+/** Commit payload into Dexie in one transaction. Only user-data collections.
+ * Goals are version-gated: v2 snapshots carry them (replace local rows); v1
+ * snapshots have no `goals` key, and local goals must survive untouched rather
+ * than be wiped by an absent collection. */
 async function commitSnapshot(payload: SnapshotPayload): Promise<Record<string, number>> {
+  const goals = Array.isArray(payload.goals) ? payload.goals : null;
   await db.transaction("rw", [
     db.meta,
     db.accounts,
@@ -64,6 +68,7 @@ async function commitSnapshot(payload: SnapshotPayload): Promise<Record<string, 
     db.operations,
     db.import_batches,
     db.balance_snapshots,
+    db.goals,
   ], async () => {
     await Promise.all([
       db.accounts.clear(),
@@ -71,12 +76,14 @@ async function commitSnapshot(payload: SnapshotPayload): Promise<Record<string, 
       db.operations.clear(),
       db.import_batches.clear(),
       db.balance_snapshots.clear(),
+      ...(goals ? [db.goals.clear()] : []),
     ]);
     await db.accounts.bulkPut(payload.accounts);
     await db.instruments.bulkPut(payload.instruments);
     await db.operations.bulkPut(payload.operations);
     await db.import_batches.bulkPut(payload.import_batches);
     await db.balance_snapshots.bulkPut(payload.balance_snapshots);
+    if (goals) await db.goals.bulkPut(goals);
     await db.meta.put({ key: "lastRestoreAt", value: new Date().toISOString() });
   });
 
@@ -86,6 +93,7 @@ async function commitSnapshot(payload: SnapshotPayload): Promise<Record<string, 
     operations: payload.operations.length,
     import_batches: payload.import_batches.length,
     balance_snapshots: payload.balance_snapshots.length,
+    ...(goals ? { goals: goals.length } : {}),
   };
 }
 
@@ -100,6 +108,9 @@ export async function restoreLatest(): Promise<RestoreResult | null> {
       const payload = await fetchAndDecryptSnapshot(meta);
       if (payload.version > 0 && !Array.isArray(payload.accounts)) {
         continue; // malformed payload — try next
+      }
+      if (payload.version >= 2 && !Array.isArray(payload.goals)) {
+        continue; // v2 without a goals collection — malformed, try next
       }
       const counts = await commitSnapshot(payload);
       return { meta, counts };

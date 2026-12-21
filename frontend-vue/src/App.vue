@@ -1,18 +1,21 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { App, Provider } from "konsta/vue";
 import { storeToRefs } from "pinia";
 import { useUiStore } from "@/stores/ui";
 import { usePricesStore } from "@/stores/prices";
+import { useSyncStore } from "@/stores/sync";
 import { routeTickers } from "@/quotes/engine";
 import { hasQuoteProxy } from "@/quotes/proxy";
 import { formatDate, todayIso } from "@/utils/dates";
+import { runBackup } from "@core/sync/backup";
 import BootGate from "@/app/BootGate.vue";
 import TabIcon from "@/components/TabIcon.vue";
 
 const ui = useUiStore();
 const prices = usePricesStore();
+const sync = useSyncStore();
 const { dark } = storeToRefs(ui);
 const route = useRoute();
 const router = useRouter();
@@ -50,11 +53,37 @@ function onOnline(): void {
   prices.retryFailedSync();
 }
 
+/** Retry a failed backup: runBackup records the outcome in meta either way,
+ * so the banner clears on success and refreshes its message on failure. */
+const backupBusy = ref(false);
+async function retryBackup(): Promise<void> {
+  if (backupBusy.value) return;
+  backupBusy.value = true;
+  try {
+    await runBackup();
+  } catch {
+    // outcome already recorded in meta by runBackup
+  }
+  backupBusy.value = false;
+  await sync.refresh();
+}
+
+/** A background backup may have failed while the app was suspended — re-read
+ * the meta outcome whenever the document becomes visible again. */
+function onVisibility(): void {
+  if (document.visibilityState === "visible") void sync.refresh();
+}
+
 onMounted(() => {
   ui.initTheme();
   window.addEventListener("online", onOnline);
+  document.addEventListener("visibilitychange", onVisibility);
+  void sync.refresh();
 });
-onBeforeUnmount(() => window.removeEventListener("online", onOnline));
+onBeforeUnmount(() => {
+  window.removeEventListener("online", onOnline);
+  document.removeEventListener("visibilitychange", onVisibility);
+});
 
 const TABS = [
   { name: "capital", to: "/", labelKey: "tabs.capital" },
@@ -157,6 +186,25 @@ const showTabbar = computed(() => route.name !== "not-found");
                 role="status"
               >
                 {{ $t("banner.stalePrices", { date: formatDate(prices.latestQuoteDate, ui.localeTag) }) }}
+              </div>
+            </div>
+            <!-- Backup failure: shown on every route (including Portfolio, where
+                 the quote banners are suppressed but nothing replaces this one).
+                 Hidden while signed out — a deliberate disconnect is not a failure. -->
+            <div v-if="sync.backupError && sync.signedIn" class="mx-4 mt-3">
+              <div
+                class="flex items-start justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950/60 dark:text-amber-200"
+                role="status"
+              >
+                <span>{{ $t("banner.backupFailed", { message: sync.backupError.message }) }}</span>
+                <button
+                  type="button"
+                  class="shrink-0 font-semibold underline disabled:opacity-50"
+                  :disabled="backupBusy"
+                  @click="() => void retryBackup()"
+                >
+                  {{ $t("common.retry") }}
+                </button>
               </div>
             </div>
             <router-view v-slot="{ Component }">

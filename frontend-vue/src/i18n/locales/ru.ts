@@ -14,6 +14,7 @@ export default {
     moexNoProxy:
       "Котировки МосБиржи не обновляются без прокси — укажите URL прокси в настройках.",
     stalePrices: "Котировки не обновлялись: последние цены от {date}",
+    backupFailed: "Резервная копия не создана: {message}",
   },
   goals: {
     newGoal: "Новая цель",
@@ -376,6 +377,9 @@ export default {
     snapColOperations: "Операции",
     snapColImportBatches: "Пакеты импорта",
     snapColBalanceSnapshots: "Остатки счетов",
+    snapColGoals: "Цели",
+    backupHealthy: "Копии актуальны",
+    backupWarn: "Копии устарели или не создаются",
     unitBytes: "Б",
     unitKb: "КБ",
     unitMb: "МБ",

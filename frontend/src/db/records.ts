@@ -142,8 +142,10 @@ export interface BalanceSnapshotRecord {
 
 export type GoalType = "capital" | "dividends";
 
-/** Savings goal (Phase 4). Local-only: NOT part of SnapshotPayload, which mirrors
- * the backend sync whitelist — the backend has no goals table. */
+/** Savings goal (Phase 4). The backend has no goals table, so legacy migration
+ * never produces them; Drive snapshots include them from SNAPSHOT_VERSION 2 on
+ * (version-gated read — v1 snapshots carry no `goals` key and leave local rows
+ * untouched on restore). */
 export interface GoalRecord {
   id: string;
   name: string;
@@ -171,4 +173,7 @@ export interface SnapshotPayload {
   prices: PriceRecord[];
   fx_rates: FxRateRecord[];
   balance_snapshots: BalanceSnapshotRecord[];
+  /** Present from SNAPSHOT_VERSION 2; absent in v1 snapshots (restore then
+   * leaves local goals untouched instead of wiping them with an empty set). */
+  goals?: GoalRecord[];
 }

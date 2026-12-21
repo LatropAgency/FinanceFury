@@ -71,6 +71,7 @@ describe("migrateFromBackend", () => {
       prices: 1,
       fx_rates: 1,
       balance_snapshots: 1,
+      goals: 0,
     });
     expect(result.updated_at).toBe("2026-12-10T09:22:05.239Z");
   });

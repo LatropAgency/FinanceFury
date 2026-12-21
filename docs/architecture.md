@@ -35,7 +35,7 @@ No database server, no API server: all state is in the browser; Drive holds encr
 | `domain/reportCsv.ts` | Monthly report rows + CSV export: per-month op aggregates (incl. net dividends), carried-forward period values, month/quarter/year grouping + period filter; CSV mirrors the on-screen report table |
 | `drive/*` | Google Identity auth, Drive v3 API (resumable uploads) |
 | `crypto/snapshotCrypto.ts` | AES-GCM snapshot encryption, key fingerprint |
-| `sync/backup.ts`, `restore.ts`, `autoBackup.ts` | Snapshot build/restore, auto-backup toggle |
+| `sync/backup.ts`, `restore.ts`, `autoBackup.ts` | Snapshot build/restore (v2 format incl. `goals`, version-gated restore), auto-backup toggle + 5-min visibility throttle, outcome meta for the retry banner |
 
 ## Data model (Dexie `capital-app`)
 
@@ -152,7 +152,6 @@ Latest `manual` ≤ D, else latest `cbr` ≤ D; lazy CBR fetch when missing.
 - Single user, no auth (Drive sign-in only for backups)
 - Broker free cash depends on ledger deposits; broker accounts ignore balance snapshots
 - Account-currency dropdown has no coin options (no BTC-denominated account yet)
-- Goals are absent from Drive snapshots
 - No live broker API integrations — Finam CSV + manual entry only
 
 ## Legacy stack

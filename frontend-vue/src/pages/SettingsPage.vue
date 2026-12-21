@@ -5,7 +5,7 @@ import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { Button, Navbar } from "konsta/vue";
 import type { AccountRecord } from "@core/db/records";
-import { getMeta } from "@core/db/schema";
+import { db, getMeta } from "@core/db/schema";
 import {
   PROXY_META_KEY,
   effectiveProxyUrl,
@@ -29,6 +29,7 @@ import type { SnapshotMeta } from "@core/drive/api";
 import { migrateFromBackend } from "@core/migration/seed";
 import { useDataStore } from "@/stores/data";
 import { usePricesStore } from "@/stores/prices";
+import { useSyncStore } from "@/stores/sync";
 import { useUiStore, type ThemeMode } from "@/stores/ui";
 import type { Locale } from "@/i18n";
 import { newId, nowIso } from "@/utils/time";
@@ -45,6 +46,7 @@ import { groupSnapshotsByDay, diffSnapshotCounts } from "@/utils/snapshotHistory
 const { t } = useI18n();
 const data = useDataStore();
 const prices = usePricesStore();
+const sync = useSyncStore();
 const ui = useUiStore();
 
 const themeOptions = computed<Array<{ value: ThemeMode; label: string }>>(() => [
@@ -241,9 +243,29 @@ const busy = ref(false);
 const syncMsg = ref<string | null>(null);
 const syncError = ref<string | null>(null);
 const autoBackup = ref(false);
-const lastBackupAt = ref<string | null>(null);
 const snapshots = ref<SnapshotMeta[] | null>(null);
 const signedIn = ref(isSignedIn());
+
+/** Backup health dot on the «Last backup» row: green when a copy is ≤ 24 h old
+ * and nothing failed, amber when stale/failed/never, gray when Drive is off.
+ * shortcut: Date.now() is not reactive, so a tab left open past 24 h keeps the
+ * old dot until the next refresh — add a minute timer if that ever matters. */
+const BACKUP_FRESH_MS = 24 * 60 * 60 * 1000;
+const backupHealth = computed<"on" | "warn" | "off">(() => {
+  if (!signedIn.value) return "off";
+  if (sync.backupError || !sync.lastBackupAt) return "warn";
+  const age = Date.now() - Date.parse(sync.lastBackupAt);
+  return Number.isFinite(age) && age <= BACKUP_FRESH_MS ? "on" : "warn";
+});
+const backupHealthLabel = computed(() =>
+  t(
+    backupHealth.value === "off"
+      ? "settings.disconnected"
+      : backupHealth.value === "warn"
+        ? "settings.backupWarn"
+        : "settings.backupHealthy",
+  ),
+);
 /** Drive snapshot history stays collapsed until the user asks for it. */
 const historyOpen = ref(false);
 /** Advanced tools (recovery key, legacy migration) stay collapsed by default. */
@@ -330,7 +352,7 @@ async function toggleHistory(): Promise<void> {
 
 onMounted(async () => {
   autoBackup.value = await isAutoBackupEnabled();
-  lastBackupAt.value = (await getMeta("lastBackupAt")) ?? null;
+  void sync.refresh();
   void loadProxyUrlSetting();
 });
 
@@ -346,11 +368,13 @@ async function backupNow(): Promise<void> {
   try {
     const result = await runBackup();
     syncMsg.value = t("settings.backupDone", { name: result.meta.name });
-    lastBackupAt.value = (await getMeta("lastBackupAt")) ?? null;
   } catch (err) {
     syncError.value = err instanceof Error ? err.message : String(err);
   } finally {
     busy.value = false;
+    // Refresh outcome meta either way: clears the global banner on success,
+    // updates its message on failure.
+    await sync.refresh();
   }
 }
 
@@ -399,6 +423,7 @@ const DIFF_LABEL_KEYS: Record<string, string> = {
   operations: "settings.snapColOperations",
   import_batches: "settings.snapColImportBatches",
   balance_snapshots: "settings.snapColBalanceSnapshots",
+  goals: "settings.snapColGoals",
 };
 
 /** Per-collection counts of the open copy vs the current local DB. */
@@ -411,7 +436,12 @@ const detailRows = computed(() => {
     operations: data.operations.length,
     import_batches: data.importBatches.length,
     balance_snapshots: data.balanceSnapshots.length,
-  }).map((row) => ({ ...row, label: t(DIFF_LABEL_KEYS[row.key]) }));
+    goals: data.goals.length,
+  })
+    // v1 copies carry no goals count — omit the row rather than imply that
+    // restoring one would wipe local goals (it would not; restore is gated).
+    .filter((row) => row.key !== "goals" || meta.counts.goals !== undefined)
+    .map((row) => ({ ...row, label: t(DIFF_LABEL_KEYS[row.key]) }));
 });
 
 function formatDay(day: string): string {
@@ -534,6 +564,10 @@ async function runMigration(): Promise<void> {
 function signOut(): void {
   clearSession();
   signedIn.value = false;
+  // Stale failure meta must not resurface as a banner on the next sign-in.
+  void db.meta.delete("lastBackupErrorAt");
+  void db.meta.delete("lastBackupError");
+  void sync.refresh();
 }
 </script>
 
@@ -729,8 +763,15 @@ function signOut(): void {
               <SettingIcon name="clock" tone="gray" />
               <div class="min-w-0 flex-1">
                 <div class="settings-row-title">{{ t("settings.lastBackup") }}</div>
-                <div class="settings-row-sub">
-                  {{ lastBackupAt ? formatDateTime(lastBackupAt) : t("settings.lastBackupNever") }}
+                <div class="settings-row-sub flex items-center gap-1.5">
+                  <span
+                    class="status-dot"
+                    :class="`status-dot-${backupHealth}`"
+                    role="img"
+                    :title="backupHealthLabel"
+                    :aria-label="backupHealthLabel"
+                  ></span>
+                  {{ sync.lastBackupAt ? formatDateTime(sync.lastBackupAt) : t("settings.lastBackupNever") }}
                 </div>
               </div>
             </div>

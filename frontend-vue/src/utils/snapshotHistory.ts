@@ -50,6 +50,8 @@ export const SNAPSHOT_DIFF_KEYS = [
   "operations",
   "import_batches",
   "balance_snapshots",
+  // v2+ only; v1 metas carry no goals count (callers drop the row for those).
+  "goals",
 ] as const;
 
 /** Per-collection counts of a snapshot vs the current local state (missing keys = 0). */

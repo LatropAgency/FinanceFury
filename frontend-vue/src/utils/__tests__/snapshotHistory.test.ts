@@ -41,9 +41,12 @@ describe("diffSnapshotCounts", () => {
       "operations",
       "import_batches",
       "balance_snapshots",
+      "goals",
     ]);
     expect(rows[0].delta).toBe(0);
     expect(rows[2]).toEqual({ key: "operations", snapshot: 4, current: 3, delta: 1 });
     expect(rows[3].snapshot).toBe(0);
+    // v1 metas have no goals count → missing key counts as 0.
+    expect(rows[5]).toEqual({ key: "goals", snapshot: 0, current: 0, delta: 0 });
   });
 });

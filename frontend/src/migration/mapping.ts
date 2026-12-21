@@ -305,6 +305,8 @@ export function backendExportToSnapshotPayload(
     prices: exportJson.prices.map((r) => mapPrice(r, nowIso)),
     fx_rates: exportJson.fx_rates.map((r) => mapFxRate(r, nowIso)),
     balance_snapshots: exportJson.balance_snapshots.map((r) => mapBalanceSnapshot(r, nowIso)),
+    // The backend has no goals table — legacy migration never carries them.
+    goals: [],
   };
 }
 
@@ -318,6 +320,7 @@ export function summarizeCounts(payload: SnapshotPayload): Record<string, number
     prices: payload.prices.length,
     fx_rates: payload.fx_rates.length,
     balance_snapshots: payload.balance_snapshots.length,
+    goals: payload.goals?.length ?? 0,
   };
 }
 
@@ -337,6 +340,7 @@ export function assertMigrationSane(payload: SnapshotPayload): void {
     ["prices", payload.prices],
     ["fx_rates", payload.fx_rates],
     ["balance_snapshots", payload.balance_snapshots],
+    ["goals", payload.goals ?? []],
   ];
 
   const idSets = new Map<string, Set<string>>();
