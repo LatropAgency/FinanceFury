@@ -24,7 +24,7 @@ function onDate(value: string | null): void {
     <button
       v-if="ui.asOf !== todayIso()"
       type="button"
-      class="ml-auto shrink-0 text-xs text-blue-600 dark:text-blue-400"
+      class="ml-auto inline-flex min-h-11 shrink-0 items-center px-2 text-xs text-blue-600 dark:text-blue-400"
       @click="ui.resetAsOf()"
     >
       {{ t("view.today") }}

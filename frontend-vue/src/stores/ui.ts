@@ -33,10 +33,16 @@ export const useUiStore = defineStore("ui", () => {
   function applyTheme(): void {
     dark.value = themeMode.value === "dark" || (themeMode.value === "system" && media.matches);
     document.documentElement.classList.toggle("dark", dark.value);
+    // PWA chrome tint follows the actual canvas: Konsta paints html black in
+    // dark mode, and light mode's transparent body shows the white default.
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute("content", dark.value ? "#000000" : "#ffffff");
   }
 
   function initTheme(): void {
     applyTheme();
+    document.documentElement.lang = locale.value;
     media.addEventListener("change", () => {
       if (themeMode.value === "system") applyTheme();
     });
@@ -58,6 +64,7 @@ export const useUiStore = defineStore("ui", () => {
     // Sync the vue-i18n composer so the switch applies instantly,
     // without waiting for a reload to re-read the stored locale.
     i18n.global.locale.value = value;
+    document.documentElement.lang = value;
   }
 
   // --- global view filters (replaces React uiSlice view state) --------------

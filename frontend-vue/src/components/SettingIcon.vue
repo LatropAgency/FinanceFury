@@ -18,7 +18,6 @@ const props = withDefaults(
       | "theme"
       | "globe"
       | "banknote"
-      | "chart"
       | "info"
       | "check";
     tone?: "blue" | "indigo" | "purple" | "green" | "teal" | "amber" | "orange" | "red" | "gray" | "brand";
@@ -150,13 +149,6 @@ const TONE_CLASS: Record<NonNullable<typeof props.tone>, string> = {
       <rect x="3" y="6.5" width="18" height="11" rx="2" />
       <circle cx="12" cy="12" r="2.5" />
       <path d="M6.5 12h.01M17.5 12h.01" />
-    </svg>
-    <svg
-      v-else-if="name === 'chart'"
-      viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
-    >
-      <path d="M3.5 17l5-6 4 3 6-8" />
-      <path d="M14.5 6h4v4" />
     </svg>
     <svg
       v-else-if="name === 'info'"

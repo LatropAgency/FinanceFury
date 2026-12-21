@@ -252,7 +252,7 @@ function onCustomTo(value: string | null): void {
   capital.setCustomRange(capital.customFrom, value);
 }
 
-const smartLabels = { today: t("view.today"), yesterday: t("picker.yesterday") };
+const smartLabels = computed(() => ({ today: t("view.today"), yesterday: t("picker.yesterday") }));
 </script>
 
 <template>
@@ -332,7 +332,7 @@ const smartLabels = { today: t("view.today"), yesterday: t("picker.yesterday") }
         <DatePicker
           compact
           :model-value="capital.customFrom"
-          placeholder="dd.mm.yyyy"
+          :placeholder="t('picker.datePlaceholder')"
           @update:model-value="onCustomFrom"
         />
         <span class="text-xs text-gray-400">–</span>
@@ -340,7 +340,7 @@ const smartLabels = { today: t("view.today"), yesterday: t("picker.yesterday") }
           compact
           :model-value="capital.customTo"
           :min="capital.customFrom"
-          placeholder="dd.mm.yyyy"
+          :placeholder="t('picker.datePlaceholder')"
           @update:model-value="onCustomTo"
         />
       </div>

@@ -889,7 +889,7 @@ function weightText(pos: PositionOut): string | null {
         <DatePicker
           compact
           :model-value="portfolio.customFrom"
-          placeholder="dd.mm.yyyy"
+          :placeholder="t('picker.datePlaceholder')"
           @update:model-value="onCustomFrom"
         />
         <span class="text-xs text-gray-400">–</span>
@@ -897,7 +897,7 @@ function weightText(pos: PositionOut): string | null {
           compact
           :model-value="portfolio.customTo"
           :min="portfolio.customFrom"
-          placeholder="dd.mm.yyyy"
+          :placeholder="t('picker.datePlaceholder')"
           @update:model-value="onCustomTo"
         />
       </div>

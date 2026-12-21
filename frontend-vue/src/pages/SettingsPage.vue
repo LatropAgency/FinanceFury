@@ -541,7 +541,7 @@ function signOut(): void {
   <div class="settings-root">
     <Navbar :title="t('tabs.settings')" />
 
-    <main class="settings-page stagger-in px-4 pb-10 pt-3">
+    <main class="stagger-in px-4 pb-10 pt-3">
       <!-- ============ DATA ============ -->
       <section class="settings-section">
         <h2 class="settings-section-title">{{ t("settings.sectionData") }}</h2>

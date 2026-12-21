@@ -106,6 +106,7 @@ export default {
     clear: "Clear",
     from: "From",
     to: "To",
+    datePlaceholder: "dd.mm.yyyy",
   },
   types: {
     buy: "Buy",

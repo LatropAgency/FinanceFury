@@ -15,6 +15,3 @@ export const inputClass = `w-full min-w-0 ${skin} px-3 py-2`;
 
 /** Selects: same skin, width left to the caller. */
 export const selectClass = `min-w-0 ${skin} px-3 py-2`;
-
-/** Compact variant for dense bars (AsOfBar, custom date range row). */
-export const compactClass = `min-w-0 ${skin} px-2 py-1`;

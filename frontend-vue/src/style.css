@@ -10,6 +10,13 @@
 /* Manual dark-mode toggle support (Tailwind v4 default is media-only). */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Keyboard focus ring (a11y): every focusable control gets a visible outline;
+   pointer users never trigger :focus-visible, so it stays invisible on taps. */
+:focus-visible {
+  outline: 2px solid #0a84ff;
+  outline-offset: 2px;
+}
+
 /* Desktop web: centered app column (plan IA). Mobile: full width. */
 #app {
   min-height: 100dvh;
@@ -503,6 +510,7 @@ button[color="red"]:not([filled]):active {
   flex: 1 0 auto;
   white-space: nowrap;
   padding: 0.375rem 0.625rem;
+  min-height: 2.75rem; /* 44 px tap target (iOS HIG) */
   border: 0;
   background: transparent;
   font: inherit;

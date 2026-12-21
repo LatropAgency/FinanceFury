@@ -42,9 +42,11 @@ const popStyle = ref<Record<string, string>>({});
 const viewYear = ref(0);
 const viewMonth = ref(0);
 
-/** Popup footprint, used to clamp it inside the viewport. */
+/** Popup footprint, used to clamp it inside the viewport. Worst case: 6 week
+ *  rows × 44px (h-11 cells) + header + weekdays + Clear button ≈ 408 — keep in
+ *  sync with the cell classes below; max-h/overflow on the card is the backstop. */
 const POP_W = 296;
-const POP_H = 348;
+const POP_H = 408;
 
 const triggerLabel = computed(() => {
   if (!props.modelValue) return props.placeholder || "—";
@@ -215,7 +217,7 @@ onBeforeUnmount(close);
     <Transition name="dp-pop">
       <div
         v-if="open"
-        class="card fixed z-[60] rounded-2xl p-3"
+        class="card fixed z-[60] max-h-[calc(100dvh-1rem)] overflow-y-auto rounded-2xl p-3"
         :style="popStyle"
         role="dialog"
         aria-modal="true"
@@ -223,7 +225,7 @@ onBeforeUnmount(close);
         <div class="flex items-center justify-between pb-1.5">
           <button
             type="button"
-            class="flex h-8 w-8 items-center justify-center rounded-full text-gray-500 transition-colors hover:bg-gray-100 active:bg-gray-200 dark:text-gray-400 dark:hover:bg-gray-800"
+            class="flex h-11 w-11 items-center justify-center rounded-full text-gray-500 transition-colors hover:bg-gray-100 active:bg-gray-200 dark:text-gray-400 dark:hover:bg-gray-800"
             @click="shiftMonth(-1)"
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="h-4 w-4" aria-hidden="true">
@@ -235,7 +237,7 @@ onBeforeUnmount(close);
           </span>
           <button
             type="button"
-            class="flex h-8 w-8 items-center justify-center rounded-full text-gray-500 transition-colors hover:bg-gray-100 active:bg-gray-200 dark:text-gray-400 dark:hover:bg-gray-800"
+            class="flex h-11 w-11 items-center justify-center rounded-full text-gray-500 transition-colors hover:bg-gray-100 active:bg-gray-200 dark:text-gray-400 dark:hover:bg-gray-800"
             @click="shiftMonth(1)"
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="h-4 w-4" aria-hidden="true">
@@ -259,7 +261,7 @@ onBeforeUnmount(close);
             v-for="cell in week"
             :key="cell.iso"
             type="button"
-            class="flex h-9 items-center justify-center rounded-full text-sm tabular-nums transition-colors"
+            class="flex h-11 items-center justify-center rounded-full text-sm tabular-nums transition-colors"
             :class="cellClass(cell)"
             :disabled="cell.disabled"
             @click="pick(cell)"

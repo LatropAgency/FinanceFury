@@ -19,6 +19,8 @@ Binding constraints (see also `AGENTS.md` §1); any change must either satisfy t
 
 Bottom tabbar: **Портфель · Календарь · Цели · Операции · Настройки**; **Капитал** is the home screen (`/`). On desktop (≥768px) a left sidebar replaces the tabbar: the burger button beside the brand collapses it to a 4.5rem icon rail with a 200ms width animation (labels fade out, hover tooltips from the tab names, state persisted in `ui.sidebarCollapsed`, default expanded). Mobile is unchanged (sidebar hidden, bottom tabbar only).
 
+Cross-cutting mobile/a11y behaviour: every tap target is ≥44px (segmented controls, DatePicker month arrows and day cells, the AsOfBar «Сегодня» button, Asset back button); pinch-zoom is enabled (`viewport` meta ships without `user-scalable=no`); keyboard navigation shows a 2px `#0a84ff` ring on the focused control (`:focus-visible`, invisible for pointer taps); the Asset back button falls back to `/portfolio` when there is no in-app history to go back to (deep links); custom-range date inputs carry a locale-aware placeholder (`picker.datePlaceholder`: «дд.мм.гггг» / «dd.mm.yyyy»).
+
 ### Capital (`/`)
 
 - Net-worth hero with a 650 ms count-up animation (honors `prefers-reduced-motion`)

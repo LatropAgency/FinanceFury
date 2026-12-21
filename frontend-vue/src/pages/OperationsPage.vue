@@ -26,7 +26,7 @@ const portfolio = usePortfolioStore();
 const data = useDataStore();
 const ui = useUiStore();
 
-const smartLabels = { today: t("view.today"), yesterday: t("picker.yesterday") };
+const smartLabels = computed(() => ({ today: t("view.today"), yesterday: t("picker.yesterday") }));
 
 type Segment = "ledger" | "income" | "realized";
 const segment = ref<Segment>("ledger");

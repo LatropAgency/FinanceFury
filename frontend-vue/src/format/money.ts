@@ -7,9 +7,6 @@
  */
 import { Decimal } from "decimal.js";
 import { getActivePinia } from "pinia";
-import type { FxRateRecord } from "@core/db/records";
-import { convertAmount } from "@core/domain/fx";
-import { pyDecimal, pyStr } from "@core/domain/decimal";
 import { useUiStore } from "@/stores/ui";
 
 /** Privacy mask shown instead of every amount while «Скрыть суммы» is on. */
@@ -71,50 +68,4 @@ export function currencySymbol(currency: string, localeTag: string): string {
     currencyDisplay: "symbol",
   }).formatToParts(0);
   return parts.find((p) => p.type === "currency")?.value ?? currency;
-}
-
-/** Null → em-dash (missing price / missing rate), never "0". */
-export function formatMoneyOrNull(
-  value: string | number | null | undefined,
-  currency: string,
-  localeTag: string,
-  maxFractionDigits = 2,
-): string {
-  if (value === null || value === undefined) return "—";
-  return formatMoney(value, currency, localeTag, maxFractionDigits);
-}
-
-/** Exact conversion of a stored decimal string via the domain FX engine. */
-export function convertMoney(
-  value: string,
-  fromCurrency: string,
-  toCurrency: string,
-  rates: readonly FxRateRecord[],
-  asOf: string,
-): string {
-  return pyStr(convertAmount(rates, pyDecimal(value), fromCurrency, toCurrency, asOf));
-}
-
-/** Convert a stored amount to the display currency and format it. */
-export function formatMoneyConverted(
-  value: string | number | null | undefined,
-  fromCurrency: string,
-  toCurrency: string,
-  rates: readonly FxRateRecord[],
-  asOf: string,
-  localeTag: string,
-  maxFractionDigits = 2,
-): string {
-  if (value === null || value === undefined) return "—";
-  const converted = convertMoney(String(value), fromCurrency, toCurrency, rates, asOf);
-  return formatMoney(converted, toCurrency, localeTag, maxFractionDigits);
-}
-
-/** Sum decimal strings exactly (empty list → "0"). */
-export function sumMoney(values: readonly (string | null | undefined)[]): string {
-  let acc = new Decimal(0);
-  for (const v of values) {
-    if (v !== null && v !== undefined && v !== "") acc = acc.plus(new Decimal(v));
-  }
-  return acc.toString();
 }

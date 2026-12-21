@@ -22,6 +22,7 @@ import { formatAmount, formatMoney, moneyDecimal } from "@/format/money";
 import { errMessage } from "@/quotes/moex";
 import { formatDate } from "@/utils/dates";
 import { isValidDecimal } from "@/utils/decimal";
+import { inputClass } from "@/utils/inputStyles";
 
 const { t } = useI18n();
 const route = useRoute();
@@ -32,6 +33,12 @@ const ops = useOperationsStore();
 const prices = usePricesStore();
 const calendar = useCalendarStore();
 const ui = useUiStore();
+
+/** Deep-link safety: a freshly opened tab on this route has nothing to go back to. */
+function goBack(): void {
+  if (window.history.length > 1) router.back();
+  else router.push("/portfolio");
+}
 
 /** Route param, decoded + uppercased (ISIN or ticker). */
 const param = computed(() => decodeURIComponent(String(route.params.isin ?? "")).trim().toUpperCase());
@@ -211,9 +218,9 @@ async function saveCountry(): Promise<void> {
       <template #left>
         <button
           type="button"
-          class="flex h-8 w-8 items-center justify-center rounded-full text-[#0a84ff] transition-colors active:bg-gray-100 dark:active:bg-white/10"
+          class="flex h-11 w-11 items-center justify-center rounded-full text-[#0a84ff] transition-colors active:bg-gray-100 dark:active:bg-white/10"
           :aria-label="t('common.back')"
-          @click="router.back()"
+          @click="goBack()"
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="h-5 w-5" aria-hidden="true">
             <path d="M15 6l-6 6 6 6" />
@@ -275,7 +282,7 @@ async function saveCountry(): Promise<void> {
             v-model="countryDraft"
             type="text"
             :placeholder="t('asset.countryPlaceholder')"
-            class="min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-[#0a84ff] dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+            :class="`flex-1 ${inputClass}`"
           />
           <Button small filled rounded :disabled="countrySaving" @click="saveCountry">
             {{ t("common.save") }}
@@ -307,7 +314,7 @@ async function saveCountry(): Promise<void> {
               type="text"
               inputmode="decimal"
               :placeholder="position?.price ?? t('ops.price')"
-              class="min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-[#0a84ff] dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+              :class="`flex-1 ${inputClass}`"
             />
             <Button
               small

@@ -108,6 +108,7 @@ export default {
     clear: "Очистить",
     from: "От",
     to: "До",
+    datePlaceholder: "дд.мм.гггг",
   },
   types: {
     buy: "Покупка",

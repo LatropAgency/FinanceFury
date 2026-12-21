@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
-import { AMOUNT_MASK, formatAmount, formatCompactNumber, formatMoney, formatMoneyOrNull } from "../money";
+import { AMOUNT_MASK, formatAmount, formatCompactNumber, formatMoney } from "../money";
 import { useUiStore } from "@/stores/ui";
 
 // localStorage/window stubs live in test-setup.ts (import-time needs).
@@ -20,9 +20,6 @@ describe("formatMoney", () => {
     const ui = useUiStore();
     ui.hideAmounts = true;
     expect(formatMoney("1234.5", "RUB", "ru-RU")).toBe(AMOUNT_MASK);
-    expect(formatMoneyOrNull("1234.5", "RUB", "ru-RU")).toBe(AMOUNT_MASK);
-    // null stays an em-dash (there is no amount to hide)
-    expect(formatMoneyOrNull(null, "RUB", "ru-RU")).toBe("—");
   });
 
   it("percent-style formatAmount stays visible (yields are not amounts)", () => {
