@@ -82,6 +82,7 @@ Section tabs (local state, no routing changes): **Обзор · Дивиденд
 - Segments: ledger / income / realized; page size 60 with infinite scroll (IntersectionObserver)
 - Search (ticker / name / account / comment) + chip filters: account, operation type («Все типы» + 10 types), and year («Все годы» + years present in the account scope); income grouped by month, fees under a separate «_fees» key
 - Ledger rows created by hand (`source === "manual"`, i.e. not from a Finam CSV) carry a small hand icon with tooltip/aria-label «Добавлено вручную»; imported rows show nothing
+- **Stats line** under the searchbar (ledger only): «Операций: N» + net cashflow — deposits and dividends are inflows, every other type is an outflow — computed over exactly the currently filtered rows (account/type/year/search/import-batch filters all apply). Each row is converted to the display currency via core `convertAmount` (rate as of the op date, latest-known fallback; a currency with no rates at all counts as 0). Net is green ≥0 / red <0 with a `+` sign; masked («•••••») while «Скрыть суммы» is on.
 - **Multiselect batch delete**: «Выбрать» → row checkboxes → «Выбрать все» (all filtered rows) → «Удалить» with count confirm; selection clears on filter/segment change
 - **Finam CSV import** (sheet lists broker accounts):
   - Click an account → file picker, **or drag & drop the CSV onto the account row** (row highlights on dragover; non-CSV files are rejected with an inline error)

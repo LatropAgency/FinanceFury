@@ -315,6 +315,8 @@ export default {
     editOperation: "Edit operation",
     noOperations: "No operations",
     manualSource: "Added manually",
+    statsCount: "{count} operations",
+    statsNet: "Net cashflow",
     noIncome: "No income in this period",
     noRealized: "No realized trades",
     importFinam: "Import Finam CSV",

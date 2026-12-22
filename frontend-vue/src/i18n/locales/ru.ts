@@ -317,6 +317,8 @@ export default {
     editOperation: "Редактирование операции",
     noOperations: "Операций нет",
     manualSource: "Добавлено вручную",
+    statsCount: "Операций: {count}",
+    statsNet: "Чистый поток",
     noIncome: "Доходов за период нет",
     noRealized: "Реализованных операций нет",
     importFinam: "Импорт из Finam",

@@ -14,6 +14,7 @@ import { useUiStore } from "@/stores/ui";
 import { formatAmount, formatMoney } from "@/format/money";
 import { formatSmartDate, isoToDate as toLocalDate } from "@/utils/dates";
 import { batchLinkedCounts, scopeBatches } from "@/utils/import-batches";
+import { summarizeOperations } from "@/utils/operation-stats";
 import { newId, nowIso } from "@/utils/time";
 import AsOfBar from "@/components/AsOfBar.vue";
 import EmptyState from "@/components/EmptyState.vue";
@@ -140,6 +141,11 @@ const filteredRows = computed(() => {
     (r.op.comment ?? "").toLowerCase().includes(q),
   );
 });
+
+/** Ledger summary for exactly the filtered rows (legacy summary bar parity). */
+const stats = computed(() =>
+  summarizeOperations(filteredRows.value.map((r) => r.op), data.fxRates, ui.displayCurrency),
+);
 
 const PAGE_SIZE = 60;
 const visibleCount = ref(PAGE_SIZE);
@@ -481,6 +487,22 @@ function incomeLabel(key: string): string {
           @input="search = ($event.target as HTMLInputElement).value"
           @clear="search = ''"
         />
+
+        <!-- Live summary: count + net cashflow of the filtered rows. -->
+        <p
+          v-if="filteredRows.length > 0"
+          class="flex flex-wrap items-center gap-x-1.5 px-1 text-xs text-gray-500 dark:text-gray-400"
+        >
+          <span>{{ t("ops.statsCount", { count: filteredRows.length }) }}</span>
+          <span aria-hidden="true">·</span>
+          <span>
+            {{ t("ops.statsNet") }}:
+            <span
+              class="font-semibold"
+              :class="stats.negative ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'"
+            >{{ stats.negative || ui.hideAmounts ? "" : "+" }}{{ formatMoney(stats.net, ui.displayCurrency, ui.localeTag) }}</span>
+          </span>
+        </p>
 
         <!-- Active import filter: the ledger shows only this batch's rows. -->
         <div

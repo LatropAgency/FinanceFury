@@ -88,6 +88,8 @@ Stores: `accounts`, `instruments` (unique ticker), `operations`, `import_batches
 
 **Import batches:** `import_batches` records each CSV import (filename, rows_total/inserted/skipped/failed, errors, `reverted_at`); operations carry `import_batch_id`. Revert (`revertImportBatch`, `@core/db/balances`) deletes only the batch's operations and stamps `reverted_at` — `balance_snapshots` has no batch link, so reverting a balances import never removes snapshots (backend-parity quirk). Vue store actions `revertImport` / `importBalances` (`stores/data.ts`) wrap the core `revertImportBatch` / `importBalancesCsv` and reload the affected tables; `utils/import-batches.ts` derives per-batch linked-row counts and scopes batches to an account chip for the Operations history sheet.
 
+**Ledger stats:** `frontend-vue/src/utils/operation-stats.ts` (display-only, tested) aggregates the filtered ledger rows — count plus net cashflow (deposits/dividends in, every other type out) — converting each row through core `convertAmount` to `ui.displayCurrency`; the ledger segment renders it under the searchbar.
+
 ## Frontend layout (`frontend-vue/src`)
 
 | Piece | Contents |
