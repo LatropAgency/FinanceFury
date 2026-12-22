@@ -12,6 +12,7 @@ import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import { db } from "@core/db/schema";
 import { importBalancesCsv, revertImportBatch } from "@core/db/balances";
+import { orphanDividendRelinks } from "@core/domain/finam";
 import type { ReadData } from "@core/domain/readData";
 import type {
   AccountKind,
@@ -119,6 +120,24 @@ export const useDataStore = defineStore("data", () => {
       fxRates.value = f;
       balanceSnapshots.value = s;
       goals.value = g;
+      // One-time backfill: finam dividend ops imported before the issuer
+      // matcher handled comma-form comments carry no instrument_id; relink
+      // them to existing instruments so dividends/charts include them.
+      const relinks = orphanDividendRelinks(o, i);
+      if (relinks.length > 0) {
+        const now = nowIso();
+        await db.transaction("rw", db.operations, async () => {
+          for (const r of relinks) {
+            const op = await db.operations.get(r.opId);
+            if (op && !op.instrument_id) {
+              op.instrument_id = r.instrumentId;
+              op.local_updated_at = now;
+              await db.operations.put(op);
+            }
+          }
+        });
+        operations.value = await db.operations.toArray();
+      }
       loaded.value = true;
     } finally {
       loading.value = false;

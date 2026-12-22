@@ -8,9 +8,12 @@
  * `"|".join(parts) + "|#N"` computed via WebCrypto (async).
  *
  * Money stays as scale-preserving strings end-to-end (pyStr == Python
- * str(Decimal)), so dedup hashes are byte-identical to the backend.
+ * str(Decimal)), so dedup hashes are byte-identical to the backend — except
+ * for comma-form dividend comments, where the frontend issuer fix below
+ * intentionally diverges (the backend still has the matching bug); legacy
+ * re-imports stay deduped via the empty-ticker hash variant in parseFinamCsv.
  */
-import type { OperationType } from "../db/records";
+import type { InstrumentRecord, OperationRecord, OperationType } from "../db/records";
 import { type PyDecimal, parseDec, pyAbs, pyStr, pyTruthy } from "./decimal";
 
 export const EXPECTED_HEADERS: readonly string[] = [
@@ -48,6 +51,7 @@ export const ISSUER_TICKER_MAP: readonly (readonly [string, string])[] = [
   ["Роснефть", "ROSN"],
   ["АЛРОСА", "ALRS"],
   ["Белуга", "BELU"],
+  ["НоваБев", "BELU"],
   ["Полюс", "PLZL"],
 ];
 
@@ -184,13 +188,15 @@ export interface DividendCommentParts {
   tax: PyDecimal | null;
 }
 
-/** Python `parse_dividend_comment` — issuer map (longest-first) + amount regexes. */
+/** Python `parse_dividend_comment` — issuer map (longest-first) + amount regexes. Frontend-only divergences: comma-stripped issuer matching and НоваБев→BELU (amount regexes run on the raw comment, unchanged). */
 export function parseDividendComment(comment: string | null | undefined): DividendCommentParts {
   if (!comment) {
     return { ticker: null, gross: null, tax: null };
   }
   let ticker: string | null = null;
-  const lower = comment.toLowerCase();
+  // Finam writes «Сбербанк, АО, 003, RU…» — commas split issuer from org form,
+  // so match against comma-stripped text («Сбербанк АО»).
+  const lower = comment.toLowerCase().replace(/,\s*/g, " ");
   for (const [issuer, mapped] of ISSUER_TICKER_MAP) {
     if (lower.includes(issuer.toLowerCase())) {
       ticker = mapped;
@@ -211,6 +217,31 @@ export function parseDividendComment(comment: string | null | undefined): Divide
     tax = parseDec(taxMatch[1]);
   }
   return { ticker, gross, tax };
+}
+
+/**
+ * One-time backfill candidates: Finam dividend operations imported while the
+ * issuer matcher missed the comment (comma-form «Сбербанк, АО», НоваБев) carry
+ * no instrument_id. Returns relink suggestions for ops whose comment now
+ * parses to an EXISTING instrument's ticker — nothing is created here, so ops
+ * for tickers the user never recorded stay unlinked. Pure; the caller writes.
+ */
+export function orphanDividendRelinks(
+  ops: readonly OperationRecord[],
+  instruments: readonly InstrumentRecord[],
+): Array<{ opId: string; instrumentId: string }> {
+  const byTicker = new Map(instruments.map((i) => [i.ticker.toUpperCase(), i.id]));
+  const out: Array<{ opId: string; instrumentId: string }> = [];
+  for (const op of ops) {
+    if (op.type !== "dividend" || op.instrument_id || op.source !== "finam_csv") {
+      continue;
+    }
+    const { ticker } = parseDividendComment(op.comment);
+    if (ticker === null) continue;
+    const instrumentId = byTicker.get(ticker);
+    if (instrumentId) out.push({ opId: op.id, instrumentId });
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -390,6 +421,8 @@ export async function parseFinamCsv(
 
   const existing = new Set(opts.existingHashes ?? []);
   const occurrence = new Map<string, number>();
+  /** Occurrence counter for the empty-ticker legacy hash variant (see below). */
+  const legacyOccurrence = new Map<string, number>();
   const rows: FinamParsedOperation[] = [];
   const errors: FinamRowError[] = [];
   let seq = 0;
@@ -423,10 +456,12 @@ export async function parseFinamCsv(
       let dividendGross: PyDecimal | null = null;
       let tax: PyDecimal | null = null;
       let ticker = rawTicker;
+      let commentTicker: string | null = null; // set when the comment (not the column) supplied the ticker
       if (opType === "dividend") {
         const parsed = parseDividendComment(comment);
         if (ticker === null) {
           ticker = parsed.ticker;
+          commentTicker = parsed.ticker;
         }
         dividendGross = parsed.gross;
         tax = parsed.tax;
@@ -451,6 +486,23 @@ export async function parseFinamCsv(
       if (existing.has(sourceHash)) {
         rowsSkipped += 1;
         continue;
+      }
+
+      // Legacy-import dedup: rows imported before the issuer-matching fix
+      // hashed comment-derived dividends with an EMPTY ticker part (comma-form
+      // comments did not parse back then). Check that variant too, so
+      // re-importing the same legacy export skips instead of duplicating.
+      if (commentTicker !== null) {
+        const legacyParts = [...hashParts];
+        legacyParts[4] = "";
+        const legacyKey = legacyParts.join("|");
+        const occLegacy = (legacyOccurrence.get(legacyKey) ?? 0) + 1;
+        legacyOccurrence.set(legacyKey, occLegacy);
+        const legacyHash = await rowSourceHash(legacyParts, occLegacy);
+        if (existing.has(legacyHash)) {
+          rowsSkipped += 1;
+          continue;
+        }
       }
 
       rows.push({
