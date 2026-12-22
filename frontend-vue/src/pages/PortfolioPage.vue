@@ -13,6 +13,16 @@ import VChart from "vue-echarts";
 import "@/charts/echarts";
 import type { PositionOut } from "@core/domain/portfolio";
 import type { OperationType } from "@core/db/records";
+import {
+  parseDec,
+  pyAdd,
+  pyCmp,
+  pyDiv,
+  pyMul,
+  pyDecimal,
+  pyStr,
+  type PyDecimal,
+} from "@core/domain/decimal";
 import { HISTORY_RANGE_OPTIONS, type HistoryRangePreset } from "@core/utils/dateRange";
 import {
   buildMonthlyReportRows,
@@ -32,6 +42,7 @@ import { usePricesStore } from "@/stores/prices";
 import { useUiStore } from "@/stores/ui";
 import { formatAmount, formatCompactNumber, formatMoney, moneyDecimal } from "@/format/money";
 import { isoToDate as toLocalDate } from "@/utils/dates";
+import { selectClass } from "@/utils/inputStyles";
 import AsOfBar from "@/components/AsOfBar.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import SegmentedControl from "@/components/SegmentedControl.vue";
@@ -289,15 +300,68 @@ function openMover(ticker: string): void {
 // --- dividends (Snowball parity, phase 2) ----------------------------------------
 const cal = useCalendarStore();
 
-/** Received dividends grouped by month (display currency, tax-mode aware). */
+/** Year filter for the received-dividend sections below: null = all time. */
+const divYear = ref<number | null>(null);
+
+/** Received dividends inside the selected year (display currency, tax-mode aware). */
+const divScopedEvents = computed(() =>
+  divYear.value === null
+    ? cal.dividendEvents
+    : cal.dividendEvents.filter((ev) => ev.date.startsWith(String(divYear.value))),
+);
+
+/** Years that have received dividends, newest first — dropdown options. */
+const divYears = computed<number[]>(() => {
+  const years = new Set<string>();
+  for (const ev of cal.dividendEvents) years.add(ev.date.slice(0, 4));
+  return [...years].map(Number).sort((a, b) => b - a);
+});
+
+/** Scoped dividend sum as a decimal string (money-as-string invariant). */
+const divScopedTotal = computed<PyDecimal>(() => {
+  let sum = pyDecimal("0");
+  for (const ev of divScopedEvents.value) sum = pyAdd(sum, parseDec(ev.amount) ?? pyDecimal("0"));
+  return sum;
+});
+
+/** Scoped received dividends grouped by month (display currency, tax-mode aware). */
 const dividendByMonth = computed<Array<[string, number]>>(() => {
   const byMonth = new Map<string, number>();
-  for (const ev of cal.dividendEvents) {
+  for (const ev of divScopedEvents.value) {
     const key = ev.date.slice(0, 7);
     byMonth.set(key, (byMonth.get(key) ?? 0) + Number(ev.amount));
   }
   // Last 12 months with data — older months fall off the chart.
   return [...byMonth.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).slice(-12);
+});
+
+/** Average payout per paying month (decimal string). */
+const divScopedAvg = computed<string>(() => {
+  const months = dividendByMonth.value.length;
+  return months === 0
+    ? pyStr(pyDecimal("0"))
+    : pyStr(pyDiv(divScopedTotal.value, pyDecimal(String(months))));
+});
+
+/** Scoped dividends aggregated by ticker, top 8 by total + share of the period. */
+const divTopPayers = computed<Array<{ ticker: string; name: string; amount: string; share: string | null }>>(() => {
+  const byTicker = new Map<string, { name: string; total: PyDecimal }>();
+  for (const ev of divScopedEvents.value) {
+    const cur = byTicker.get(ev.ticker) ?? { name: ev.name, total: pyDecimal("0") };
+    cur.total = pyAdd(cur.total, parseDec(ev.amount) ?? pyDecimal("0"));
+    byTicker.set(ev.ticker, cur);
+  }
+  const sorted = [...byTicker.entries()].sort((a, b) => pyCmp(b[1].total, a[1].total));
+  const grand = divScopedTotal.value;
+  const positive = pyCmp(grand, pyDecimal("0")) > 0;
+  return sorted.slice(0, 8).map(([ticker, row]) => ({
+    ticker,
+    name: row.name,
+    amount: pyStr(row.total),
+    share: positive
+      ? formatAmount(pyStr(pyDiv(pyMul(row.total, pyDecimal("100")), grand)), ui.localeTag)
+      : null,
+  }));
 });
 
 function monthAxisLabel(month: string): string {
@@ -1123,10 +1187,60 @@ function weightText(pos: PositionOut): string | null {
       <div v-if="cal.dividendEvents.length > 0" class="chart-row">
       <!-- Dividends received per month (display currency, tax-mode aware) -->
       <section v-if="dividendByMonth.length > 0" class="card p-3">
-        <div class="label px-1 pb-1.5">{{ t("portfolio.dividendsByMonth") }}</div>
+        <div class="flex items-center justify-between gap-2 px-1 pb-1.5">
+          <div class="min-w-0">
+            <div class="label">{{ t("portfolio.dividendsByMonth") }}</div>
+            <div class="mt-0.5 text-xs tabular-nums text-gray-500 dark:text-gray-400">
+              {{
+                t("portfolio.divPeriodTotal", {
+                  sum: formatMoney(pyStr(divScopedTotal), ui.displayCurrency, ui.localeTag),
+                })
+              }}
+              ·
+              {{
+                t("portfolio.divPeriodAvg", {
+                  avg: formatMoney(divScopedAvg, ui.displayCurrency, ui.localeTag),
+                })
+              }}
+            </div>
+          </div>
+          <select
+            v-if="divYears.length > 1"
+            v-model="divYear"
+            class="shrink-0"
+            :class="selectClass"
+            :aria-label="t('portfolio.divYear')"
+          >
+            <option :value="null">{{ t("portfolio.divAllTime") }}</option>
+            <option v-for="y in divYears" :key="y" :value="y">{{ y }}</option>
+          </select>
+        </div>
         <div class="h-40 w-full">
           <VChart :option="dividendChartOption" autoresize />
         </div>
+      </section>
+
+      <!-- Received dividends by ticker (selected period, Snowball list parity) -->
+      <section v-if="divTopPayers.length > 0" class="card p-3">
+        <div class="label px-1 pb-1">{{ t("portfolio.divByTicker") }}</div>
+        <ul class="mt-1 space-y-1.5 px-1 pb-0.5">
+          <li
+            v-for="row in divTopPayers"
+            :key="row.ticker"
+            class="flex items-center justify-between gap-2"
+          >
+            <span class="min-w-0 truncate text-xs font-medium text-gray-900 dark:text-gray-100">
+              {{ row.ticker }}
+              <span class="font-normal text-gray-400 dark:text-gray-500">· {{ row.name }}</span>
+            </span>
+            <span class="shrink-0 text-xs tabular-nums text-gray-700 dark:text-gray-200">
+              {{ formatMoney(row.amount, ui.displayCurrency, ui.localeTag) }}
+              <span v-if="row.share !== null" class="text-gray-400 dark:text-gray-500">
+                ({{ row.share }}%)
+              </span>
+            </span>
+          </li>
+        </ul>
       </section>
 
       <!-- Dividend forecast for held positions -->

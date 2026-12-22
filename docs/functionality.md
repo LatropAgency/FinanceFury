@@ -44,7 +44,8 @@ Section tabs (local state, no routing changes): **Обзор · Дивиденд
 - Quick-add: buy / sell / dividend / deposit / withdrawal; amber «нет цены» banner for instruments without a usable quote
 
 **Дивиденды**
-- Dividends received per month (last 12 months with data; display currency, tax-mode aware)
+- Dividends received per month (last 12 months with data; display currency, tax-mode aware). Year dropdown («Все время» + years with dividends, hidden when only one year exists) scopes the monthly chart, the totals line («Получено: … · в среднем … в месяц») and the by-ticker list below
+- Dividends by ticker: top-8 payers for the scoped period with amount and share of the period total (Snowball list parity)
 - Dividend forecast: top-8 upcoming + by-month chart; passive-income donut (forecast share per asset, top-8 + «другое») and forecast-yield bars (forecast ÷ market value × 100); 5-dot reliability rating = `round(5 × (0.6·coverage + 0.4·trend))`, too little history → 2 dots
 
 **Отчёт**
