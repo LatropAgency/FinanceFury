@@ -553,6 +553,28 @@ function incomeLabel(key: string): string {
                   <div class="text-sm text-gray-900 dark:text-gray-100">
                     {{ t(`types.${row.op.type}`, row.op.type) }}
                     <span v-if="row.ticker" class="font-medium"> · {{ row.ticker }}</span>
+                    <span
+                      v-if="row.op.source === 'manual'"
+                      role="img"
+                      class="ml-1 inline-flex align-middle text-gray-400"
+                      :title="t('ops.manualSource')"
+                      :aria-label="t('ops.manualSource')"
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        class="h-3.5 w-3.5"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M16.862 4.487l1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L6.832 19.82a4.5 4.5 0 0 1-1.897 1.13l-2.652.84.84-2.652a4.5 4.5 0 0 1 1.13-1.897L16.862 4.487Zm0 0L19.5 7.125"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        />
+                      </svg>
+                    </span>
                   </div>
                   <div class="line-clamp-2 text-xs text-gray-500 dark:text-gray-400">
                     {{ formatSmartDate(row.op.op_date, ui.localeTag, smartLabels) }} ·

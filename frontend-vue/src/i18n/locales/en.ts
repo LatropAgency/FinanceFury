@@ -314,6 +314,7 @@ export default {
     newOperation: "New operation",
     editOperation: "Edit operation",
     noOperations: "No operations",
+    manualSource: "Added manually",
     noIncome: "No income in this period",
     noRealized: "No realized trades",
     importFinam: "Import Finam CSV",

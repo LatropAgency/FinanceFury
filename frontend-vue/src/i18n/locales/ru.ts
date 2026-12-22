@@ -316,6 +316,7 @@ export default {
     newOperation: "Новая операция",
     editOperation: "Редактирование операции",
     noOperations: "Операций нет",
+    manualSource: "Добавлено вручную",
     noIncome: "Доходов за период нет",
     noRealized: "Реализованных операций нет",
     importFinam: "Импорт из Finam",

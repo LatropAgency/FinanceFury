@@ -81,6 +81,7 @@ Section tabs (local state, no routing changes): **Обзор · Дивиденд
 - Floating «+» button above the tabbar opens the new-operation sheet (moved from the Capital screen); hidden while multiselect is active — its action bar occupies the same strip
 - Segments: ledger / income / realized; page size 60 with infinite scroll (IntersectionObserver)
 - Search (ticker / name / account / comment) + chip filters: account, operation type («Все типы» + 10 types), and year («Все годы» + years present in the account scope); income grouped by month, fees under a separate «_fees» key
+- Ledger rows created by hand (`source === "manual"`, i.e. not from a Finam CSV) carry a small pencil icon with tooltip/aria-label «Добавлено вручную»; imported rows show nothing
 - **Multiselect batch delete**: «Выбрать» → row checkboxes → «Выбрать все» (all filtered rows) → «Удалить» with count confirm; selection clears on filter/segment change
 - **Finam CSV import** (sheet lists broker accounts):
   - Click an account → file picker, **or drag & drop the CSV onto the account row** (row highlights on dragover; non-CSV files are rejected with an inline error)
