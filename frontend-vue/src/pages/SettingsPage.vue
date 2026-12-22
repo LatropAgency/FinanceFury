@@ -14,7 +14,7 @@ import {
   saveRuntimeProxyDisabled,
   saveRuntimeProxyUrl,
 } from "@/quotes/proxy";
-import { BALANCES_TEMPLATE_CSV, balancesExportFilename, buildBalancesCsv, parseBalancesCsv } from "@core/domain/balancesCsv";
+import { BALANCES_TEMPLATE_CSV, balancesExportFilename, buildBalancesCsv } from "@core/domain/balancesCsv";
 import type { BalanceExportRow } from "@core/domain/balancesCsv";
 import {
   encryptSnapshot,
@@ -34,7 +34,7 @@ import { usePricesStore } from "@/stores/prices";
 import { useSyncStore } from "@/stores/sync";
 import { useUiStore, type ThemeMode } from "@/stores/ui";
 import type { Locale } from "@/i18n";
-import { newId, nowIso } from "@/utils/time";
+import { nowIso } from "@/utils/time";
 import { todayIso } from "@/utils/dates";
 import { isValidDecimal } from "@/utils/decimal";
 import { downloadFile } from "@/utils/download";
@@ -171,24 +171,11 @@ async function onBalancesFile(event: Event): Promise<void> {
   if (!file || !accountId) return;
   try {
     const text = await file.text();
-    const result = parseBalancesCsv(text);
-    if (!result.ok) {
-      balancesMsg.value = result.error;
-      return;
-    }
-    const now = nowIso();
-    const existingByDate = new Map(
-      data.balanceSnapshots.filter((s) => s.account_id === accountId).map((s) => [s.date, s.id]),
-    );
-    const recs = result.rows.map((row) => ({
-      id: existingByDate.get(row.date) ?? newId(),
-      account_id: accountId,
-      date: row.date,
-      amount: row.amount,
-      local_updated_at: now,
-    }));
-    await data.upsertBalanceSnapshots(recs);
-    balancesMsg.value = t("settings.balancesImported", { count: recs.length });
+    // Core port of POST /imports/balances (tested): snapshots + ImportBatch in
+    // one transaction. The batch has no linked operations, so the import
+    // history lists it with 0 rows and Show rows / Revert stay disabled.
+    const batch = await data.importBalances(accountId, text, file.name);
+    balancesMsg.value = t("settings.balancesImported", { count: batch.rows_inserted });
   } catch (err) {
     balancesMsg.value = err instanceof Error ? err.message : String(err);
   }

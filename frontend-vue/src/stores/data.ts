@@ -11,6 +11,7 @@
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import { db } from "@core/db/schema";
+import { importBalancesCsv, revertImportBatch } from "@core/db/balances";
 import type { ReadData } from "@core/domain/readData";
 import type {
   AccountKind,
@@ -441,6 +442,26 @@ export const useDataStore = defineStore("data", () => {
     await reloadImportBatches();
   }
 
+  /** Revert an import batch (core port of POST /imports/{id}/revert): deletes
+   *  its operations and stamps `reverted_at`, then reloads both tables. */
+  async function revertImport(batchId: string): Promise<ImportBatchRecord> {
+    const batch = await revertImportBatch(batchId);
+    await Promise.all([reloadOperations(), reloadImportBatches()]);
+    return batch;
+  }
+
+  /** Import a balances CSV (core port of POST /imports/balances): snapshots +
+   *  ImportBatch in one transaction, then reload both tables. */
+  async function importBalances(
+    accountId: string,
+    content: string,
+    filename: string | null,
+  ): Promise<ImportBatchRecord> {
+    const batch = await importBalancesCsv(accountId, content, filename);
+    await Promise.all([reloadBalanceSnapshots(), reloadImportBatches()]);
+    return batch;
+  }
+
   // --- goal CRUD (not part of ReadData; rides Drive snapshots from v2 on) -----
   async function createGoal(input: GoalInput): Promise<GoalRecord> {
     const now = nowIso();
@@ -523,6 +544,8 @@ export const useDataStore = defineStore("data", () => {
     deleteFxRate,
     upsertBalanceSnapshots,
     upsertImportBatch,
+    revertImport,
+    importBalances,
     createGoal,
     updateGoal,
     deleteGoal,

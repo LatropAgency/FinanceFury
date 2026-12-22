@@ -66,6 +66,7 @@ erDiagram
     string type
     string amount
     string source_hash
+    string import_batch_id
   }
   prices {
     string instrument_id
@@ -85,12 +86,14 @@ Stores: `accounts`, `instruments` (unique ticker), `operations`, `import_batches
 
 **Operation types:** `buy`, `sell`, `deposit`, `withdrawal`, `dividend`, `fee`, `tax`, plus front-end-only corp actions `split` / `spinoff` / `merge` (quantity credited/debited at zero cost, cash untouched; split/spinoff must be positive, merge cancels and may be negative). Amounts are positive gross; sign comes from the type. Replay is request-time (sorted by date/time/seq) — nothing derived is persisted.
 
+**Import batches:** `import_batches` records each CSV import (filename, rows_total/inserted/skipped/failed, errors, `reverted_at`); operations carry `import_batch_id`. Revert (`revertImportBatch`, `@core/db/balances`) deletes only the batch's operations and stamps `reverted_at` — `balance_snapshots` has no batch link, so reverting a balances import never removes snapshots (backend-parity quirk). Vue store actions `revertImport` / `importBalances` (`stores/data.ts`) wrap the core `revertImportBatch` / `importBalancesCsv` and reload the affected tables; `utils/import-batches.ts` derives per-batch linked-row counts and scopes batches to an account chip for the Operations history sheet.
+
 ## Frontend layout (`frontend-vue/src`)
 
 | Piece | Contents |
 |---|---|
 | `router` | `/` capital · `/portfolio` · `/asset/:isin` · `/calendar` · `/goals` · `/operations` · `/settings` |
-| `stores` | Pinia: `data` (CRUD over Dexie), `capital`, `portfolio`, `operations`, `calendar`, `prices`, `ui` |
+| `stores` | Pinia: `data` (CRUD over Dexie — incl. `revertImport` / `importBalances` wrapping `@core/db/balances`), `capital`, `portfolio`, `operations`, `calendar`, `prices`, `ui` |
 | `pages` | Capital, Portfolio (Обзор/Дивиденды/Отчёт tabs — local state), Asset, Calendar, Goals, Operations, Settings |
 | `quotes` | `engine.ts` (routing), `moex.ts`, `okx.ts`, `cbr.ts`, `backfill.ts` (historical price backfill), `fxArchive.ts` (CBR FX history archive), `dividends.ts`, `sectors.ts`, `instruments.ts`, `proxy.ts` |
 | `i18n` | ru / en locale files — **every user-facing string** goes through `t()` |

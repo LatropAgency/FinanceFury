@@ -5,7 +5,7 @@ import { useI18n } from "vue-i18n";
 import { Button, Fab, Navbar, Searchbar } from "konsta/vue";
 import FilterChip from "@/components/FilterChip.vue";
 import type { FinamParseResult } from "@core/domain/finam";
-import type { OperationRecord } from "@core/db/records";
+import type { ImportBatchRecord, OperationRecord } from "@core/db/records";
 import { parseFinamCsv } from "@core/domain/finam";
 import { OPERATION_TYPES, useOperationsStore } from "@/stores/operations";
 import { usePortfolioStore } from "@/stores/portfolio";
@@ -13,6 +13,7 @@ import { useDataStore } from "@/stores/data";
 import { useUiStore } from "@/stores/ui";
 import { formatAmount, formatMoney } from "@/format/money";
 import { formatSmartDate, isoToDate as toLocalDate } from "@/utils/dates";
+import { batchLinkedCounts, scopeBatches } from "@/utils/import-batches";
 import { newId, nowIso } from "@/utils/time";
 import AsOfBar from "@/components/AsOfBar.vue";
 import EmptyState from "@/components/EmptyState.vue";
@@ -49,10 +50,88 @@ function openEdit(op: OperationRecord): void {
 
 const currencyOf = computed(() => portfolio.perBroker[0]?.currency ?? ui.displayCurrency);
 
+// --- import history -------------------------------------------------------------
+const historyOpen = ref(false);
+/** Ledger narrowed to the operations one import added (legacy "Show rows"). */
+const batchFilterId = ref<string | null>(null);
+const revertingBatchId = ref<string | null>(null);
+const revertError = ref<string | null>(null);
+const revertDoneMsg = ref<string | null>(null);
+
+/** Operations still linked per batch — the "connected rows" count. */
+const linkedCounts = computed(() => batchLinkedCounts(data.operations));
+/** History list: account-chip scope, newest first. */
+const historyBatches = computed(() => scopeBatches(data.importBatches, ops.effectiveAccountFilter));
+/** Banner label — looked up unscoped so it survives an account-chip switch. */
+const activeBatchFilename = computed(() =>
+  batchFilterId.value
+    ? (data.importBatches.find((b) => b.id === batchFilterId.value)?.filename ?? null)
+    : null,
+);
+
+// Deleting an account cascades its batches — drop a stale filter instead of
+// leaving an unexplained empty ledger.
+watch(
+  () => data.importBatches,
+  (batches) => {
+    if (batchFilterId.value && !batches.some((b) => b.id === batchFilterId.value)) {
+      batchFilterId.value = null;
+    }
+  },
+);
+
+function openHistory(): void {
+  revertError.value = null;
+  revertDoneMsg.value = null;
+  historyOpen.value = true;
+}
+
+function batchDate(iso: string): string {
+  return new Intl.DateTimeFormat(ui.localeTag, { dateStyle: "medium", timeStyle: "short" }).format(
+    new Date(iso),
+  );
+}
+
+/** Toggle the batch filter; scope the account chip to the batch's account so
+ *  its rows are actually visible under the chips (else the ledger goes empty). */
+function toggleBatchFilter(batch: ImportBatchRecord): void {
+  revertError.value = null;
+  if (batchFilterId.value === batch.id) {
+    batchFilterId.value = null;
+    return;
+  }
+  batchFilterId.value = batch.id;
+  if (ops.effectiveAccountFilter !== batch.account_id) ops.setAccount(batch.account_id);
+  historyOpen.value = false;
+  window.scrollTo({ top: 0 });
+}
+
+async function revertBatch(batch: ImportBatchRecord): Promise<void> {
+  const linked = linkedCounts.value.get(batch.id) ?? 0;
+  if (batch.reverted_at || linked === 0 || revertingBatchId.value !== null) return;
+  if (!window.confirm(t("ops.revertConfirm", { count: linked, filename: batch.filename }))) return;
+  revertingBatchId.value = batch.id;
+  revertError.value = null;
+  revertDoneMsg.value = null;
+  try {
+    await data.revertImport(batch.id);
+    if (batchFilterId.value === batch.id) batchFilterId.value = null;
+    revertDoneMsg.value = t("ops.revertDone", { count: linked });
+  } catch (err) {
+    revertError.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    revertingBatchId.value = null;
+  }
+}
+
 // --- ledger --------------------------------------------------------------------
 const filteredRows = computed(() => {
   const q = search.value.trim().toLowerCase();
-  const rows = ops.rows;
+  // Batch filter first: only the operations one import added (legacy parity —
+  // composes with search/type/year so they can be narrowed further).
+  const rows = batchFilterId.value
+    ? ops.rows.filter((r) => r.op.import_batch_id === batchFilterId.value)
+    : ops.rows;
   if (!q) return rows;
   return rows.filter((r) =>
     (r.ticker ?? "").toLowerCase().includes(q) ||
@@ -123,7 +202,7 @@ async function deleteSelected(): Promise<void> {
 
 // `ops.effectiveAccountFilter` must be a getter — store props are unwrapped
 // values, and passing the raw value to watch() warns "Invalid watch source".
-watch([search, () => ops.effectiveAccountFilter, () => ops.typeFilter, () => ops.yearFilter], () => {
+watch([search, () => ops.effectiveAccountFilter, () => ops.typeFilter, () => ops.yearFilter, batchFilterId], () => {
   visibleCount.value = PAGE_SIZE;
   // Selection is scoped to the current filter — a filter change clears it so
   // «Удалить» can never hit rows the user cannot see.
@@ -358,6 +437,9 @@ function incomeLabel(key: string): string {
             >
               {{ t("ops.cancelSelection") }}
             </Button>
+            <Button small inline outline rounded @click="openHistory">
+              {{ t("ops.importHistory") }}
+            </Button>
             <Button small inline filled rounded @click="openImporter">
               {{ t("ops.importFinam") }}
             </Button>
@@ -399,6 +481,23 @@ function incomeLabel(key: string): string {
           @input="search = ($event.target as HTMLInputElement).value"
           @clear="search = ''"
         />
+
+        <!-- Active import filter: the ledger shows only this batch's rows. -->
+        <div
+          v-if="activeBatchFilename"
+          class="card flex items-center gap-2 px-3 py-2"
+        >
+          <span class="min-w-0 flex-1 truncate text-xs text-gray-500 dark:text-gray-400">
+            {{ t("ops.showingBatch", { filename: activeBatchFilename }) }}
+          </span>
+          <button
+            type="button"
+            class="shrink-0 text-xs font-medium text-blue-600 dark:text-blue-400"
+            @click="batchFilterId = null"
+          >
+            {{ t("ops.clearBatchFilter") }}
+          </button>
+        </div>
 
         <p
           v-if="deleteError"
@@ -691,6 +790,99 @@ function incomeLabel(key: string): string {
             {{ t("common.close") }}
           </Button>
         </div>
+    </BottomSheet>
+
+    <!-- Import history: batches with linked-row counts, show-rows filter, revert -->
+    <BottomSheet
+      :opened="historyOpen"
+      :title="t('ops.importHistory')"
+      @close="historyOpen = false"
+    >
+      <div class="p-4">
+        <p
+          v-if="revertError"
+          class="mb-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950/60 dark:text-red-300"
+        >
+          {{ revertError }}
+        </p>
+        <p
+          v-if="revertDoneMsg"
+          class="mb-2 rounded-lg bg-green-50 px-3 py-2 text-xs text-green-700 dark:bg-green-950/60 dark:text-green-300"
+        >
+          {{ revertDoneMsg }}
+        </p>
+        <p v-if="historyBatches.length === 0" class="py-4 text-center text-sm text-gray-400">
+          {{ t("ops.historyEmpty") }}
+        </p>
+        <ul v-else class="divide-y divide-gray-100 dark:divide-gray-800">
+          <li v-for="batch in historyBatches" :key="batch.id" class="py-3">
+            <div class="flex items-center justify-between gap-2">
+              <span class="min-w-0 truncate text-sm text-gray-900 dark:text-gray-100">
+                {{ batch.filename }}
+              </span>
+              <span
+                class="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium"
+                :class="
+                  batch.reverted_at
+                    ? 'bg-gray-100 text-gray-500 dark:bg-white/10 dark:text-gray-400'
+                    : 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+                "
+              >
+                {{ batch.reverted_at ? t("ops.reverted") : t("ops.activeBatch") }}
+              </span>
+            </div>
+            <div class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+              {{ batchDate(batch.created_at) }} ·
+              {{ t("ops.importStats", {
+                inserted: batch.rows_inserted,
+                skipped: batch.rows_skipped,
+                failed: batch.rows_failed,
+              }) }}
+            </div>
+            <div class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+              {{ t("ops.linkedCount", { count: linkedCounts.get(batch.id) ?? 0 }) }}
+            </div>
+            <div class="mt-2 flex gap-2">
+              <Button
+                v-if="batchFilterId === batch.id"
+                small
+                inline
+                filled
+                rounded
+                @click="toggleBatchFilter(batch)"
+              >
+                {{ t("ops.showing") }}
+              </Button>
+              <Button
+                v-else
+                small
+                inline
+                outline
+                rounded
+                :disabled="(linkedCounts.get(batch.id) ?? 0) === 0"
+                @click="toggleBatchFilter(batch)"
+              >
+                {{ t("ops.showRows") }}
+              </Button>
+              <Button
+                small
+                inline
+                outline
+                rounded
+                color="red"
+                :disabled="
+                  Boolean(batch.reverted_at) ||
+                  (linkedCounts.get(batch.id) ?? 0) === 0 ||
+                  revertingBatchId !== null
+                "
+                @click="revertBatch(batch)"
+              >
+                {{ t("ops.revert") }}
+              </Button>
+            </div>
+          </li>
+        </ul>
+      </div>
     </BottomSheet>
   </div>
 </template>
