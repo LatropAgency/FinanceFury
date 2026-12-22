@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
-import { AMOUNT_MASK, formatAmount, formatCompactNumber, formatMoney } from "../money";
+import { AMOUNT_MASK, currencySymbol, formatAmount, formatCompactNumber, formatMoney } from "../money";
 import { useUiStore } from "@/stores/ui";
 
 // localStorage/window stubs live in test-setup.ts (import-time needs).
@@ -26,6 +26,22 @@ describe("formatMoney", () => {
     const ui = useUiStore();
     ui.hideAmounts = true;
     expect(formatAmount("12.34", "ru-RU")).toBe("12,34");
+  });
+});
+
+describe("currency glyphs", () => {
+  it("RUB renders the ₽ glyph in both locales (en Intl falls back to the code)", () => {
+    expect(formatMoney("1234.5", "RUB", "en-US")).toMatch(/^₽\s*1,234\.50$/);
+    expect(formatMoney("1234.5", "RUB", "ru-RU")).toMatch(/₽$/);
+    expect(currencySymbol("RUB", "en-US")).toBe("₽");
+    expect(currencySymbol("RUB", "ru-RU")).toBe("₽");
+  });
+
+  it("USD keeps its symbol and locale-native layouts", () => {
+    expect(formatMoney("1234.5", "USD", "en-US")).toBe("$1,234.50");
+    expect(formatMoney("1234.5", "USD", "ru-RU")).toMatch(/\$$/);
+    expect(currencySymbol("USD", "en-US")).toBe("$");
+    expect(currencySymbol("USD", "ru-RU")).toBe("$");
   });
 });
 

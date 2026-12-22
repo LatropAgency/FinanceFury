@@ -133,7 +133,7 @@ Crypto → OKX price × coin amount; FX converts to the reporting currency (manu
 ## Money & formatting
 
 - All amounts are decimal **strings**; math only through `@core/domain/decimal`
-- Sizes formatted locale-aware (Б/КБ/МБ/ГБ); money via shared formatters
+- Sizes formatted locale-aware (Б/КБ/МБ/ГБ); money via shared formatters (`format/money.ts`) — currency glyphs are locale-stable: RUB always renders **₽** and USD **$** wherever amounts appear (Intl's en data falls back to the code "RUB", so `CURRENCY_GLYPHS` replaces the currency part of `formatToParts` in `formatMoney`/`currencySymbol`); bare code labels (account rows, currency pickers/toggles) stay codes by design
 - Every user-facing string lives in `frontend-vue/src/i18n/locales/{ru,en}.ts` — both locales are key-for-key parity (enforced by a test)
 
 ## Parameters & thresholds

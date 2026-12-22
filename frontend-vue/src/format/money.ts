@@ -12,6 +12,18 @@ import { useUiStore } from "@/stores/ui";
 /** Privacy mask shown instead of every amount while «Скрыть суммы» is on. */
 export const AMOUNT_MASK = "•••••";
 
+/**
+ * Display glyphs for currencies whose Intl data falls back to the ISO code in
+ * some locales (en-US renders RUB as "RUB", never "₽"). Amount display maps
+ * these parts through the glyph; bare code labels (account rows, currency
+ * pickers) keep the code.
+ */
+const CURRENCY_GLYPHS: Readonly<Record<string, string>> = { RUB: "₽" };
+
+function currencyGlyph(part: string): string {
+  return CURRENCY_GLYPHS[part] ?? part;
+}
+
 /** Reads the persisted privacy flag; false outside a Pinia context (tests/scripts). */
 function amountsHidden(): boolean {
   // getActivePinia() returns undefined (not null) when no Pinia is installed.
@@ -44,11 +56,12 @@ export function formatMoney(
 ): string {
   if (amountsHidden()) return AMOUNT_MASK;
   const d = moneyDecimal(value);
-  return new Intl.NumberFormat(localeTag, {
+  const parts = new Intl.NumberFormat(localeTag, {
     style: "currency",
     currency,
     maximumFractionDigits: maxFractionDigits,
-  }).format(d.toNumber());
+  }).formatToParts(d.toNumber());
+  return parts.map((p) => (p.type === "currency" ? currencyGlyph(p.value) : p.value)).join("");
 }
 
 /** Chart axis/tooltip numbers: compact notation, masked in privacy mode. */
@@ -67,5 +80,6 @@ export function currencySymbol(currency: string, localeTag: string): string {
     currency,
     currencyDisplay: "symbol",
   }).formatToParts(0);
-  return parts.find((p) => p.type === "currency")?.value ?? currency;
+  const symbol = parts.find((p) => p.type === "currency")?.value ?? currency;
+  return currencyGlyph(symbol);
 }
