@@ -194,8 +194,11 @@ const hasValueChart = computed(
 
 // --- profit-over-time chart (₽ / % of net deposits toggle) -----------------------
 const profitMode = ref<"sum" | "pct">("sum");
-const profitModeOptions = computed<ReadonlyArray<{ value: "sum" | "pct"; label: string }>>(() => [
-  { value: "sum", label: t("portfolio.profitModeSum") },
+const profitModeOptions = computed<
+  ReadonlyArray<{ value: "sum" | "pct"; label: string; ariaLabel?: string }>
+>(() => [
+  // Σ is language-neutral like the % sibling; the word stays the a11y name.
+  { value: "sum", label: t("portfolio.profitModeSum"), ariaLabel: t("portfolio.profitModeSumAria") },
   { value: "pct", label: t("portfolio.profitModePct") },
 ]);
 

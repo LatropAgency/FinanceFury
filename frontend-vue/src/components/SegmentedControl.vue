@@ -7,7 +7,7 @@
     ranges in RU at 390px): labels stay whole and the page never widens. */
 
 defineProps<{
-  options: ReadonlyArray<{ value: T; label: string }>;
+  options: ReadonlyArray<{ value: T; label: string; ariaLabel?: string }>;
   modelValue: T;
 }>();
 
@@ -27,6 +27,7 @@ function select(value: T): void {
       class="segmented-btn"
       :class="{ 'segmented-btn-active': opt.value === modelValue }"
       :aria-pressed="opt.value === modelValue"
+      :aria-label="opt.ariaLabel"
       @click="select(opt.value)"
     >
       {{ opt.label }}
