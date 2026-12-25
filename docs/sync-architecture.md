@@ -139,6 +139,7 @@ sequenceDiagram
 | History UI | «Копии в Drive: N · total» + per-copy size · date · op-count; restore / delete per copy; per-copy diff vs current state includes a Goals row (omitted for v1 copies, which carry no goals count) |
 | Health dot | Settings «Last backup» row: green when a copy is ≤ 24 h old and nothing failed, amber when stale/failed/never, gray when Drive is signed out |
 | Disable | `VITE_SKIP_DRIVE=1` (env) removes Drive entirely |
+| Local-only skip | BootGate «Продолжить без Drive» writes Dexie meta `driveSkipped`; while the local DB has data, later boots skip the sign-in card and enter local mode under an amber banner (no backups; Settings keeps sign-in). Empty DB → sign-in card always |
 
 Compatibility: old v1 snapshots in Drive still restore (minus goals); after the first v2 backup the history mix is normal. Migration mapper emits `goals: []` (the legacy backend has no goals table).
 

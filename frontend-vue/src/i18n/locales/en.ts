@@ -91,6 +91,8 @@ export default {
   },
   cachedMode:
     "No Drive connection — working from the local cache. Backups resume automatically when Drive is reachable.",
+  localMode:
+    "Local-only mode — data lives on this device and no backups are created. Drive can be connected in Settings.",
   common: {
     retry: "Retry",
     cancel: "Cancel",

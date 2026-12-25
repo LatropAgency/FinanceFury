@@ -38,6 +38,10 @@ import { useDataStore } from "@/stores/data";
 import { usePricesStore } from "@/stores/prices";
 
 const SETUP_META_KEY = "setupComplete";
+// Persisted "Continue without Drive" choice: later boots skip the sign-in
+// screen and go straight to local mode while local data exists. Settings keeps
+// sign-in reachable, so the choice is never a trap.
+const DRIVE_SKIPPED_META_KEY = "driveSkipped";
 
 // Dev-only escape hatch: VITE_SKIP_DRIVE=1 (gitignored .env.local) + dev
 // server → skip the Drive gate entirely. Local Dexie only, no OAuth, no
@@ -56,6 +60,7 @@ const { t } = useI18n();
 
 const phase = ref<Phase>({ kind: "booting" });
 const cachedMode = ref(false);
+const driveSkippedMode = ref(false);
 const keyInput = ref("");
 let booted = false;
 let stopVisibility: (() => void) | null = null;
@@ -97,6 +102,14 @@ async function boot(): Promise<void> {
   }
 
   if (!isSignedIn()) {
+    // A previous "Continue without Drive" choice persists: boot straight into
+    // local mode while local data exists. An empty DB still shows the sign-in
+    // screen (nothing local to protect; Drive setup is the sane first step).
+    if ((await getMeta(DRIVE_SKIPPED_META_KEY)) === "true" && !(await isDbEmpty())) {
+      driveSkippedMode.value = true;
+      phase.value = { kind: "ready" };
+      return;
+    }
     phase.value = {
       kind: "signin",
       note: redirect === "error" ? t("boot.signInFailed") : undefined,
@@ -247,6 +260,7 @@ async function onSignIn(): Promise<void> {
 // Local-only mode: enter the app without Drive. The phase watch loads data and
 // refreshes quotes; backup triggers and the sync banner stay inactive signed out.
 function onSkipDrive(): void {
+  void setMeta(DRIVE_SKIPPED_META_KEY, "true");
   phase.value = { kind: "ready" };
 }
 
@@ -275,10 +289,10 @@ async function onImportKey(): Promise<void> {
 <template>
   <template v-if="phase.kind === 'ready'">
     <div
-      v-if="cachedMode"
+      v-if="cachedMode || driveSkippedMode"
       class="bg-amber-100 px-4 py-3 text-sm text-amber-900 dark:bg-amber-950/60 dark:text-amber-200"
     >
-      {{ t("cachedMode") }}
+      {{ driveSkippedMode ? t("localMode") : t("cachedMode") }}
     </div>
     <slot />
   </template>
