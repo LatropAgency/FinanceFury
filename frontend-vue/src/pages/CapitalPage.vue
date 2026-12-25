@@ -2,6 +2,7 @@
 /** Tab 1 — Capital dashboard: hero, range segments, history chart, allocation, accounts. */
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { useRoute, useRouter } from "vue-router";
 import { Navbar } from "konsta/vue";
 import VChart from "vue-echarts";
 import "@/charts/echarts";
@@ -15,11 +16,27 @@ import AsOfBar from "@/components/AsOfBar.vue";
 import DatePicker from "@/components/DatePicker.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import SegmentedControl from "@/components/SegmentedControl.vue";
+import { mergeQuery, qStr } from "@/utils/view-query";
 
 const { t } = useI18n();
 const capital = useCapitalStore();
 const data = useDataStore();
 const ui = useUiStore();
+const route = useRoute();
+const router = useRouter();
+
+// --- URL sync: the history range lives in the query (bookmarkable views) -------
+const qRange = qStr(route.query, "range");
+if (qRange !== null && HISTORY_RANGE_OPTIONS.some((o) => o.value === qRange)) {
+  capital.setHistoryRange(qRange as HistoryRangePreset);
+}
+
+watch(() => capital.historyRange, (range) => {
+  router.replace({
+    path: route.path,
+    query: mergeQuery(route.query, { range: range === "1y" ? null : range }),
+  });
+});
 
 const rangeOptions = computed<Array<{ value: HistoryRangePreset; label: string }>>(() =>
   HISTORY_RANGE_OPTIONS.map((opt) => ({ value: opt.value, label: t(`capital.range.${opt.value}`) })),
@@ -254,7 +271,7 @@ function onCustomTo(value: string | null): void {
       <EmptyState />
     </div>
 
-    <main v-else class="stagger-in space-y-4 px-4 pb-28 pt-3">
+    <main v-else class="space-y-4 px-4 pb-28 pt-3">
       <!-- Hero: net worth + window delta -->
       <section class="hero-card p-4">
         <div class="label">{{ t("capital.netWorth") }}</div>

@@ -60,7 +60,7 @@ watch(() => cal.heldTickers.join(","), () => void cal.ensureSchedules());
       <EmptyState />
     </div>
 
-    <main v-else class="stagger-in space-y-4 px-4 pb-8 pt-3">
+    <main v-else class="space-y-4 px-4 pb-8 pt-3">
       <!-- Received vs planned totals -->
       <div class="grid grid-cols-2 gap-3">
         <div class="card px-4 py-3">

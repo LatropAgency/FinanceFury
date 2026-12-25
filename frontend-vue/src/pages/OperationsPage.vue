@@ -2,10 +2,11 @@
 /** Tab 3 — Operations: Ledger / Income / Realized segments + Finam CSV import. */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { useRoute, useRouter } from "vue-router";
 import { Button, Fab, Navbar, Searchbar } from "konsta/vue";
 import FilterChip from "@/components/FilterChip.vue";
 import type { FinamParseResult } from "@core/domain/finam";
-import type { ImportBatchRecord, OperationRecord } from "@core/db/records";
+import type { ImportBatchRecord, OperationRecord, OperationType } from "@core/db/records";
 import { parseFinamCsv } from "@core/domain/finam";
 import { OPERATION_TYPES, useOperationsStore } from "@/stores/operations";
 import { usePortfolioStore } from "@/stores/portfolio";
@@ -16,11 +17,13 @@ import { formatSmartDate, isoToDate as toLocalDate } from "@/utils/dates";
 import { batchLinkedCounts, scopeBatches } from "@/utils/import-batches";
 import { summarizeOperations } from "@/utils/operation-stats";
 import { newId, nowIso } from "@/utils/time";
+import { mergeQuery, qStr } from "@/utils/view-query";
 import AsOfBar from "@/components/AsOfBar.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import BottomSheet from "@/components/BottomSheet.vue";
 import OperationSheet from "@/components/OperationSheet.vue";
 import SegmentedControl from "@/components/SegmentedControl.vue";
+import ActiveFilterChip from "@/components/ActiveFilterChip.vue";
 
 const { t } = useI18n();
 const ops = useOperationsStore();
@@ -124,6 +127,53 @@ async function revertBatch(batch: ImportBatchRecord): Promise<void> {
     revertingBatchId.value = null;
   }
 }
+
+// --- ledger filter sheet -------------------------------------------------------
+// Account/type/year chips live in one sheet instead of three rows above the
+// ledger; active filters show as removable chips inline.
+const filtersOpen = ref(false);
+const activeFilterCount = computed(
+  () =>
+    (ops.effectiveAccountFilter !== null ? 1 : 0) +
+    (ops.typeFilter !== null ? 1 : 0) +
+    (ops.effectiveYearFilter !== null ? 1 : 0),
+);
+const activeAccountName = computed(() =>
+  ops.effectiveAccountFilter ? (data.accountById.get(ops.effectiveAccountFilter)?.name ?? "") : "",
+);
+function resetFilters(): void {
+  ops.setAccount(null);
+  ops.setType(null);
+  ops.setYear(null);
+}
+
+// --- URL sync: view state lives in the query (bookmarkable views) -------------
+const route = useRoute();
+const router = useRouter();
+
+const qSeg = qStr(route.query, "segment");
+if (qSeg === "income" || qSeg === "realized") segment.value = qSeg;
+const qAccount = qStr(route.query, "account");
+if (qAccount !== null && data.accountById.has(qAccount)) ops.setAccount(qAccount);
+const qType = qStr(route.query, "type");
+if (qType !== null && (OPERATION_TYPES as string[]).includes(qType)) ops.setType(qType as OperationType);
+const qYear = qStr(route.query, "year");
+if (qYear !== null && /^\d{4}$/.test(qYear)) ops.setYear(Number(qYear));
+
+watch(
+  [segment, () => ops.effectiveAccountFilter, () => ops.typeFilter, () => ops.effectiveYearFilter],
+  ([seg, acc, typ, yr]) => {
+    router.replace({
+      path: route.path,
+      query: mergeQuery(route.query, {
+        segment: seg === "ledger" ? null : seg,
+        account: acc,
+        type: typ,
+        year: yr === null ? null : String(yr),
+      }),
+    });
+  },
+);
 
 // --- ledger --------------------------------------------------------------------
 const filteredRows = computed(() => {
@@ -390,7 +440,7 @@ function incomeLabel(key: string): string {
 
     <main
       v-else
-      class="stagger-in space-y-4 px-4 pt-3"
+      class="space-y-4 px-4 pt-3"
       :class="selectMode && segment === 'ledger' ? 'pb-24' : 'pb-8'"
     >
       <!-- Ledger / Income / Realized segments -->
@@ -398,24 +448,30 @@ function incomeLabel(key: string): string {
 
       <!-- ---------------- LEDGER ---------------- -->
       <template v-if="segment === 'ledger'">
-        <!-- Account chips + import (chips stack above the buttons on narrow screens) -->
+        <!-- Filter trigger + removable chips for active filters; actions right. -->
         <div class="flex flex-wrap items-center gap-2">
-          <div class="flex w-full gap-2 overflow-x-auto px-1 py-1 sm:w-auto sm:flex-1">
-            <FilterChip
-              :active="ops.effectiveAccountFilter === null"
-              @click="ops.setAccount(null)"
-            >
-              {{ t("ops.allAccounts") }}
-            </FilterChip>
-            <FilterChip
-              v-for="acc in data.accounts"
-              :key="acc.id"
-              :active="ops.effectiveAccountFilter === acc.id"
-              @click="ops.setAccount(acc.id)"
-            >
-              {{ acc.name }}
-            </FilterChip>
-          </div>
+          <FilterChip :active="activeFilterCount > 0" @click="filtersOpen = true">
+            {{
+              activeFilterCount > 0
+                ? t("filters.active", { count: activeFilterCount })
+                : t("filters.title")
+            }}
+          </FilterChip>
+          <ActiveFilterChip
+            v-if="ops.effectiveAccountFilter"
+            :name="activeAccountName"
+            @remove="ops.setAccount(null)"
+          />
+          <ActiveFilterChip
+            v-if="ops.typeFilter"
+            :name="t(`types.${ops.typeFilter}`)"
+            @remove="ops.setType(null)"
+          />
+          <ActiveFilterChip
+            v-if="ops.effectiveYearFilter"
+            :name="String(ops.effectiveYearFilter)"
+            @remove="ops.setYear(null)"
+          />
           <div class="ml-auto flex shrink-0 gap-2 sm:ml-0">
             <!-- v-if/v-else instead of :filled="!selectMode": a false `filled`
                  prop still lands in the DOM as filled="false", which the
@@ -450,34 +506,6 @@ function incomeLabel(key: string): string {
               {{ t("ops.importFinam") }}
             </Button>
           </div>
-        </div>
-
-        <!-- Type + year filters (store already scopes rows by both). -->
-        <div class="flex gap-2 overflow-x-auto px-1 py-1">
-          <FilterChip :active="ops.typeFilter === null" @click="ops.setType(null)">
-            {{ t("ops.allTypes") }}
-          </FilterChip>
-          <FilterChip
-            v-for="type in OPERATION_TYPES"
-            :key="type"
-            :active="ops.typeFilter === type"
-            @click="ops.setType(type)"
-          >
-            {{ t(`types.${type}`) }}
-          </FilterChip>
-        </div>
-        <div v-if="ops.years.length > 0" class="flex gap-2 overflow-x-auto px-1 py-1">
-          <FilterChip :active="ops.effectiveYearFilter === null" @click="ops.setYear(null)">
-            {{ t("ops.allYears") }}
-          </FilterChip>
-          <FilterChip
-            v-for="y in ops.years"
-            :key="y"
-            :active="ops.effectiveYearFilter === y"
-            @click="ops.setYear(y)"
-          >
-            {{ y }}
-          </FilterChip>
         </div>
 
         <Searchbar
@@ -542,7 +570,8 @@ function incomeLabel(key: string): string {
                 v-for="row in group.rows"
                 :key="row.op.id"
                 class="flex cursor-pointer items-center justify-between gap-3 px-4 py-2.5 transition-colors duration-150 hover:bg-gray-50 active:bg-gray-100 dark:hover:bg-white/[0.04] dark:active:bg-white/[0.07]"
-                :tabindex="selectMode ? 0 : -1"
+                tabindex="0"
+                :role="selectMode ? undefined : 'button'"
                 @click="rowClicked(row.op)"
                 @keydown.enter.prevent="rowClicked(row.op)"
                 @keydown.space.prevent="rowClicked(row.op)"
@@ -616,12 +645,10 @@ function incomeLabel(key: string): string {
           {{ t("ops.noOperations") }}
         </p>
 
-        <!-- Multiselect action bar — floats above the tabbar while selecting.
-             [animation:none] opts out of .stagger-in's rise-in: a fixed bar
-             sliding in late reads as a glitch. -->
+        <!-- Multiselect action bar — floats above the tabbar while selecting. -->
         <div
           v-if="selectMode"
-          class="fixed inset-x-0 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-30 px-4 [animation:none] md:bottom-4"
+          class="fixed inset-x-0 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-30 px-4 md:bottom-4"
         >
           <div class="card flex items-center gap-2 px-3 py-2.5 shadow-lg">
             <span
@@ -770,6 +797,7 @@ function incomeLabel(key: string): string {
     <Fab
       v-if="data.accounts.length > 0 && !selectMode"
       class="fixed right-4 z-30 bottom-[calc(5rem+env(safe-area-inset-bottom))]"
+      :aria-label="t('ops.addOperation')"
       @click="newOpen = true"
     >
       <span class="text-lg leading-none">+</span>
@@ -778,6 +806,66 @@ function incomeLabel(key: string): string {
     <!-- Operation edit / new sheets (closed BottomSheets render nothing) -->
     <OperationSheet :opened="editOpen" :op="editOp" @close="editOpen = false" />
     <OperationSheet :opened="newOpen" :op="null" @close="newOpen = false" />
+
+    <!-- Ledger filters: account / type / year in one sheet (chips wrap —
+         10 types never fit a row on a phone). -->
+    <BottomSheet :opened="filtersOpen" :title="t('filters.title')" @close="filtersOpen = false">
+      <div class="flex flex-col gap-4 p-4">
+        <div>
+          <div class="label mb-2">{{ t("ops.account") }}</div>
+          <div class="flex flex-wrap gap-2">
+            <FilterChip :active="ops.effectiveAccountFilter === null" @click="ops.setAccount(null)">
+              {{ t("ops.allAccounts") }}
+            </FilterChip>
+            <FilterChip
+              v-for="acc in data.accounts"
+              :key="acc.id"
+              :active="ops.effectiveAccountFilter === acc.id"
+              @click="ops.setAccount(acc.id)"
+            >
+              {{ acc.name }}
+            </FilterChip>
+          </div>
+        </div>
+        <div>
+          <div class="label mb-2">{{ t("ops.type") }}</div>
+          <div class="flex flex-wrap gap-2">
+            <FilterChip :active="ops.typeFilter === null" @click="ops.setType(null)">
+              {{ t("ops.allTypes") }}
+            </FilterChip>
+            <FilterChip
+              v-for="type in OPERATION_TYPES"
+              :key="type"
+              :active="ops.typeFilter === type"
+              @click="ops.setType(type)"
+            >
+              {{ t(`types.${type}`) }}
+            </FilterChip>
+          </div>
+        </div>
+        <div v-if="ops.years.length > 0">
+          <div class="label mb-2">{{ t("ops.year") }}</div>
+          <div class="flex flex-wrap gap-2">
+            <FilterChip :active="ops.effectiveYearFilter === null" @click="ops.setYear(null)">
+              {{ t("ops.allYears") }}
+            </FilterChip>
+            <FilterChip
+              v-for="y in ops.years"
+              :key="y"
+              :active="ops.effectiveYearFilter === y"
+              @click="ops.setYear(y)"
+            >
+              {{ y }}
+            </FilterChip>
+          </div>
+        </div>
+        <div>
+          <Button v-if="activeFilterCount > 0" small outline rounded @click="resetFilters()">
+            {{ t("filters.reset") }}
+          </Button>
+        </div>
+      </div>
+    </BottomSheet>
 
     <!-- Finam import: account picker + file -->
     <BottomSheet

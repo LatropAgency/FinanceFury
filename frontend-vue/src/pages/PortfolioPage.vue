@@ -3,12 +3,14 @@
     overlay, gainers/losers, allocation pie, positions with detail sheet. */
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { useRouter } from "vue-router";
+import { useRouter, useRoute } from "vue-router";
 import { Button, Navbar, Searchbar } from "konsta/vue";
 import DatePicker from "@/components/DatePicker.vue";
 import FilterChip from "@/components/FilterChip.vue";
 import OperationSheet from "@/components/OperationSheet.vue";
 import ReportTable from "@/components/ReportTable.vue";
+import BottomSheet from "@/components/BottomSheet.vue";
+import ActiveFilterChip from "@/components/ActiveFilterChip.vue";
 import VChart from "vue-echarts";
 import "@/charts/echarts";
 import type { PositionOut } from "@core/domain/portfolio";
@@ -43,6 +45,7 @@ import { useUiStore } from "@/stores/ui";
 import { formatAmount, formatCompactNumber, formatMoney, moneyDecimal } from "@/format/money";
 import { isoToDate as toLocalDate } from "@/utils/dates";
 import { selectClass } from "@/utils/inputStyles";
+import { mergeQuery, qStr } from "@/utils/view-query";
 import AsOfBar from "@/components/AsOfBar.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import SegmentedControl from "@/components/SegmentedControl.vue";
@@ -850,6 +853,10 @@ function openAsset(pos: PositionOut): void {
   router.push(`/asset/${encodeURIComponent(pos.isin ?? pos.ticker)}`);
 }
 
+/** Positions without a price — the overview banner links each one to its
+    asset page (the manual-price escape hatch lives there). */
+const missingPricePositions = computed(() => portfolio.positions.filter((p) => p.missing_price));
+
 /** Display-currency toggle: RUB/USD baseline (React-parity fixed toggle) plus
     account currencies and the current pick. The baseline must be fixed — deriving
     options from the current pick alone hides e.g. USD after switching to RUB. */
@@ -867,6 +874,59 @@ const sortOptions = computed<Array<{ value: SortKey; label: string }>>(() => [
   { value: "div_yield", label: t("portfolio.sortDivYield") },
   { value: "name", label: t("portfolio.sortName") },
 ]);
+
+// --- filter sheet ------------------------------------------------------------------
+// Broker + sort + show-sold live in one sheet; active ones show as removable
+// chips inline. Display currency stays in the positions toolbar: it's a global
+// setting (Settings › Data too), not a portfolio facet.
+const filtersOpen = ref(false);
+const activeFilterCount = computed(
+  () =>
+    (portfolio.activeBrokerId !== null ? 1 : 0) +
+    (sortKey.value !== "market_value" ? 1 : 0) +
+    (portfolio.showSold ? 1 : 0),
+);
+const activeBrokerName = computed(() =>
+  portfolio.activeBrokerId
+    ? (portfolio.brokers.find((b) => b.id === portfolio.activeBrokerId)?.name ?? "")
+    : "",
+);
+const activeSortLabel = computed(
+  () => sortOptions.value.find((o) => o.value === sortKey.value)?.label ?? "",
+);
+function resetFilters(): void {
+  portfolio.setBroker(null);
+  sortKey.value = "market_value";
+  portfolio.showSold = false;
+}
+
+// --- URL sync: view state lives in the query (bookmarkable views) -------------
+const route = useRoute();
+
+const qTab = qStr(route.query, "tab");
+if (qTab === "dividends" || qTab === "report") activeTab.value = qTab;
+const qSort = qStr(route.query, "sort");
+if (qSort === "cost" || qSort === "unrealized" || qSort === "div_yield" || qSort === "name") {
+  sortKey.value = qSort;
+}
+if (qStr(route.query, "sold") === "1") portfolio.showSold = true;
+const qBroker = qStr(route.query, "broker");
+if (qBroker !== null && portfolio.brokers.some((b) => b.id === qBroker)) portfolio.setBroker(qBroker);
+
+watch(
+  [activeTab, sortKey, () => portfolio.showSold, () => portfolio.activeBrokerId],
+  ([tab, sort, sold, broker]) => {
+    router.replace({
+      path: route.path,
+      query: mergeQuery(route.query, {
+        tab: tab === "overview" ? null : tab,
+        sort: sort === "market_value" ? null : sort,
+        sold: sold ? "1" : null,
+        broker,
+      }),
+    });
+  },
+);
 
 const quickAddTypes = computed<Array<{ value: OperationType; label: string }>>(() => [
   { value: "buy", label: t("portfolio.quickBuy") },
@@ -888,27 +948,36 @@ function weightText(pos: PositionOut): string | null {
     <AsOfBar />
 
     <div v-if="data.brokerAccounts.length === 0" class="pt-8">
-      <EmptyState />
+      <EmptyState :message="t('portfolio.noAccounts')" />
     </div>
 
-    <main v-else class="stagger-in space-y-4 px-4 pb-8 pt-3">
-      <!-- Broker chips + quote refresh -->
+    <main v-else class="space-y-4 px-4 pb-8 pt-3">
+      <!-- Filter trigger + removable chips for active filters; quote refresh
+           stays pinned right (it's an action, not a filter). -->
       <div class="flex items-center gap-2 px-1 py-1">
-        <div class="flex min-w-0 flex-1 gap-2 overflow-x-auto">
-          <FilterChip
-            :active="portfolio.activeBrokerId === null"
-            @click="portfolio.setBroker(null)"
-          >
-            {{ t("portfolio.allBrokers") }}
+        <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+          <FilterChip :active="activeFilterCount > 0" @click="filtersOpen = true">
+            {{
+              activeFilterCount > 0
+                ? t("filters.active", { count: activeFilterCount })
+                : t("filters.title")
+            }}
           </FilterChip>
-          <FilterChip
-            v-for="b in brokerChips"
-            :key="b.id"
-            :active="portfolio.activeBrokerId === b.id"
-            @click="portfolio.setBroker(b.id)"
-          >
-            {{ b.name }}
-          </FilterChip>
+          <ActiveFilterChip
+            v-if="portfolio.activeBrokerId"
+            :name="activeBrokerName"
+            @remove="portfolio.setBroker(null)"
+          />
+          <ActiveFilterChip
+            v-if="sortKey !== 'market_value'"
+            :name="activeSortLabel"
+            @remove="sortKey = 'market_value'"
+          />
+          <ActiveFilterChip
+            v-if="portfolio.showSold"
+            :name="t('portfolio.showSold')"
+            @remove="portfolio.showSold = false"
+          />
         </div>
         <button
           v-if="prices.quoteTargets.length > 0"
@@ -981,15 +1050,27 @@ function weightText(pos: PositionOut): string | null {
             </span>
             <span v-else>—</span>
           </div>
+          <p v-if="portfolio.xirr === null" class="mt-1 text-[11px] text-gray-400 dark:text-gray-500">
+            {{ t("portfolio.xirrHint") }}
+          </p>
         </div>
       </section>
 
-      <p
-        v-if="portfolio.totals.missing_prices.length > 0"
+      <div
+        v-if="missingPricePositions.length > 0"
         class="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
       >
-        {{ t("portfolio.missingPrices", { tickers: portfolio.totals.missing_prices.join(", ") }) }}
-      </p>
+        {{ t("portfolio.missingPricesFor") }}
+        <button
+          v-for="pos in missingPricePositions"
+          :key="pos.ticker"
+          type="button"
+          class="ml-1.5 font-medium text-amber-800 underline underline-offset-2 dark:text-amber-200"
+          @click="openAsset(pos)"
+        >
+          {{ pos.ticker }}
+        </button>
+      </div>
       <p
         v-if="prices.quoteResult && prices.quoteResult.fetched > 0 && prices.quoteResult.errors.length === 0"
         class="text-xs text-emerald-600 dark:text-emerald-400"
@@ -1145,8 +1226,12 @@ function weightText(pos: PositionOut): string | null {
             <li
               v-for="m in portfolio.movers.gainers"
               :key="m.ticker"
+              role="button"
+              tabindex="0"
               class="flex cursor-pointer items-center justify-between gap-2"
               @click="openMover(m.ticker)"
+              @keydown.enter.prevent="openMover(m.ticker)"
+              @keydown.space.prevent="openMover(m.ticker)"
             >
               <span class="min-w-0 truncate text-xs font-medium text-gray-900 dark:text-gray-100">
                 {{ m.ticker }}
@@ -1163,8 +1248,12 @@ function weightText(pos: PositionOut): string | null {
             <li
               v-for="m in portfolio.movers.losers"
               :key="m.ticker"
+              role="button"
+              tabindex="0"
               class="flex cursor-pointer items-center justify-between gap-2"
               @click="openMover(m.ticker)"
+              @keydown.enter.prevent="openMover(m.ticker)"
+              @keydown.space.prevent="openMover(m.ticker)"
             >
               <span class="min-w-0 truncate text-xs font-medium text-gray-900 dark:text-gray-100">
                 {{ m.ticker }}
@@ -1385,26 +1474,14 @@ function weightText(pos: PositionOut): string | null {
           </FilterChip>
         </div>
         <Searchbar rounded :value="search" :placeholder="t('portfolio.searchPositions')" @input="search = ($event.target as HTMLInputElement).value" @clear="search = ''" />
-        <!-- Sort + display currency + show-sold toggle -->
+        <!-- Display currency (global setting); sort + show-sold live in the
+             filters sheet above. -->
         <div class="flex flex-wrap items-center gap-2 px-1">
-          <div class="min-w-0 flex-1 basis-full sm:basis-auto">
-            <SegmentedControl
-              :model-value="sortKey"
-              :options="sortOptions"
-              @update:model-value="sortKey = $event"
-            />
-          </div>
           <SegmentedControl
             :model-value="ui.displayCurrency"
             :options="currencyOptions"
             @update:model-value="ui.setDisplayCurrency($event)"
           />
-          <FilterChip
-            :active="portfolio.showSold"
-            @click="portfolio.showSold = !portfolio.showSold"
-          >
-            {{ t("portfolio.showSold") }}
-          </FilterChip>
         </div>
         <div class="card overflow-hidden">
           <div class="pos-head pos-grid label border-b border-gray-100 px-4 py-2.5 dark:border-white/5">
@@ -1418,8 +1495,12 @@ function weightText(pos: PositionOut): string | null {
             <li
               v-for="pos in sortedPositions"
               :key="pos.ticker"
+              role="button"
+              tabindex="0"
               class="pos-grid flex cursor-pointer items-center justify-between gap-3 px-4 py-2.5 transition-colors duration-150 hover:bg-gray-50 active:bg-gray-100 dark:hover:bg-white/[0.04] dark:active:bg-white/[0.07]"
               @click="openAsset(pos)"
+              @keydown.enter.prevent="openAsset(pos)"
+              @keydown.space.prevent="openAsset(pos)"
             >
               <div class="min-w-0">
                 <div class="flex items-center gap-2">
@@ -1520,6 +1601,52 @@ function weightText(pos: PositionOut): string | null {
         <ReportTable v-else :rows="reportRows" :group="reportGroup" />
       </template>
     </main>
+
+    <!-- Portfolio filters: broker / sort / show-sold in one sheet (chips wrap —
+         5 sort options never fit a row on a phone). -->
+    <BottomSheet :opened="filtersOpen" :title="t('filters.title')" @close="filtersOpen = false">
+      <div class="flex flex-col gap-4 p-4">
+        <div v-if="brokerChips.length > 1">
+          <div class="label mb-2">{{ t("portfolio.broker") }}</div>
+          <div class="flex flex-wrap gap-2">
+            <FilterChip :active="portfolio.activeBrokerId === null" @click="portfolio.setBroker(null)">
+              {{ t("portfolio.allBrokers") }}
+            </FilterChip>
+            <FilterChip
+              v-for="b in brokerChips"
+              :key="b.id"
+              :active="portfolio.activeBrokerId === b.id"
+              @click="portfolio.setBroker(b.id)"
+            >
+              {{ b.name }}
+            </FilterChip>
+          </div>
+        </div>
+        <div>
+          <div class="label mb-2">{{ t("portfolio.sort") }}</div>
+          <div class="flex flex-wrap gap-2">
+            <FilterChip
+              v-for="opt in sortOptions"
+              :key="opt.value"
+              :active="sortKey === opt.value"
+              @click="sortKey = opt.value"
+            >
+              {{ opt.label }}
+            </FilterChip>
+          </div>
+        </div>
+        <div>
+          <FilterChip :active="portfolio.showSold" @click="portfolio.showSold = !portfolio.showSold">
+            {{ t("portfolio.showSold") }}
+          </FilterChip>
+        </div>
+        <div>
+          <Button v-if="activeFilterCount > 0" small outline rounded @click="resetFilters()">
+            {{ t("filters.reset") }}
+          </Button>
+        </div>
+      </div>
+    </BottomSheet>
 
     <!-- Quick-add: preselected operation type from the button pressed -->
     <OperationSheet

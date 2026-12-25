@@ -160,8 +160,11 @@ const showTabbar = computed(() => route.name !== "not-found");
             class="min-w-0 flex-1 pb-[calc(4.25rem_+_var(--k-safe-area-bottom))] md:pb-0"
             :class="{ 'full-width': ui.fullWidth }"
           >
+            <!-- Stale quotes only matter where values get priced: Capital shows
+                 them here, Portfolio renders the same detail inline. Goals /
+                 Calendar / Operations don't depend on price freshness. -->
             <div
-              v-if="(syncErrors.length > 0 || moexDegraded || stalePrices) && route.name !== 'portfolio'"
+              v-if="((syncErrors.length > 0 || moexDegraded) && route.name !== 'portfolio') || (stalePrices && route.name === 'capital')"
               class="mx-4 mt-3 space-y-2"
             >
               <div
@@ -186,7 +189,7 @@ const showTabbar = computed(() => route.name !== "not-found");
                 </button>
               </div>
               <div
-                v-if="stalePrices"
+                v-if="stalePrices && route.name === 'capital'"
                 class="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950/60 dark:text-amber-200"
                 role="status"
               >
@@ -228,13 +231,11 @@ const showTabbar = computed(() => route.name !== "not-found");
               type="button"
               class="icon-tab-link"
               :class="{ 'icon-tab-link-active': route.name === tab.name }"
-              :aria-label="$t(tab.labelKey)"
-              :title="$t(tab.labelKey)"
               :aria-current="route.name === tab.name ? 'page' : undefined"
               @click="router.push(tab.to)"
             >
-              <TabIcon :name="tab.name" class="h-7 w-7" />
-              <span class="icon-tab-dot" aria-hidden="true"></span>
+              <TabIcon :name="tab.name" class="h-6 w-6" />
+              <span class="icon-tab-label">{{ $t(tab.labelKey) }}</span>
             </button>
           </nav>
         </div>

@@ -21,13 +21,16 @@ import type { GoalRecord } from "@core/db/records";
 import { useDataStore } from "@/stores/data";
 import { useUiStore } from "@/stores/ui";
 import { currencySymbol, formatCompactNumber, formatMoney } from "@/format/money";
-import { formatDate } from "@/utils/dates";
+import { formatDate, todayIso } from "@/utils/dates";
 import GoalSheet from "@/components/GoalSheet.vue";
 import SegmentedControl from "@/components/SegmentedControl.vue";
 
 const { t } = useI18n();
 const data = useDataStore();
 const ui = useUiStore();
+
+/** Today, once — cards compare deadlines against it. */
+const today = todayIso();
 
 const sheetOpen = ref(false);
 /** Edit target for the sheet; null = create new. */
@@ -217,10 +220,19 @@ const chartOption = computed(() => {
               <span class="chip shrink-0">
                 {{ goal.type === "capital" ? t("goals.typeCapital") : t("goals.typeDividends") }}
               </span>
+              <span
+                v-if="goal.target_date < today"
+                class="chip shrink-0 text-amber-600 dark:text-amber-400"
+              >
+                {{ t("goals.overdue") }}
+              </span>
             </div>
             <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
               {{ formatMoney(goalAmountInDisplay(goal), ui.displayCurrency, ui.localeTag) }}
-              · {{ formatDate(goal.target_date, ui.localeTag) }}
+              ·
+              <span :class="goal.target_date < today ? 'text-amber-600 dark:text-amber-400' : ''">
+                {{ formatDate(goal.target_date, ui.localeTag) }}
+              </span>
               <template v-if="accountName(goal)"> · {{ accountName(goal) }}</template>
             </p>
           </div>
@@ -285,6 +297,7 @@ const chartOption = computed(() => {
 
     <Fab
       class="fixed right-4 z-30 bottom-[calc(5rem+env(safe-area-inset-bottom))]"
+      :aria-label="t('goals.addGoal')"
       @click="openCreate"
     >
       <span class="text-lg leading-none">+</span>

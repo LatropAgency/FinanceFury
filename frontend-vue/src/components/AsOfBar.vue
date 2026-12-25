@@ -14,9 +14,11 @@ function onDate(value: string | null): void {
 </script>
 
 <template>
-  <div
-    class="sticky top-0 z-30 flex items-center gap-2 border-b border-gray-200/70 bg-gray-50/90 px-4 py-2 backdrop-blur dark:border-gray-800 dark:bg-gray-950/90"
-  >
+  <!-- Control row, not a second app bar: non-sticky, no chrome — the Navbar
+       above carries the sticky title. Deviation from the merged-header plan:
+       Konsta's navbar can't host a wide right slot without breaking the
+       centered title, so the as-of row stays a sibling. -->
+  <div class="flex items-center gap-2 px-4 py-1.5">
     <span class="shrink-0 text-xs text-gray-500 dark:text-gray-400">
       {{ t("view.asOf") }}
     </span>

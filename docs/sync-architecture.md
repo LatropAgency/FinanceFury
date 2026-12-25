@@ -49,7 +49,7 @@ Both MOEX boards request `SECID,LAST,LCLOSEPRICE,LASTCHANGEPRCNT`; CETS omits `L
 - Age check is clock-skew safe (future stamps don't suppress refreshes forever)
 - The app never requires manual price entry: every instrument with an auto source is covered on boot
 - Failures never throw: they land in `quoteResult.errors` / `cbrResult.errors` / `backfillResult.errors` / `fxHistoryResult.errors` and are shown in the global amber banner (`App.vue`, hidden on Portfolio which renders the same detail inline); cached rows stay untouched
-- Status banners beside it: **degraded** (`banner.moexNoProxy` + link to Settings, hidden on the Settings route) when MOEX targets exist but no proxy is configured — suppressed when `VITE_PROXY_DISABLED=1` or the runtime disable switch is on (a deliberate direct-fetch setup, not a missing config); **stale** (`banner.stalePrices` with the newest price-row date) when that date is older than today
+- Status banners beside it: **degraded** (`banner.moexNoProxy` + link to Settings, hidden on the Settings route) when MOEX targets exist but no proxy is configured — suppressed when `VITE_PROXY_DISABLED=1` or the runtime disable switch is on (a deliberate direct-fetch setup, not a missing config); **stale** (`banner.stalePrices` with the newest price-row date) when that date is older than today — Capital route only, where the as-of date is the point
 - The `window` "online" event re-runs whichever refresh last errored (`retryFailedSync`, quotes / CBR / backfill / FX archive) — a boot while offline self-heals on reconnect
 
 ### Price history backfill (`quotes/backfill.ts`)

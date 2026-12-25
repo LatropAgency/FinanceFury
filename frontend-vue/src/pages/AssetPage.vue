@@ -268,7 +268,7 @@ async function saveCountry(): Promise<void> {
       </div>
     </div>
 
-    <main v-else class="stagger-in space-y-4 px-4 pb-8 pt-3">
+    <main v-else class="space-y-4 px-4 pb-8 pt-3">
       <!-- Header -->
       <section class="px-1">
         <div class="flex items-center gap-2">

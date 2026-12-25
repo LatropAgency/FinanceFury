@@ -19,7 +19,7 @@ const colors = computed(() =>
 </script>
 
 <template>
-  <Chip component="button" :colors="colors" class="shrink-0" @click="$emit('click')">
+  <Chip component="button" :colors="colors" :aria-pressed="props.active" class="shrink-0" @click="$emit('click')">
     <slot />
   </Chip>
 </template>
