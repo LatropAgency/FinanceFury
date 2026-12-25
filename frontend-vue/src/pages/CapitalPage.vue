@@ -82,6 +82,21 @@ const monthDelta = computed(() =>
 
 // --- hero total: animated count-up ------------------------------------------
 
+// Animation state only (never money truth): the total shown on the previous
+// visit, so an unchanged total renders instantly instead of replaying the
+// count-up on every open. localStorage, not Dexie — pure UI state.
+const HERO_LAST_TOTAL_KEY = "capital.heroLastTotal";
+
+function readLastHeroTotal(): number | null {
+  try {
+    const raw = localStorage.getItem(HERO_LAST_TOTAL_KEY);
+    const n = raw === null ? NaN : Number(raw);
+    return Number.isFinite(n) ? n : null;
+  } catch {
+    return null;
+  }
+}
+
 const heroValue = ref("—");
 let heroRaf = 0;
 let heroFrom: number | null = null;
@@ -98,13 +113,19 @@ watch(
     const currency = capital.summary?.currency ?? "RUB";
     const locale = ui.localeTag;
     const to = Number(target); // money-string → number for animation frames
-    // First load counts up from 0; later changes animate from the old total.
+    // First load animates from the previous visit's total (0 if none): an
+    // unchanged total renders instantly, a changed one animates the delta.
     // Evaluate per run: the OS setting can flip mid-session.
     const reduceMotion =
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const from = reduceMotion ? to : (heroFrom ?? 0);
+    const from = reduceMotion ? to : (heroFrom ?? readLastHeroTotal() ?? 0);
     heroFrom = to;
+    try {
+      localStorage.setItem(HERO_LAST_TOTAL_KEY, target);
+    } catch {
+      // Storage full/unavailable: animation state is optional.
+    }
     if (from === to) {
       heroValue.value = formatMoney(target, currency, locale);
       return;
